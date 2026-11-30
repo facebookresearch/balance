@@ -573,7 +573,8 @@ class FitDidTest(unittest.TestCase):
             treatment_first="first_treat",
         )
 
-        self.assertTrue(np.isfinite(result.overall_att))
+        att = bd.as_balance_diagnostic(s, result)["att"]
+        self.assertTrue(np.isfinite(att))
         self.assertIs(result._balance_adjustment, s)
 
     def test_accepts_history_names_for_estimator_columns(self) -> None:
@@ -603,7 +604,8 @@ class FitDidTest(unittest.TestCase):
             treatment_first="weight_trimmed_1",
         )
 
-        self.assertTrue(np.isfinite(result.overall_att))
+        att = bd.as_balance_diagnostic(s, result)["att"]
+        self.assertTrue(np.isfinite(att))
 
     def test_attaches_balance_adjustment(self) -> None:
         """T15 — result carries ``_balance_adjustment`` for provenance.
