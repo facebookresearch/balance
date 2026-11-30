@@ -30,6 +30,10 @@ def _cli(input_file: Path, *extra_args: str) -> BalanceCLI:
     return BalanceCLI(args)
 
 
+def _values(series: pd.Series) -> list[object]:
+    return [None if pd.isna(value) else value for value in series.tolist()]
+
+
 def _write_country_batches(input_file: Path, countries: list[str | None]) -> None:
     pd.DataFrame(
         {
@@ -60,8 +64,7 @@ class CLINaValuesTest(unittest.TestCase):
 
         untouched = ["id", "note", "x"]
         pd.testing.assert_frame_equal(loaded[untouched], expected[untouched])
-        self.assertEqual(loaded["country"].dropna().tolist(), ["None", "NA"])
-        self.assertEqual(loaded["country"].isna().tolist(), [False, True, False, True])
+        self.assertEqual(_values(loaded["country"]), ["None", None, "NA", None])
 
     def test_na_values_apply_only_to_selected_columns(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -72,8 +75,7 @@ class CLINaValuesTest(unittest.TestCase):
             )
             loaded = cli.read_input_file()
 
-        self.assertEqual(loaded["country"].dropna().tolist(), ["US", "NA", "ZA"])
-        self.assertEqual(loaded["country"].isna().tolist(), [False, False, False, True])
+        self.assertEqual(_values(loaded["country"]), ["US", "NA", "ZA", None])
         self.assertEqual(loaded["x"].dtype, "float64")
         self.assertEqual(loaded["x"].isna().tolist(), [False, True, True, True])
 
@@ -83,8 +85,7 @@ class CLINaValuesTest(unittest.TestCase):
             path.write_text("id,x,answer\n1,1.5,None\n2,NA,NA\n3,,Yes\n")
             loaded = _cli(path, "--na_values", "NA").read_input_file()
 
-        self.assertEqual(loaded["answer"].dropna().tolist(), ["None", "Yes"])
-        self.assertEqual(loaded["answer"].isna().tolist(), [False, True, False])
+        self.assertEqual(_values(loaded["answer"]), ["None", None, "Yes"])
         self.assertEqual(loaded["x"].dtype, "float64")
         self.assertEqual(loaded["x"].isna().tolist(), [False, True, True])
 

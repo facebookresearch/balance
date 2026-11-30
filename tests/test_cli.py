@@ -13,6 +13,7 @@ import tempfile
 import warnings
 from argparse import ArgumentTypeError, Namespace
 from typing import Any, Dict, List, Optional
+from unittest import mock
 
 import balance.testutil
 import numpy as np
@@ -288,22 +289,26 @@ class TestCli(
             self.assertIsNone(cli_none.weights_impact_on_outcome_method())
 
     def test_split_sample_uses_positions_when_marker_index_is_stale(self) -> None:
-        class FrameWithStaleMarker(pd.DataFrame):
-            def __getitem__(self, key: Any) -> Any:
-                column = super().__getitem__(key)
-                if isinstance(key, str) and key == "is_respondent":
-                    return column.set_axis([0, 1, 0])
-                return column
-
         cli = BalanceCLI(Namespace(sample_column="is_respondent"))
-        frame = FrameWithStaleMarker(
+        frame = pd.DataFrame(
             {
                 "is_respondent": [1, 0, 0],
                 "x": [10, 20, 30],
             },
             index=pd.Index([0, 0, 1]),
         )
-        sample_df, target_df = cli.split_sample(frame)
+        # A marker column whose labels no longer match the frame's rows, as
+        # pandas < 3 could return from its private column cache.
+        stale_marker = pd.Series([1, 0, 0], index=[0, 1, 0], name="is_respondent")
+        read_column = pd.DataFrame.__getitem__
+
+        def read_stale_marker(df: pd.DataFrame, key: object) -> object:
+            if df is frame and isinstance(key, str) and key == "is_respondent":
+                return stale_marker
+            return read_column(df, key)
+
+        with mock.patch.object(pd.DataFrame, "__getitem__", read_stale_marker):
+            sample_df, target_df = cli.split_sample(frame)
 
         self.assertEqual(sample_df["x"].tolist(), [10])
         self.assertEqual(target_df["x"].tolist(), [20, 30])
