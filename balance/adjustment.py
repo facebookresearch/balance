@@ -14,6 +14,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from balance import util as balance_util
+from balance.utils.pandas_utils import _integer_values_lose_precision
 from balance.weighting_methods import (
     adjust_null as balance_adjust_null,
     cbps as balance_cbps,
@@ -21,7 +22,12 @@ from balance.weighting_methods import (
     poststratify as balance_poststratify,
     rake as balance_rake,
 )
-from pandas.api.types import is_bool_dtype, is_numeric_dtype
+from pandas.api.types import (
+    is_bool_dtype,
+    is_complex_dtype,
+    is_float_dtype,
+    is_numeric_dtype,
+)
 
 logger: logging.Logger = logging.getLogger(__package__)
 
@@ -339,16 +345,36 @@ def trim_weights(
         target_total = float(target_sum_weights)
         # pyrefly: ignore [missing-attribute]
         current_total = float(weights.sum())
-        if np.isclose(current_total, 0.0):
+        if current_total == 0.0:
             raise ValueError("Cannot normalise weights because their sum is zero.")
-        # pyrefly: ignore [unsupported-operation]
-        weights = weights * (target_total / current_total)
+        scale = target_total / current_total
+        if np.isfinite(scale) and (scale != 0.0 or target_total == 0.0):
+            # pyrefly: ignore [unsupported-operation]
+            weights = weights * scale
+        else:
+            # Normalize first if the scale itself overflows or underflows.
+            weights = (weights / current_total) * target_total
 
     # pyrefly: ignore [missing-attribute]
     weights = weights.rename(original_name)
 
     # pyrefly: ignore [bad-return]
     return weights
+
+
+def _trim_weights_on_support(
+    weights: pd.Series, supported: np.ndarray, **options: Any
+) -> pd.Series:
+    """Trim and normalize weights within the fitted cells that have sample mass."""
+    if supported.all():
+        return trim_weights(weights, **options)
+    if not supported.any():
+        raise ValueError("Cannot normalise weights because their sum is zero.")
+
+    trimmed = trim_weights(weights.iloc[supported], **options)
+    restored = pd.Series(0.0, index=weights.index, name=weights.name)
+    restored.iloc[supported] = trimmed.to_numpy()
+    return restored
 
 
 def _check_single_trimming_option(
@@ -419,6 +445,35 @@ def default_transformations(
     return transformations
 
 
+def _concat_for_transformations(dfs: Tuple[pd.DataFrame, ...]) -> pd.DataFrame:
+    """Combine frames by position, boxing integer columns only when promotion is lossy."""
+    combined = pd.concat(dfs, ignore_index=True)
+    if not combined.columns.is_unique:
+        return combined
+    for column, dtype in combined.dtypes.items():
+        if not (is_float_dtype(dtype) or is_complex_dtype(dtype)):
+            continue
+        numpy_dtype = np.dtype(
+            getattr(dtype, "numpy_dtype", getattr(dtype, "subtype", dtype))
+        )
+        if any(
+            column in frame
+            and _integer_values_lose_precision(frame[column], numpy_dtype)
+            for frame in dfs
+        ):
+            combined[column] = np.concatenate(
+                [
+                    (
+                        frame[column].to_numpy(dtype=object)
+                        if column in frame
+                        else np.full(len(frame), np.nan, dtype=object)
+                    )
+                    for frame in dfs
+                ]
+            )
+    return combined
+
+
 def apply_transformations(
     dfs: Tuple[pd.DataFrame, ...],
     transformations: Dict[str, Callable[..., Any]] | str | None,
@@ -430,7 +485,8 @@ def apply_transformations(
         - if a column is not specified in `transformations`, it is dropped,
         unless drop==False
         - the dfs are concatenated together before transformations are applied,
-        so functions like `max` are relative to the column in all dfs
+        so functions like `max` are relative to the column in all dfs. A column
+        is stored as object if numeric promotion would round its integer values.
         - Cannot transform the same variable twice, or add a variable and then transform it
         (i.e. the definition of the added variable should include the transformation)
         - if you get a cryptic error about mismatched data types, make sure your
@@ -488,9 +544,8 @@ def apply_transformations(
     boundaries = [(ns[i], ns[i + 1]) for i in range(0, len(ns) - 1)]
     indices = [x.index for x in dfs]
 
-    all_data = pd.concat(dfs).reset_index(drop=True)
-    # This is to avoid issues with trnasformations that cannot
-    # be done on object with duplicate indecies
+    # Use positional labels for transformations over frames with overlapping indexes.
+    all_data = _concat_for_transformations(dfs)
 
     # additions is new columns to add to data. i.e.: column names that appear in transformations
     #   but are not present in all_data.
@@ -537,18 +592,25 @@ def apply_transformations(
             out = pd.concat((out, all_data.loc[:, dropped_columns]), axis=1)
     logger.info(f"Final variables in output: {list(out.columns)}")
 
-    for column in out:
-        # Create frequency table without using value_counts to avoid FutureWarning
-        freq_table = out[column].groupby(out[column], dropna=False).size()
-        logger.debug(f"Frequency table of column {column}:\n{freq_table}")
-        logger.debug(
-            f"Number of levels of column {column}:\n{out[column].nunique(dropna=False)}"
-        )
+    if logger.isEnabledFor(logging.DEBUG):
+        for column, values in out.items():
+            # Count levels without sorting or promoting mixed scalars.
+            keys = pd.Index(values, dtype=object, tupleize_cols=False)
+            try:
+                codes, levels = pd.factorize(keys, use_na_sentinel=False)
+            except TypeError:
+                logger.debug(
+                    "Skipping frequency table for unhashable values in %s", column
+                )
+                continue
+            frequencies = pd.Series(np.bincount(codes), index=levels)
+            logger.debug("Frequency table of column %s:\n%s", column, frequencies)
+            logger.debug("Number of levels of column %s:\n%d", column, len(levels))
 
-    res = tuple(out[i:j] for (i, j) in boundaries)
-    res = tuple(x.set_index(i) for x, i in zip(res, indices))
-
-    return res
+    return tuple(
+        out.iloc[start:stop].set_axis(index, axis="index")
+        for (start, stop), index in zip(boundaries, indices)
+    )
 
 
 # Sentinel for ``_reject_data_dependent_transfer`` to distinguish

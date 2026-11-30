@@ -11,6 +11,29 @@ from typing import Any
 import pandas as pd
 from balance.typing import FilePathOrBuffer
 
+_POSITIONAL_CSV_OPTIONS = (
+    "sep",
+    "na_rep",
+    "float_format",
+    "columns",
+    "header",
+    "index",
+    "index_label",
+    "mode",
+    "encoding",
+    "compression",
+    "quoting",
+    "quotechar",
+    "lineterminator",
+    "chunksize",
+    "date_format",
+    "doublequote",
+    "escapechar",
+    "decimal",
+    "errors",
+    "storage_options",
+)
+
 
 def _apply_csv_defaults(kwargs: dict[str, Any]) -> None:
     """Set default CSV arguments shared across BalanceDF and Sample.
@@ -22,8 +45,11 @@ def _apply_csv_defaults(kwargs: dict[str, Any]) -> None:
 
     if "index" not in kwargs:
         kwargs["index"] = False
-    if "lineterminator" not in kwargs and "line_terminator" not in kwargs:
-        kwargs["lineterminator"] = "\n"
+    if "line_terminator" in kwargs:
+        if "lineterminator" in kwargs:
+            raise TypeError("to_csv got multiple values for 'lineterminator'")
+        kwargs["lineterminator"] = kwargs.pop("line_terminator")
+    kwargs.setdefault("lineterminator", "\n")
 
 
 def to_csv_with_defaults(
@@ -46,6 +72,15 @@ def to_csv_with_defaults(
         # True
     """
 
+    # Older pandas accepted these options positionally. Modern pandas requires keywords.
+    if len(args) > len(_POSITIONAL_CSV_OPTIONS):
+        raise TypeError(
+            f"to_csv accepts at most {len(_POSITIONAL_CSV_OPTIONS)} options after the destination"
+        )
+    for option, value in zip(_POSITIONAL_CSV_OPTIONS, args):
+        if option in kwargs:
+            raise TypeError(f"to_csv got multiple values for {option!r}")
+        kwargs[option] = value
     _apply_csv_defaults(kwargs)
 
-    return df.to_csv(*args, path_or_buf=path_or_buf, **kwargs)
+    return df.to_csv(path_or_buf=path_or_buf, **kwargs)

@@ -236,8 +236,8 @@ class SampleFrame:
 
         Infers id, weight, and covariate columns from column names when not
         explicitly provided.  Validates the data (e.g., unique IDs,
-        non-negative weights) and standardizes dtypes (Int64 -> float64,
-        pd.NA -> np.nan).
+        non-negative weights) and standardizes dtypes. Integer columns use a
+        floating-point dtype when it can represent every observed value exactly.
 
         Args:
             df (pd.DataFrame): The input DataFrame containing survey or
@@ -356,7 +356,9 @@ class SampleFrame:
                 input_type.append("string")
                 output_type.append("object")
             for i_input, i_output in zip(input_type, output_type):
-                _df = _pd_convert_all_types(_df, i_input, i_output)
+                _df = _pd_convert_all_types(
+                    _df, i_input, i_output, preserve_integer_values=True
+                )
 
             _df = cast(pd.DataFrame, _safe_fillna_and_infer(_df, np.nan))
 
@@ -397,12 +399,12 @@ class SampleFrame:
                 + null_weight_rows.to_string(index=False)
             )
 
+        weight_dtype = _df[weight_column].dtype
         try:
-            is_numeric = np.issubdtype(_df[weight_column].dtype, np.number)
+            is_numeric = np.issubdtype(weight_dtype, np.number)
         except TypeError:
-            # Extension dtypes (e.g. pandas StringDtype) can't be interpreted
-            # by np.issubdtype — treat them as non-numeric.
-            is_numeric = False
+            # Exact integer weights may still have a pandas extension dtype.
+            is_numeric = pd.api.types.is_integer_dtype(weight_dtype)
         if not is_numeric:
             raise ValueError("Weights must be numeric")
 
@@ -1712,10 +1714,8 @@ class SampleFrame:
 
         sample_weight: pd.Series | None = None
         if weighted:
-            # Align the active weight to the (post-drop) covariate index — the
-            # weighting-methods input validator requires the weight index to
-            # match the covariate index exactly.
-            sample_weight = target.weight_series.loc[covars.index]
+            # Use the same rows even when the DataFrame has duplicate index labels.
+            sample_weight = target.weight_series.loc[complete]
 
         fitted_model = _fit_outcome_model(
             covars,

@@ -39,6 +39,30 @@ class TestIPW(
 ):
     """Test suite for Inverse Propensity Weighting (IPW) functionality."""
 
+    def test_custom_model_uses_local_rng_and_preserves_caller_state(self) -> None:
+        sample = pd.DataFrame({"x": np.arange(8, dtype=float)})
+        target = sample.assign(x=sample["x"] + 2)
+        weights = pd.Series(np.ones(len(sample)))
+        model = RandomForestClassifier(n_estimators=10, min_samples_leaf=2)
+        previous_state = np.random.get_state()
+        try:
+            results = []
+            for seed in (5, 22):
+                np.random.seed(seed)
+                result = balance_ipw.ipw(
+                    sample, weights, target, weights, transformations=None, model=model
+                )
+                results.append(result["weight"])
+                np.testing.assert_array_equal(
+                    np.random.random_sample(4),
+                    np.random.RandomState(seed).random_sample(4),
+                )
+        finally:
+            np.random.set_state(previous_state)
+
+        pd.testing.assert_series_equal(*results)
+        self.assertIsNone(model.random_state)
+
     def test_link_transform_handles_midpoint_and_extremes(self) -> None:
         """link_transform should return finite log-odds for probabilities in [0, 1]."""
 

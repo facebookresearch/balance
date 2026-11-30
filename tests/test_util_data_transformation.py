@@ -328,6 +328,19 @@ class TestUtil(
             pd.Series(["x", "y", "z"]),
         )
 
+    def test_quantize_rejects_values_that_would_be_rounded_when_binning(self) -> None:
+        large = 2**53 + 1
+        for data in (
+            pd.Series([large, large + 2, 1, 2]),
+            pd.Series([large, float(large), 1.0, 2.0], dtype=object),
+            pd.Series([10**400, 1, 2, 3], dtype=object),
+        ):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(
+                    ValueError, "cannot preserve integer precision"
+                ):
+                    quantize(data, q=2)
+
     def test_quantize_non_dataframe_raises(self) -> None:
         """Test that quantize raises TypeError when pd.Series returns non-Series object.
 
@@ -518,6 +531,13 @@ class TestUtil(
             fct_lump(pd.Series(["a"] * 96 + ["b"] * 4)),
             pd.Series(["a"] * 96 + ["_lumped_other"] * 4),
         )
+
+    def test_fct_lump_preserves_the_input_series(self) -> None:
+        original = pd.Series(["common", "common", "rare"], dtype="string")
+        result = fct_lump(original, prop=0.4)
+
+        self.assertEqual(result.tolist(), ["common", "common", "_lumped_other"])
+        self.assertEqual(original.tolist(), ["common", "common", "rare"])
 
     def test_fct_lump_multiple_categories(self) -> None:
         """Test fct_lump with multiple small categories and edge cases.

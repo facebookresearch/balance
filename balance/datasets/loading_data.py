@@ -45,61 +45,63 @@ def load_sim_data(
         Tuple[pd.DataFrame, pd.DataFrame]: Two DataFrames containing simulated data for the target and sample of interest.
     """
 
-    def _create_outcome_happiness(df: pd.DataFrame, n: int) -> npt.NDArray[np.floating]:
+    def _create_outcome_happiness(
+        df: pd.DataFrame, n: int, rng: np.random.RandomState
+    ) -> npt.NDArray[np.floating]:
         # females are happier
         # older people are happier
         # people with higher income are happier
         out = (
-            np.random.normal(40, 10, size=n)
-            + np.where(df.gender == "Female", 1, 0) * np.random.normal(20, 1, size=n)
-            + np.where(df.age_group == "35-44", 1, 0) * np.random.normal(5, 1, size=n)
-            + np.where(df.age_group == "45+", 1, 0) * np.random.normal(20, 1, size=n)
-            + np.random.normal((np.random.normal(3, 2, size=n) ** 2) / 20, 1, size=n)
+            rng.normal(40, 10, size=n)
+            + np.where(df.gender == "Female", 1, 0) * rng.normal(20, 1, size=n)
+            + np.where(df.age_group == "35-44", 1, 0) * rng.normal(5, 1, size=n)
+            + np.where(df.age_group == "45+", 1, 0) * rng.normal(20, 1, size=n)
+            + rng.normal((rng.normal(3, 2, size=n) ** 2) / 20, 1, size=n)
         )
         # Truncate for max to be 100
         out = np.where(out < 100, out, 100)
         return out
 
     if version == "01":
-        np.random.seed(2022 - 11 - 8)  # for reproducibility
+        rng = np.random.RandomState(2022 - 11 - 8)
         n_target = 10000
         target_df = pd.DataFrame(
             {
                 "id": (np.array(range(n_target)) + 100000).astype(str),
-                "gender": np.random.choice(
+                "gender": rng.choice(
                     ["Male", "Female"], size=n_target, replace=True, p=[0.5, 0.5]
                 ),
-                "age_group": np.random.choice(
+                "age_group": rng.choice(
                     ["18-24", "25-34", "35-44", "45+"],
                     size=n_target,
                     replace=True,
                     p=[0.20, 0.30, 0.30, 0.20],
                 ),
-                "income": np.random.normal(3, 2, size=n_target) ** 2,
+                "income": rng.normal(3, 2, size=n_target) ** 2,
             }
         )
-        target_df["happiness"] = _create_outcome_happiness(target_df, n_target)
+        target_df["happiness"] = _create_outcome_happiness(target_df, n_target, rng)
         # We also have missing values in gender
         target_df.loc[3:900, "gender"] = np.nan
 
-        np.random.seed(2023 - 5 - 14)  # for reproducibility
+        rng = np.random.RandomState(2023 - 5 - 14)
         n_sample = 1000
         sample_df = pd.DataFrame(
             {
                 "id": (np.array(range(n_sample))).astype(str),
-                "gender": np.random.choice(
+                "gender": rng.choice(
                     ["Male", "Female"], size=n_sample, replace=True, p=[0.7, 0.3]
                 ),
-                "age_group": np.random.choice(
+                "age_group": rng.choice(
                     ["18-24", "25-34", "35-44", "45+"],
                     size=n_sample,
                     replace=True,
                     p=[0.50, 0.30, 0.15, 0.05],
                 ),
-                "income": np.random.normal(2, 1.5, size=n_sample) ** 2,
+                "income": rng.normal(2, 1.5, size=n_sample) ** 2,
             }
         )
-        sample_df["happiness"] = _create_outcome_happiness(sample_df, n_sample)
+        sample_df["happiness"] = _create_outcome_happiness(sample_df, n_sample, rng)
 
         # We also have missing values in gender
         sample_df.loc[3:90, "gender"] = np.nan

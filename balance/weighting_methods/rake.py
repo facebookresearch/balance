@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 from balance import adjustment as balance_adjustment, util as balance_util
 from balance.util import _safe_fillna_and_infer
+from balance.utils.data_transformation import _restore_weights_at_retained_rows
 
 logger: logging.Logger = logging.getLogger(__package__)
 
@@ -104,9 +105,7 @@ def _run_ipf_numpy(
             current = table.sum(axis=sum_axes[axis])
             with np.errstate(divide="ignore", invalid="ignore"):
                 diff = np.abs(np.divide(current, margin) - 1.0)
-            current_conv = float(np.nanmax(diff)) if diff.size else 0.0
-            if math.isnan(current_conv):
-                current_conv = 0.0
+            current_conv = float(np.max(diff[~np.isnan(diff)], initial=0.0))
             if current_conv > conv:
                 conv = current_conv
 
@@ -674,6 +673,13 @@ def rake(
 
     sample_sum_weights = sample_df["weight"].sum()
     target_sum_weights = target_df["weight"].sum()
+    if not all(
+        np.isfinite(total) and total > 0
+        for total in (sample_sum_weights, target_sum_weights)
+    ):
+        raise ValueError(
+            "Rake requires finite, positive sample and target weight totals."
+        )
 
     # Calculate {# covariates}-dimensional array representation of the sample
     # for the ipfn algorithm
@@ -732,17 +738,27 @@ def rake(
     # Look up each sample row's cell without merging, so the sample index is kept.
     sample_cells = pd.MultiIndex.from_frame(sample_df[alphabetized_variables])
     cell_fit = pd.Series(m_fit.flatten(), index=index).reindex(sample_cells)
-    cell_sample_total = grouped_sample_full.reindex(sample_cells)
+    cell_sample_total = grouped_sample_full.reindex(sample_cells).to_numpy(dtype=float)
+    design_weights = sample_df["weight"].to_numpy(dtype=float)
+    if np.any((cell_sample_total == 0) & (design_weights != 0)):
+        raise ValueError(
+            "Rake encountered nonzero weights in a cell with zero sample mass."
+        )
+    design_share = np.divide(
+        design_weights,
+        cell_sample_total,
+        out=np.zeros_like(design_weights),
+        where=cell_sample_total != 0,
+    )
     raked_weight = pd.Series(
-        cell_fit.to_numpy()
-        * sample_df["weight"].to_numpy()
-        / cell_sample_total.to_numpy(),
+        cell_fit.to_numpy() * design_share,
         index=sample_df.index,
         name="rake_weight",
     )
 
-    w = balance_adjustment.trim_weights(
+    w = balance_adjustment._trim_weights_on_support(
         raked_weight,
+        cell_sample_total != 0,
         target_sum_weights=target_sum_weights,
         weight_trimming_mean_ratio=weight_trimming_mean_ratio,
         weight_trimming_percentile=weight_trimming_percentile,
@@ -1034,29 +1050,6 @@ def _rake_target_sum(
     return float(training_target_weights.sum())
 
 
-def _restore_rake_dropped_index(
-    predicted: pd.Series,
-    sample_weights_full: pd.Series,
-    na_action: str,
-    kept_rows: np.ndarray | None,
-) -> pd.Series:
-    """Restore rows dropped by ``na_action='drop'`` as missing predictions."""
-    if na_action != "drop":
-        return predicted
-    kept = np.asarray(balance_util._assert_type(kept_rows))
-    if (
-        kept.dtype.kind != "b"
-        or kept.shape != (len(sample_weights_full),)
-        or np.count_nonzero(kept) != len(predicted)
-    ):
-        raise ValueError("Rake retained-row mask does not align with the weight rows.")
-    predicted_full = pd.Series(
-        np.nan, index=sample_weights_full.index, dtype=float
-    ).rename(predicted.name)
-    predicted_full.iloc[kept] = predicted.to_numpy()
-    return predicted_full
-
-
 def _predict_weights_from_model(
     model: dict[str, Any],
     sample_df: pd.DataFrame,
@@ -1119,20 +1112,31 @@ def _predict_weights_from_model(
         )
 
     m_sample_at_cells = metadata.m_sample[code_index]
-    if bool((m_sample_at_cells <= 0).any()):
+    m_fit_at_cells = metadata.m_fit[code_index]
+    design_weights = sample_weights.to_numpy(dtype=float)
+    if np.any(
+        (m_sample_at_cells < 0)
+        | ((m_sample_at_cells == 0) & ((design_weights != 0) | (m_fit_at_cells != 0)))
+    ):
         raise ValueError(
             "Rake predict_weights() encountered sample rows in joint cells with "
             "zero fit-time sample mass (m_sample==0). Re-fit rake on data with "
             "compatible joint support."
         )
-    cell_ratios = metadata.m_fit[code_index] / m_sample_at_cells
+    cell_ratios = np.divide(
+        m_fit_at_cells,
+        m_sample_at_cells,
+        out=np.zeros_like(design_weights),
+        where=m_sample_at_cells != 0,
+    )
     raw = pd.Series(
-        sample_weights.to_numpy() * cell_ratios,
+        design_weights * cell_ratios,
         index=sample_weights.index,
         dtype=float,
     )
-    predicted = balance_adjustment.trim_weights(
+    predicted = balance_adjustment._trim_weights_on_support(
         raw,
+        m_sample_at_cells != 0,
         target_sum_weights=_rake_target_sum(
             model,
             target_weights,
@@ -1144,9 +1148,11 @@ def _predict_weights_from_model(
         weight_trimming_percentile=model.get("weight_trimming_percentile"),
         keep_sum_of_weights=bool(model.get("keep_sum_of_weights", True)),
     )
-    return _restore_rake_dropped_index(
-        predicted, sample_weights_full, metadata.na_action, kept_rows
-    )
+    if kept_rows is not None:
+        return _restore_weights_at_retained_rows(
+            predicted, sample_weights_full.index, kept_rows
+        )
+    return predicted
 
 
 def _lcm(a: int, b: int) -> int:

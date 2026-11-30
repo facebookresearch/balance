@@ -9,15 +9,87 @@ from __future__ import annotations
 import logging
 import pickle
 import re
+from itertools import chain
 from typing import Any, Callable, cast, Dict, List, Optional, Union
 
 import numpy as np
 import pandas as pd
 from balance import adjustment as balance_adjustment, util as balance_util
 from balance.util import _safe_fillna_and_infer
+from balance.utils.data_transformation import _restore_weights_at_retained_rows
 from patsy.highlevel import ModelDesc
 
 logger: logging.Logger = logging.getLogger(__package__)
+
+
+def _exact_cell_index(index: pd.Index) -> pd.Index:
+    """Prevent pandas from promoting mixed numeric keys to a lossy common dtype."""
+    if isinstance(index, pd.MultiIndex):
+        return index.set_levels([_exact_cell_index(level) for level in index.levels])
+    if isinstance(index, pd.CategoricalIndex):
+        index = index.astype(object)
+    if index.dtype != object:
+        return index.astype(object)
+    return pd.Index(
+        [
+            (
+                value.item()
+                if isinstance(value, np.number)
+                and not isinstance(value, np.timedelta64)
+                else value
+            )
+            for value in index
+        ],
+        dtype=object,
+        name=index.name,
+        tupleize_cols=False,
+    )
+
+
+def _cell_weight_totals(
+    frame: pd.DataFrame, variables: list[str], weight_column: str
+) -> pd.Series:
+    """Sum weights without inferring floating-point labels for object groups."""
+    groupers = []
+    for variable in variables:
+        values = frame[variable]
+        if values.dtype == object:
+            keys = _exact_cell_index(pd.Index(values, dtype=object))
+            values = pd.Series(pd.Categorical(keys), index=frame.index, name=variable)
+        groupers.append(values)
+    totals = frame[weight_column].groupby(groupers, observed=True).sum()
+    totals.index = _exact_cell_index(totals.index)
+    return totals
+
+
+def _lookup_cell_ratios(
+    ratios: pd.Series, sample: pd.DataFrame, variables: list[str]
+) -> pd.Series:
+    """Match row keys while preserving the original row positions and scalar types."""
+    levels = [
+        _exact_cell_index(pd.Index(sample[variable], dtype=object, tupleize_cols=False))
+        for variable in variables
+    ]
+    if len(variables) == 1:
+        keys = levels[0]
+    else:
+        keys = pd.MultiIndex.from_arrays(levels, names=variables)
+    ratios = ratios.set_axis(_exact_cell_index(ratios.index))
+    return pd.Series(
+        ratios.reindex(keys).to_numpy(), index=sample.index, name=ratios.name
+    )
+
+
+def _union_cell_indexes(target: pd.Index, sample: pd.Index) -> pd.Index:
+    """Combine fitted cells without pandas re-inferring joint-key dtypes."""
+    if isinstance(target, pd.MultiIndex) and isinstance(sample, pd.MultiIndex):
+        keys = list(dict.fromkeys(chain(target, sample)))
+        levels = [
+            pd.Index([key[i] for key in keys], dtype=object, tupleize_cols=False)
+            for i in range(target.nlevels)
+        ]
+        return pd.MultiIndex.from_arrays(levels, names=target.names)
+    return target.union(sample, sort=False)
 
 
 def poststratify(
@@ -220,6 +292,11 @@ def poststratify(
 
     sample_df = sample_df.loc[:, variables]
     target_df = target_df.loc[:, variables]
+    sample_rows_kept = (
+        np.asarray(sample_df.notna().all(axis=1), dtype=bool)
+        if na_action == "drop"
+        else None
+    )
 
     (
         sample_df,
@@ -241,26 +318,23 @@ def poststratify(
     logger.debug(f"Final variables in the model after transformations: {variables}")
 
     target_df = target_df.assign(weight=target_weights)
-    target_cell_props = target_df.groupby(list(variables), observed=True)[
-        "weight"
-    ].sum()
+    target_cell_props = _cell_weight_totals(target_df, variables, "weight")
 
     # Keep the design weights separate from any covariate with the same name.
     design_weight_column = "design_weight"
     while design_weight_column in sample_df.columns:
         design_weight_column = f"_{design_weight_column}"
     sample_df = sample_df.assign(**{design_weight_column: sample_weights})
-    sample_cell_props = balance_util._assert_type(
-        sample_df.groupby(list(variables), observed=True)[design_weight_column].sum(),
-        pd.Series,
+    sample_cell_props = _cell_weight_totals(
+        sample_df, variables, design_weight_column
     ).rename("design_weight")
 
-    combined = pd.merge(
-        target_cell_props,
-        sample_cell_props,
-        right_index=True,
-        left_index=True,
-        how="outer",
+    cells = _union_cell_indexes(target_cell_props.index, sample_cell_props.index)
+    combined = pd.DataFrame(
+        {
+            "weight": target_cell_props.reindex(cells),
+            "design_weight": sample_cell_props.reindex(cells),
+        }
     )
 
     # check that all combinations of cells in sample_df are also in target_df
@@ -276,12 +350,17 @@ def poststratify(
             )
             combined["weight"] = _safe_fillna_and_infer(combined["weight"], 0)
 
-    combined["weight"] = combined["weight"] / combined["design_weight"]
-    sample_df = sample_df.join(combined["weight"], on=variables)
-    raw_weights = sample_df["weight"] * sample_df[design_weight_column]
+    cell_design_mass = combined["design_weight"]
+    combined["weight"] = combined["weight"] / cell_design_mass.where(
+        cell_design_mass.ne(0)
+    )
+    design_weights = sample_df[design_weight_column]
+    cell_ratios = _lookup_cell_ratios(combined["weight"], sample_df, variables)
+    raw_weights = cell_ratios.where(design_weights.ne(0), 0.0) * design_weights
     target_total = raw_weights.sum()
-    w = balance_adjustment.trim_weights(
+    w = balance_adjustment._trim_weights_on_support(
         raw_weights,
+        cell_ratios.notna().to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=weight_trimming_mean_ratio,
         weight_trimming_percentile=weight_trimming_percentile,
@@ -289,6 +368,8 @@ def poststratify(
     ).rename(raw_weights.name)
 
     model: Dict[str, Any] = {"method": "poststratify"}
+    if sample_rows_kept is not None:
+        model["sample_rows_kept"] = sample_rows_kept
     if store_fit_metadata:
         # Persisting non-pickleable callables (e.g., lambdas/closures) breaks
         # serialization workflows for fitted objects. Require picklable
@@ -514,6 +595,11 @@ def _predict_weights_from_model(
             "Poststratify model has invalid na_action metadata "
             f"'{na_action}' for predict_weights()."
         )
+    sample_rows_kept = (
+        np.asarray(sample_df.notna().all(axis=1), dtype=bool)
+        if na_action == "drop"
+        else None
+    )
 
     sample_df, sample_weights, _target_df, target_weights, _ = (
         _apply_na_action_and_transformations(
@@ -534,13 +620,12 @@ def _predict_weights_from_model(
             )
     sample_df = sample_df.loc[:, variables]
 
-    ratio_name = "_cell_ratio"
-    suffix = 0
-    while ratio_name in sample_df.columns:
-        suffix += 1
-        ratio_name = "_cell_ratio_tmp" if suffix == 1 else f"_cell_ratio_tmp{suffix}"
-    sample_with_ratio = sample_df.join(ratio_series.rename(ratio_name), on=variables)
-    missing_ratio = sample_with_ratio[ratio_name].isna()
+    cell_ratios = _lookup_cell_ratios(
+        ratio_series.rename("_cell_ratio"), sample_df, variables
+    )
+    # Old fitted models could store infinity for a zero sample mass cell.
+    cell_ratios = cell_ratios.where(np.isfinite(cell_ratios))
+    missing_ratio = cell_ratios.isna() & sample_weights.ne(0)
     if bool(missing_ratio.any()):
         if bool(model.get("strict_matching", True)):
             raise ValueError(
@@ -552,11 +637,7 @@ def _predict_weights_from_model(
             "Poststratify predict_weights() encountered sample cells missing from "
             "stored fit-time cell ratios; assigning zero weights to those rows."
         )
-        sample_with_ratio[ratio_name] = _safe_fillna_and_infer(
-            sample_with_ratio[ratio_name], 0
-        )
-
-    raw_weights = sample_with_ratio[ratio_name] * sample_weights
+    raw_weights = cell_ratios.fillna(0) * sample_weights
     raw_total = float(raw_weights.sum())
     target_total = float(target_weights.sum()) if is_transfer else raw_total
     if not np.isfinite(target_total):
@@ -564,26 +645,25 @@ def _predict_weights_from_model(
             "Poststratify predict_weights() cannot normalize to a non-finite "
             "target weight total."
         )
-    if np.isclose(raw_total, 0.0):
+    if raw_total == 0.0:
         raise ValueError(
             "Poststratify predict_weights() produced zero total raw weights, "
             "so it cannot normalize to the requested target total. This usually "
             "means every scoring row fell in a missing or zero-mass fit-time cell."
         )
 
-    trimmed = balance_adjustment.trim_weights(
+    trimmed = balance_adjustment._trim_weights_on_support(
         raw_weights,
+        cell_ratios.notna().to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=model["weight_trimming_mean_ratio"],
         weight_trimming_percentile=model["weight_trimming_percentile"],
         keep_sum_of_weights=bool(model["keep_sum_of_weights"]),
     )
-    if na_action == "drop":
-        predicted_full = pd.Series(
-            np.nan, index=sample_weights_full.index, dtype=float
-        ).rename(trimmed.name)
-        predicted_full.loc[trimmed.index] = trimmed.to_numpy()
-        trimmed = predicted_full
+    if sample_rows_kept is not None:
+        trimmed = _restore_weights_at_retained_rows(
+            trimmed, sample_weights_full.index, sample_rows_kept
+        )
     return trimmed
 
 

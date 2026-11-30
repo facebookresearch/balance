@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import unittest
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -15,6 +16,19 @@ from balance.utils.pandas_utils import _safe_fillna_and_infer
 
 
 class CategoricalNAActionRegressionTest(unittest.TestCase):
+    def test_scalar_fill_preserves_exact_object_values(self) -> None:
+        integer = 2**53 + 1
+        rounded = float(integer)
+        column = pd.Series([integer, rounded, None], dtype=object, name="a")
+        filled = _safe_fillna_and_infer(column, "__NaN__")
+        filled_frame = _safe_fillna_and_infer(column.to_frame(), "__NaN__")
+
+        for result in (filled, filled_frame["a"]):
+            self.assertEqual(result.dtype, object)
+            self.assertIs(type(result.iloc[0]), int)
+            self.assertEqual(result.tolist(), [integer, rounded, "__NaN__"])
+        self.assertIsNone(column.iloc[-1])
+
     def test_public_indicator_keeps_complete_categorical_columns(self) -> None:
         frame = pd.DataFrame({"a": pd.Categorical(["a", "b"])})
         result = add_na_indicator(frame, replace_val_obj="__NaN__")
@@ -54,16 +68,47 @@ class CategoricalNAActionRegressionTest(unittest.TestCase):
                 self.assertEqual(str(numeric.dtype), dtype)
                 pd.testing.assert_series_equal(series, original)
 
-    def test_public_nullable_numeric_fit_and_weight_replay(self) -> None:
+    def test_numpy_numeric_fill_with_string_sentinel_promotes_only_missing_columns(
+        self,
+    ) -> None:
+        frame = pd.DataFrame(
+            {"missing": [1.5, np.nan], "complete": [2.0, 3.0]},
+            index=pd.Index([3, 1], name="respondent"),
+        )
+        frame.attrs["design_weights"] = np.array([2.0, 3.0])
+        original = frame.copy(deep=True)
+        expected = frame.assign(
+            missing=pd.Series(
+                [1.5, "__NaN__"], index=frame.index, name="missing", dtype=object
+            )
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            filled_series = _safe_fillna_and_infer(frame["missing"], "__NaN__")
+            filled_frame = _safe_fillna_and_infer(frame, "__NaN__")
+
+        pd.testing.assert_series_equal(filled_series, expected["missing"])
+        pd.testing.assert_frame_equal(filled_frame, expected)
+        np.testing.assert_array_equal(
+            filled_frame.attrs["design_weights"], original.attrs["design_weights"]
+        )
+        pd.testing.assert_frame_equal(frame, original)
+
+    def test_public_numeric_missing_fit_and_weight_replay(self) -> None:
+        expected_weights = pd.Series([9.0, 3.0, 12.0, 4.0, 15.0, 5.0], name="w")
         for method in ("rake", "poststratify"):
-            for dtype in ("Int64", "Float64"):
+            for dtype, missing in (
+                ("Int64", pd.NA),
+                ("Float64", pd.NA),
+                ("float64", np.nan),
+            ):
                 with self.subTest(method=method, dtype=dtype):
                     frame = pd.DataFrame(
                         {
-                            "id": ["1", "2", "3", "4"],
-                            "a": pd.Series([1, pd.NA, 2, 1], dtype=dtype),
-                            "b": ["x", "y", "x", "y"],
-                            "w": [1.0] * 4,
+                            "id": ["1", "2", "3", "4", "5", "6"],
+                            "a": pd.Series([1, 1, 2, 2, missing, missing], dtype=dtype),
+                            "b": ["x", "y"] * 3,
+                            "w": [1.0, 2.0, 2.0, 4.0, 3.0, 6.0],
                         }
                     )
                     sample = Sample.from_frame(
@@ -73,7 +118,9 @@ class CategoricalNAActionRegressionTest(unittest.TestCase):
                         standardize_types=False,
                     )
                     target = Sample.from_frame(
-                        frame.assign(id=["5", "6", "7", "8"]),
+                        frame.assign(
+                            id=["7", "8", "9", "10", "11", "12"], w=expected_weights
+                        ),
                         id_column="id",
                         weight_column="w",
                         standardize_types=False,
@@ -85,8 +132,53 @@ class CategoricalNAActionRegressionTest(unittest.TestCase):
                         na_action="add_indicator",
                         store_fit_metadata=True,
                     )
-                    predicted = adjusted.predict_weights(data=sample)
-                    np.testing.assert_allclose(predicted.to_numpy(), np.ones(4))
+                    # The sample and target tables both have independent marginals,
+                    # so rake and poststratify recover the same non-uniform cell totals.
+                    pd.testing.assert_series_equal(
+                        adjusted.weight_series, expected_weights
+                    )
+                    pd.testing.assert_series_equal(
+                        adjusted.predict_weights(), expected_weights
+                    )
+
+                    scoring_sample = Sample.from_frame(
+                        frame.iloc[::-1].assign(
+                            id=["13", "14", "15", "16", "17", "18"]
+                        ),
+                        id_column="id",
+                        weight_column="w",
+                        standardize_types=False,
+                    ).set_target(target)
+                    predicted = adjusted.predict_weights(data=scoring_sample)
+                    pd.testing.assert_series_equal(
+                        predicted, expected_weights.iloc[::-1]
+                    )
+
+    def test_mixed_temporal_and_nullable_markers_preserve_frame_metadata(self) -> None:
+        frame = pd.DataFrame(
+            {
+                "date": pd.to_datetime(["2025-02-01", None], utc=True),
+                "elapsed": pd.to_timedelta(["2 days", None]),
+                "number": pd.array([1, None], dtype="Int64"),
+                "label": pd.Categorical(["a", None]),
+                "object": pd.Series([1.0, 2.0], dtype=object),
+            }
+        )
+        frame.attrs["vector"] = np.array([1, 2])
+        original = frame.copy(deep=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            filled = _safe_fillna_and_infer(frame, "__NaN__")
+
+        self.assertEqual(
+            filled.loc[1, ["date", "elapsed", "number", "label"]].tolist(),
+            ["__NaN__"] * 4,
+        )
+        self.assertEqual(filled.loc[0, "date"], original.loc[0, "date"])
+        self.assertEqual(filled.loc[0, "elapsed"], original.loc[0, "elapsed"])
+        self.assertEqual(filled["object"].dtype, object)
+        np.testing.assert_array_equal(filled.attrs["vector"], [1, 2])
+        pd.testing.assert_frame_equal(frame, original)
 
     def test_public_categorical_fit_and_weight_replay(self) -> None:
         for method in ("rake", "poststratify"):

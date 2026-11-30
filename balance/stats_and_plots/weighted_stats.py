@@ -466,6 +466,41 @@ def weighted_r2(
     return 1.0 - ss_res / ss_tot
 
 
+def _weighted_quantile_column(
+    values: npt.NDArray, weights: npt.NDArray, quantiles: npt.NDArray
+) -> npt.NDArray:
+    """Evaluate type-2 quantiles on observed values with finite positive weights."""
+    order = np.argsort(values, kind="stable")
+    sorted_values = values[order]
+    starts = np.flatnonzero(np.r_[True, sorted_values[1:] != sorted_values[:-1]])
+    distinct_values = sorted_values[starts]
+    scaled_weights = weights[order] / weights.max()
+    cumulative_weight = np.cumsum(np.add.reduceat(scaled_weights, starts))
+    cdf = np.asarray(cumulative_weight / cumulative_weight[-1], dtype=float)
+
+    upper = np.searchsorted(cdf, quantiles)
+    lower = np.maximum(upper - 1, 0)
+    nearest = np.where(quantiles - cdf[lower] < cdf[upper] - quantiles, lower, upper)
+    boundary = cdf[nearest]
+    # Check both sides of a boundary for floating-point roundoff after scaling.
+    at_boundary = (
+        (boundary > 0)
+        & (boundary < 1)
+        & np.isclose(quantiles, boundary, rtol=2 * float(np.finfo(float).eps), atol=0)
+    )
+    upper[quantiles == 0] = 0
+    upper[quantiles == 1] = len(distinct_values) - 1
+    result = distinct_values[upper]
+    left = distinct_values[nearest[at_boundary]]
+    right = distinct_values[nearest[at_boundary] + 1]
+    with np.errstate(over="ignore", invalid="ignore"):
+        midpoint = (left + right) / 2
+    overflowed = np.isinf(midpoint) & np.isfinite(left) & np.isfinite(right)
+    midpoint[overflowed] = left[overflowed] / 2 + right[overflowed] / 2
+    result[at_boundary] = midpoint
+    return result
+
+
 def weighted_quantile(
     v: list[Any] | pd.Series | pd.DataFrame | npt.NDArray | np.matrix,
     quantiles: float | list[Any] | pd.Series | npt.NDArray,
@@ -477,18 +512,24 @@ def weighted_quantile(
 
     See :func:`_prepare_weighted_stat_args` for the pre-processing done to v and w.
 
-    Based on :func:`statsmodels.stats.weightstats.DescrStatsW`.
+    Uses the type-2 weighted quantile rule, as in
+    :func:`statsmodels.stats.weightstats.DescrStatsW.quantile`. The endpoints are
+    the smallest and largest observed values with positive weight. Interior
+    quantiles at a cumulative probability boundary average adjacent values.
 
     Args:
         v (Union[ List, pd.Series, pd.DataFrame, np.array, np.matrix, ]): values to get the weighted quantiles for.
-        quantiles (float | list | pd.Series | np.ndarray): A single quantile or a collection of quantiles to calculate.
+        quantiles (float | list | pd.Series | np.ndarray): Finite probabilities between 0 and 1.
         w (Union[ List, pd.Series, np.array, ] optional): weights. Defaults to None.
         inf_rm (bool, optional): whether to remove infinite (from weights or values) from the computation. Defaults to False.
 
     Returns:
-        pd.DataFrame: The index (names p) has the values from quantiles. The columns are based on v:
-            If it's a pd.Series it's one column, if it's a pd.DataFrame with several columns, than each column
-            in the output corrosponds to the column in v.
+        pd.DataFrame: The index is named ``p`` and contains the requested quantiles.
+            Columns ``col1``, ``col2``, etc. follow the input column order. Each
+            column uses its non-missing values with positive, non-missing weights.
+            Quantiles are NaN for a column without such observations or with an
+            infinite weight on an observed value. Use ``inf_rm=True`` to omit
+            infinite weights and values before calculating quantiles.
             When weights contain no positive non-missing entry, every quantile
             is undefined and returned as NaN; weight validation emits a warning.
 
@@ -502,22 +543,31 @@ def weighted_quantile(
 
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
     quantiles = np.atleast_1d(quantiles)
+    probabilities = np.asarray(quantiles, dtype=float)
+    if (
+        probabilities.ndim != 1
+        or not (
+            np.isfinite(probabilities) & (0 <= probabilities) & (probabilities <= 1)
+        ).all()
+    ):
+        raise ValueError("quantiles must be finite probabilities in [0, 1].")
     contributing = np.asarray(w.notna() & (w > 0), dtype=bool)
-    if not contributing.any():
-        return pd.DataFrame(
-            np.nan,
-            index=pd.Index(np.asarray(quantiles), name="p"),
-            columns=[f"col{i + 1}" for i in range(v.shape[1])],
-        )
-    v = v.iloc[contributing]
-    w = w.iloc[contributing]
-
-    v = np.array(v)
-    w = np.array(w)
-    quantiles = np.array(quantiles)
-
-    d = DescrStatsW(v.astype(float), weights=w)
-    return d.quantile(quantiles)
+    result = np.full((len(quantiles), v.shape[1]), np.nan)
+    if contributing.any():
+        values = v.iloc[contributing].to_numpy(dtype=float, na_value=np.nan)
+        weights = w.iloc[contributing].to_numpy(dtype=np.longdouble)
+        for position, column in enumerate(values.T):
+            observed = ~np.isnan(column)
+            column_weights = weights[observed]
+            if column_weights.size and np.isfinite(column_weights).all():
+                result[:, position] = _weighted_quantile_column(
+                    column[observed], column_weights, probabilities
+                )
+    return pd.DataFrame(
+        result,
+        index=pd.Index(quantiles, name="p"),
+        columns=[f"col{i + 1}" for i in range(v.shape[1])],
+    )
 
 
 def descriptive_stats(

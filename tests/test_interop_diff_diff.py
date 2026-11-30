@@ -175,6 +175,16 @@ class DropHistoryColumnsTest(unittest.TestCase):
         cleaned: pd.DataFrame = drop_history_columns(df)
         self.assertNotIn("weight_trimmed_1", cleaned.columns)
 
+    def test_preserves_columns_named_for_analysis(self) -> None:
+        from balance.interop._common import drop_history_columns
+
+        frame = pd.DataFrame({"weight_adjusted_1": [2.0], "weight_trimmed_1": [3.0]})
+
+        cleaned = drop_history_columns(frame, keep={"weight_adjusted_1"})
+
+        self.assertEqual(cleaned.columns.tolist(), ["weight_adjusted_1"])
+        self.assertIn("weight_trimmed_1", frame.columns)
+
     def test_no_history_columns_passthrough(self) -> None:
         """T4 (extension) — frames with no bookkeeping cols pass through."""
         from balance.interop._common import drop_history_columns
@@ -319,6 +329,58 @@ class ToSurveyDesignTest(unittest.TestCase):
 @unittest.skipUnless(_DIFF_DIFF_AVAILABLE, "diff-diff is not installed")
 class ToPanelForDidTest(unittest.TestCase):
     """§11.B — ``to_panel_for_did`` wraps ``aggregate_survey``."""
+
+    def test_uses_active_weight_with_history_column_name(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        frame = pd.DataFrame(
+            {
+                "id": ["a", "b", "c", "d"],
+                "unit": [1, 1, 2, 2],
+                "t": [0, 0, 0, 0],
+                "y": [1.0, 3.0, 3.0, 5.0],
+                "w": [1.0] * 4,
+            }
+        )
+        s = balance.Sample.from_frame(
+            frame, id_column="id", weight_column="w", outcome_columns="y"
+        )
+        s.add_weight_column("weight_adjusted_1", pd.Series([0.5, 1.5, 0.5, 1.5]))
+        s.set_active_weight("weight_adjusted_1")
+
+        panel, design = bd.to_panel_for_did(s, by=["unit", "t"], outcomes="y")
+
+        np.testing.assert_allclose(panel.sort_values("unit")["y_mean"], [2.5, 4.5])
+        self.assertEqual(design.weight_type, "pweight")
+
+    def test_accepts_history_names_for_panel_and_survey_design_columns(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        frame = pd.DataFrame(
+            {
+                "id": list("abcd"),
+                "weight_pre_adjust": [1, 1, 2, 2],
+                "t": [0, 0, 0, 0],
+                "weight_adjusted_1": [1.0, 3.0, 3.0, 5.0],
+                "weight_adjusted_2": [10.0, 20.0, 30.0, 40.0],
+                "weight_trimmed_1": [1, 1, 1, 1],
+                "w": [1.0] * 4,
+            }
+        )
+        s = balance.Sample.from_frame(
+            frame, id_column="id", weight_column="w", standardize_types=False
+        )
+
+        panel, _ = bd.to_panel_for_did(
+            s,
+            by=["weight_pre_adjust", "t"],
+            outcomes="weight_adjusted_1",
+            covariates=["weight_adjusted_2"],
+            design_columns={"strata": "weight_trimmed_1"},
+        )
+
+        np.testing.assert_allclose(panel["weight_adjusted_1_mean"], [2.0, 4.0])
+        np.testing.assert_allclose(panel["weight_adjusted_2_mean"], [15.0, 35.0])
 
     def test_returns_two_tuple(self) -> None:
         """T11 — returns ``(panel_df, second_stage_design)``."""
@@ -495,6 +557,54 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
 class FitDidTest(unittest.TestCase):
     """§11.B — ``fit_did`` resolves estimator and attaches provenance."""
 
+    def test_preserves_active_weight_with_history_column_name(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        s = _make_sample()
+        s.add_weight_column("weight_pre_adjust", pd.Series(np.ones(len(s))))
+        s.set_active_weight("weight_pre_adjust")
+
+        result = bd.fit_did(
+            s,
+            estimator="CallawaySantAnna",
+            outcome="y",
+            time="t",
+            unit="unit",
+            treatment_first="first_treat",
+        )
+
+        self.assertTrue(np.isfinite(result.overall_att))
+        self.assertIs(result._balance_adjustment, s)
+
+    def test_accepts_history_names_for_estimator_columns(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        frame = _toy_balanced_panel().rename(
+            columns={
+                "y": "weight_pre_adjust",
+                "t": "weight_adjusted_1",
+                "unit": "weight_adjusted_2",
+                "first_treat": "weight_trimmed_1",
+            }
+        )
+        frame["w"] = 1.0
+        s = balance.Sample.from_frame(
+            frame,
+            id_column="id",
+            weight_column="w",
+            outcome_columns="weight_pre_adjust",
+        )
+
+        result = bd.fit_did(
+            s,
+            outcome="weight_pre_adjust",
+            time="weight_adjusted_1",
+            unit="weight_adjusted_2",
+            treatment_first="weight_trimmed_1",
+        )
+
+        self.assertTrue(np.isfinite(result.overall_att))
+
     def test_attaches_balance_adjustment(self) -> None:
         """T15 — result carries ``_balance_adjustment`` for provenance.
 
@@ -563,11 +673,15 @@ class FitDidTest(unittest.TestCase):
         )
 
     def test_rejects_unknown_estimator(self) -> None:
-        """T19 — bad estimator name raises a clear ``ValueError``."""
+        """A bad estimator name lists available classes without alias warnings."""
         from balance.interop import diff_diff as bd
 
         s = _make_sample()
-        with self.assertRaises(ValueError) as cm:
+        with (
+            warnings.catch_warnings(record=True) as caught,
+            self.assertRaises(ValueError) as cm,
+        ):
+            warnings.simplefilter("always")
             bd.fit_did(
                 s,
                 estimator="NotARealEstimator",
@@ -577,6 +691,8 @@ class FitDidTest(unittest.TestCase):
                 treatment_first="first_treat",
             )
         self.assertIn("NotARealEstimator", str(cm.exception))
+        self.assertIn("CallawaySantAnna", str(cm.exception))
+        self.assertEqual(caught, [])
 
     def test_rejects_reserved_positional_kwargs(self) -> None:
         """T-NEW — kwargs that collide with positional / wired-in fit args

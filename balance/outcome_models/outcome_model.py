@@ -429,6 +429,8 @@ def _validate_fit_inputs(
             "covars_df has no rows; cannot fit an outcome model on an empty "
             "sample. Provide at least one row with observed covariates and outcome."
         )
+    if len(outcomes_df) != len(covars_df):
+        raise ValueError("covars_df and outcomes_df must have the same number of rows.")
 
 
 def _prepare_sample_weight(

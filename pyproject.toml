@@ -1,7 +1,7 @@
 [build-system]
 requires = [
     "setuptools>=77",
-    "setuptools_scm[toml]",
+    "setuptools_scm>=10.3.4",
     "wheel",
 ]
 build-backend = "setuptools.build_meta"
@@ -11,7 +11,8 @@ name = "balance"
 description = "balance is a Python package offering a simple workflow and methods for dealing with biased data samples when looking to infer from them to some target population of interest."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.9"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE", "LICENSE-DOCUMENTATION"]
 authors = [
     { name = "Facebook, Inc." },
 ]
@@ -55,7 +56,7 @@ dynamic = ["version"]
 
 [project.optional-dependencies]
 dev = [
-    "setuptools_scm",
+    "setuptools_scm>=10.3.4",
     "wheel",
     "pytest",
     "pytest-cov",
@@ -87,7 +88,8 @@ package-data = { "*" = ["*.csv"] }
 include = ["balance*"]
 
 [tool.setuptools_scm]
-write_to = "version.py"
+version_file = "version.py"
+write_to_source = true
 
 [tool.ufmt]
 formatter = "black"

@@ -59,7 +59,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import Any
+from typing import Any, Collection
 
 import pandas as pd
 from balance.sample_class import Sample
@@ -143,7 +143,9 @@ def _is_balance_history_column(name: object) -> bool:
     return False
 
 
-def drop_history_columns(df: pd.DataFrame) -> pd.DataFrame:
+def drop_history_columns(
+    df: pd.DataFrame, *, keep: Collection[str] = ()
+) -> pd.DataFrame:
     """Strip balance's adjustment-history columns from ``df``.
 
     After ``BalanceFrame.adjust(method=...)`` the responder frame carries
@@ -160,7 +162,8 @@ def drop_history_columns(df: pd.DataFrame) -> pd.DataFrame:
     ``"weight_adjusted_<N>"`` / ``"weight_trimmed_<N>"`` patterns that
     balance actually emits are dropped. Unrelated user covariates that
     happen to share one of these prefixes (e.g.
-    ``"weight_adjusted_q1_response"``) are preserved.
+    ``"weight_adjusted_q1_response"``) are preserved. Columns in ``keep``
+    are preserved even when their names match a history pattern.
 
     Returns a new DataFrame (``df.drop`` returns a copy by default), so
     callers can safely mutate the result without affecting the source
@@ -172,7 +175,9 @@ def drop_history_columns(df: pd.DataFrame) -> pd.DataFrame:
     # are always strings, so they are a strict subset of the str-typed
     # columns and the predicate cannot reject any genuine history column.
     history: list[str] = [
-        c for c in df.columns if isinstance(c, str) and _is_balance_history_column(c)
+        c
+        for c in df.columns
+        if isinstance(c, str) and c not in keep and _is_balance_history_column(c)
     ]
     if history:
         return df.drop(columns=history)

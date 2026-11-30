@@ -574,17 +574,18 @@ def _concat_frames(
     """Return a combined DataFrame from sample/target, skipping empty inputs.
 
     Args:
-        sample_df: The sample DataFrame (must be non-empty).
+        sample_df: The sample DataFrame.
         target_df: The optional target DataFrame.
 
     Returns:
         A DataFrame containing the concatenated rows or a copy of the single
-        non-empty frame.
+        non-empty frame. When both are empty, the sample's schema is preserved.
     """
-    frames = [df for df in (sample_df, target_df) if df is not None and not df.empty]
-    if len(frames) == 1:
-        return frames[0].copy()
-    return pd.concat(frames)
+    if target_df is None or target_df.empty:
+        return sample_df.copy()
+    if sample_df.empty:
+        return target_df.copy()
+    return pd.concat((sample_df, target_df))
 
 
 def _prepare_input_model_matrix(
@@ -723,9 +724,7 @@ def _prepare_input_model_matrix(
         all_data = _concat_frames(sample_df, target_df)
 
     if fix_columns_names:
-        all_data.columns = all_data.columns.str.replace(
-            r"[^\w]", "_", regex=True
-        ).infer_objects()
+        all_data.columns = all_data.columns.str.replace(r"[^\w]", "_", regex=True)
         all_data = _make_df_column_names_unique(all_data)
 
     result = {
@@ -1069,7 +1068,7 @@ def _build_projected_model_matrix(
         )
     # Pre-add NA indicators so the model matrix sees the same columns
     # that were present at fit time.
-    combined = pd.concat((sample_covars, target_covars), axis=0)
+    combined = _concat_frames(sample_covars, target_covars)
     combined = add_na_indicator_to_combined(combined)
     formula_items: List[str] = (
         [formula]
@@ -1217,7 +1216,7 @@ def _build_raw_covariates(
     na_action: str,
 ) -> _MatrixBuildResult:
     """Raw covariates path: concat DataFrames without model matrix encoding."""
-    combined_matrix = pd.concat((sample_covars, target_covars), axis=0)
+    combined_matrix = _concat_frames(sample_covars, target_covars)
     if na_action == "add_indicator":
         combined_matrix = add_na_indicator_to_combined(combined_matrix)
 

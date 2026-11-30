@@ -23,6 +23,7 @@ from balance import __version__  # @manual
 from balance.adjustment import BALANCE_WEIGHTING_METHODS
 from balance.sample_class import Sample as balance_sample_cls  # @manual
 from balance.util import _float_or_none
+from pandas._libs.parsers import STR_NA_VALUES
 from sklearn.base import ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
@@ -30,30 +31,8 @@ logger: logging.Logger = logging.getLogger(__package__)
 
 SUPPORTED_WEIGHTING_METHODS: Tuple[str, ...] = tuple(BALANCE_WEIGHTING_METHODS)
 
-# Strings that pandas (>= 2.0) ``read_csv`` reads as missing by default.
-PANDAS_DEFAULT_NA_VALUES: frozenset[str] = frozenset(
-    {
-        "",
-        "#N/A",
-        "#N/A N/A",
-        "#NA",
-        "-1.#IND",
-        "-1.#QNAN",
-        "-NaN",
-        "-nan",
-        "1.#IND",
-        "1.#QNAN",
-        "<NA>",
-        "N/A",
-        "NA",
-        "NULL",
-        "NaN",
-        "None",
-        "n/a",
-        "nan",
-        "null",
-    }
-)
+# Match the CSV parser defaults for the installed pandas version.
+PANDAS_DEFAULT_NA_VALUES: frozenset[str] = frozenset(STR_NA_VALUES)
 
 
 def _non_empty_str_arg(value: Any, arg_name: str) -> str:
@@ -1229,7 +1208,7 @@ class BalanceCLI:
         """Read the input CSV file into a DataFrame.
 
         By default, pandas' missing-value strings (such as ``NA``, ``NULL``
-        and ``None``) are read as missing. With ``--na_values``, the columns
+        and ``N/A``) are read as missing. With ``--na_values``, the columns
         in ``--na_values_columns`` (or every column) read only those strings
         and empty fields as missing; other columns keep pandas' defaults.
 
@@ -1546,7 +1525,9 @@ class BalanceCLI:
                     f"batch columns contain missing values: {missing_batch_columns}. "
                     "Fill batch keys before weighting."
                 )
-            for batch_name, batch_df in input_df.groupby(batch_columns):
+            single_batch_column = len(batch_columns) == 1
+            grouper = batch_columns[0] if single_batch_column else batch_columns
+            for batch_name, batch_df in input_df.groupby(grouper):
                 logger.info("Running weighting for batch = %s " % str(batch_name))
                 processed = self.process_batch(
                     batch_df,
@@ -1564,8 +1545,11 @@ class BalanceCLI:
                 )
                 results.append(processed["adjusted"])
                 batch_diagnostics = processed["diagnostics"].copy()
+                # A tuple can be the value of a single grouping column.
                 batch_values = (
-                    batch_name if isinstance(batch_name, tuple) else (batch_name,)
+                    (batch_name,)
+                    if single_batch_column or not isinstance(batch_name, tuple)
+                    else batch_name
                 )
                 if len(batch_values) != len(batch_columns):
                     raise ValueError(
@@ -1750,7 +1734,7 @@ def add_arguments_to_parser(parser: ArgumentParser) -> ArgumentParser:
         help=(
             "Comma-separated strings to read as missing in the input file, "
             "replacing pandas' default list (which includes NA, NULL, NaN, "
-            "None and N/A). Empty fields are always missing. The list applies "
+            "and N/A). Empty fields are always missing. The list applies "
             "to --na_values_columns, or to every column if that is not set. "
             "For example, --na_values NULL,null --na_values_columns country "
             "keeps the country code NA (Namibia) as a value. 'None' here is a "

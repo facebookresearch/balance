@@ -288,6 +288,93 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
         self.assertEqual(result[0], expected[0], lazy=True)
         self.assertEqual(result[1], expected[1], lazy=True)
 
+    def test_apply_transformations_preserves_exact_integer_values_for_callbacks(
+        self,
+    ) -> None:
+        large = 2**53 + 1
+        sample = pd.DataFrame({"key": [large, 3], "value": [1, 2]}, index=[5, 5])
+        target = pd.DataFrame(
+            {"key": [float(large), 3.0], "value": [3.5, 4.5]}, index=[5, 6]
+        )
+        modified_sample, modified_target = apply_transformations(
+            (sample, target),
+            {
+                "key": lambda values: values,
+                "label": lambda frame: frame["key"].map(str),
+            },
+            drop=False,
+        )
+
+        self.assertEqual(modified_sample["key"].tolist(), [large, 3])
+        self.assertEqual(modified_sample["label"].tolist(), [str(large), "3"])
+        self.assertEqual(modified_target["key"].tolist(), [float(large), 3.0])
+        self.assertEqual(modified_target["label"].tolist(), [str(float(large)), "3.0"])
+        pd.testing.assert_index_equal(modified_sample.index, sample.index, exact=True)
+        pd.testing.assert_index_equal(modified_target.index, target.index, exact=True)
+        self.assertEqual(modified_sample["value"].dtype, np.dtype(float))
+        self.assertEqual(sample["key"].dtype, np.dtype("int64"))
+
+    def test_apply_transformations_preserves_unsafe_promotion_with_missing_rows(
+        self,
+    ) -> None:
+        large = 2**53 + 1
+        sample = pd.DataFrame({"key": pd.array([large, pd.NA], dtype="Int64")})
+        for target in (
+            pd.DataFrame({"key": pd.array([0.5, pd.NA], dtype="Float64")}),
+            pd.DataFrame({"other": [0.5, 1.5]}),
+        ):
+            with self.subTest(target=target):
+                modified_sample, modified_target = apply_transformations(
+                    (sample, target), {"key": lambda values: values}
+                )
+                self.assertEqual(int(modified_sample["key"].iloc[0]), large)
+                self.assertTrue(pd.isna(modified_sample["key"].iloc[1]))
+                self.assertTrue(pd.isna(modified_target["key"].iloc[1]))
+
+    def test_apply_transformations_preserves_integers_mixed_with_complex_values(
+        self,
+    ) -> None:
+        large = 2**53 + 1
+        source = pd.DataFrame({"key": [large]})
+        target = pd.DataFrame({"key": [1.0 + 2.0j]})
+
+        with self.assertLogs("balance", level="DEBUG") as logs:
+            fitted_source, fitted_target = apply_transformations(
+                (source, target), {"key": lambda values: values}
+            )
+
+        self.assertEqual(fitted_source["key"].tolist(), [large])
+        self.assertEqual(fitted_target["key"].tolist(), [1.0 + 2.0j])
+        self.assertTrue(
+            any("Number of levels of column key:\n2" in entry for entry in logs.output)
+        )
+
+    def test_apply_transformations_preserves_integer_categories(self) -> None:
+        large = 2**53 + 1
+        source = pd.DataFrame({"key": pd.Categorical([large, 3])})
+        for target_key in ([float(large), 3.0], pd.Categorical([float(large), 3.0])):
+            with self.subTest(target_key=target_key):
+                fitted_source, fitted_target = apply_transformations(
+                    (source, pd.DataFrame({"key": target_key})),
+                    {"key": lambda values: values},
+                )
+                self.assertEqual(int(fitted_source["key"].iloc[0]), large)
+                self.assertEqual(fitted_target["key"].iloc[0], float(large))
+
+    def test_default_transformations_preserve_large_integers_below_bin_count(
+        self,
+    ) -> None:
+        large = 2**53 + 1
+        sample = pd.DataFrame({"key": [large]})
+        target = pd.DataFrame({"key": [float(large)]})
+
+        sample_result, target_result = apply_transformations(
+            (sample, target), "default"
+        )
+
+        self.assertEqual(int(sample_result["key"].iloc[0]), large)
+        self.assertEqual(target_result["key"].iloc[0], float(large))
+
     def test_apply_transformations_none_transformations(self) -> None:
         """Test that None transformations return dataframes unchanged."""
         source_df = pd.DataFrame({"d": [1, 2, 3], "e": [1, 2, 3]})

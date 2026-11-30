@@ -287,6 +287,22 @@ class TestUtil(
         expected = pd.Series([1.0, 0.0, 2.0, 0.0, 3.0])
         pd.testing.assert_series_equal(result, expected)
 
+    def test_replace_preserves_object_dtype_with_duplicate_columns_and_metadata(
+        self,
+    ) -> None:
+        frame = pd.concat(
+            [pd.Series([1.0, np.inf], dtype=object), pd.Series([2.0, 3.0])], axis=1
+        )
+        frame.columns = ["value", "value"]
+        frame.attrs["vector"] = np.array([1, 2])
+        replaced = _safe_replace_and_infer(frame)
+
+        self.assertEqual(replaced.dtypes.tolist(), [np.dtype(object), np.dtype(float)])
+        self.assertTrue(pd.isna(replaced.iloc[1, 0]))
+        self.assertEqual(replaced.iloc[1, 1], 3.0)
+        self.assertTrue(np.isinf(frame.iloc[1, 0]))
+        np.testing.assert_array_equal(replaced.attrs["vector"], [1, 2])
+
         # Test with DataFrame
         df_with_nan = pd.DataFrame({"a": [1.0, np.nan, 2.0], "b": [np.nan, 3.0, 4.0]})
         result = _safe_fillna_and_infer(df_with_nan, value=-1)

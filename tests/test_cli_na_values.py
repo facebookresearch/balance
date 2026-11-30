@@ -64,6 +64,18 @@ class CLINaValuesTest(unittest.TestCase):
         self.assertEqual(loaded["x"].dtype, "float64")
         self.assertEqual(loaded["x"].isna().tolist(), [False, True, True, True])
 
+    def test_unselected_columns_keep_installed_pandas_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.csv"
+            path.write_text("id,x,country\n1,None,NA\n2,NA,None\n3,,NULL\n")
+            expected = pd.read_csv(path)
+            loaded = _cli(
+                path, "--na_values", "NULL", "--na_values_columns", "country"
+            ).read_input_file()
+
+        pd.testing.assert_series_equal(loaded["x"], expected["x"])
+        self.assertEqual(_values(loaded["country"]), ["NA", "None", None])
+
     def test_na_values_apply_to_every_column_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "input.csv"
