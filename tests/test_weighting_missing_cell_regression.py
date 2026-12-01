@@ -79,6 +79,35 @@ class WeightingMissingCellTest(unittest.TestCase):
         ):
             fitted.predict_weights(data=unsupported)
 
+    def test_poststratify_predicts_with_nullable_integer_design_weights(self) -> None:
+        large = 2**53 + 1
+        sample = pd.DataFrame(
+            {
+                "id": ["s1", "s2"],
+                "a": [large - 1, large],
+                "b": ["x", "x"],
+                "weight": pd.array([0, large], dtype="Int64"),
+            }
+        )
+        target = sample.assign(
+            id=["t1", "t2"], weight=pd.array([3, large], dtype="Int64")
+        )
+        scoring = sample.iloc[::-1].assign(id=["h2", "h1"])
+        scoring_target = target.assign(weight=pd.array([0, 7], dtype="Int64"))
+
+        for variables in (["a"], ["a", "b"]):
+            with self.subTest(variables=variables):
+                fitted = _frame(sample, target).fit(
+                    method="poststratify", variables=variables, transformations=None
+                )
+                expected = pd.Series([0.0, float(large)], name="weight")
+                pd.testing.assert_series_equal(fitted.weight_series, expected)
+                pd.testing.assert_series_equal(fitted.predict_weights(), expected)
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(data=_frame(scoring, scoring_target)),
+                    pd.Series([7.0, 0.0], index=scoring.index, name="weight"),
+                )
+
     def test_poststratify_fits_when_only_target_has_missing_numeric_values(
         self,
     ) -> None:

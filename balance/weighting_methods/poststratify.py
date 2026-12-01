@@ -76,7 +76,9 @@ def _lookup_cell_ratios(
         keys = pd.MultiIndex.from_arrays(levels, names=variables)
     ratios = ratios.set_axis(_exact_cell_index(ratios.index))
     return pd.Series(
-        ratios.reindex(keys).to_numpy(), index=sample.index, name=ratios.name
+        ratios.reindex(keys).to_numpy(dtype=float, na_value=np.nan),
+        index=sample.index,
+        name=ratios.name,
     )
 
 
