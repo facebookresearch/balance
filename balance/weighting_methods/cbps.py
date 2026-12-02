@@ -477,7 +477,7 @@ def cbps(  # noqa
             (see :func:`balance.adjustment.trim_weights`). Only one trimming option can be used,
             so passing it requires ``weight_trimming_mean_ratio=None``; otherwise a ValueError
             is raised. Defaults to None.
-        random_seed (int, optional): a random seed. Defaults to 2020.
+        random_seed (int, optional): Retained for compatibility. The solver is deterministic.
         store_fit_metadata (bool, optional): Whether to persist fit-time
             metadata required for downstream ``BalanceFrame.predict_weights()``
             reconstruction (for CBPS models), including the model-matrix
@@ -544,7 +544,6 @@ def cbps(  # noqa
     balance_adjustment._check_single_trimming_option(
         "cbps", weight_trimming_mean_ratio, weight_trimming_percentile
     )
-    np.random.seed(random_seed)  # setting random seed for cases of variations in glmnet
 
     balance_util._check_weighting_methods_input(sample_df, sample_weights, "sample")
     balance_util._check_weighting_methods_input(target_df, target_weights, "target")

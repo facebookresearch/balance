@@ -547,17 +547,21 @@ class CrossFittedAipwTest(balance.testutil.BalanceTestCase):
 
     def test_formula_dropped_rows_stay_aligned_and_leave_weighted_means(self) -> None:
         sample, target = _fixture()
-        frame = _frame(
-            sample, target, model=LinearRegression(), formula="np.sqrt(x - 2)"
-        )
         # x < 2 has no formula value: responders 0/1 and target 0 are omitted,
         # not scored with a substituted feature or matched by index label.
+        with (
+            np.errstate(invalid="warn"),
+            pytest.warns(RuntimeWarning, match="invalid value encountered in sqrt"),
+        ):
+            frame = _frame(
+                sample, target, model=LinearRegression(), formula="np.sqrt(x - 2)"
+            )
+            result = frame.aipw(n_folds=2)
+
         with np.errstate(invalid="ignore"):
             transformed_sample = sample.assign(x=np.sqrt(sample["x"] - 2))
             transformed_target = target.assign(x=np.sqrt(target["x"] - 2))
         expected = _linear_oracle(transformed_sample, transformed_target)
-
-        result = frame.aipw(n_folds=2)
 
         self.assertAlmostEqual(float(result["y"]), expected, places=10)
 

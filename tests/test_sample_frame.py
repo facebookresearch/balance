@@ -403,6 +403,33 @@ class TestSampleFrameColumnRoleProperties(BalanceTestCase):
 
 
 class TestSampleFrameFromFrame(BalanceTestCase):
+    def test_standardization_preserves_integer_values(self) -> None:
+        large = 2**53 + 1
+        data = pd.DataFrame(
+            {
+                "id": ["a", "b"],
+                "large": pd.Series([large, 1], dtype="int64"),
+                "nullable": pd.array([large, pd.NA], dtype="Int64"),
+                "medium": pd.Series([2**24 + 1, 1], dtype="int32"),
+                "small": pd.Series([2**11 + 1, 1], dtype="int16"),
+                "ordinary": pd.Series([3, 4], dtype="int32"),
+            }
+        )
+
+        covariates = SampleFrame.from_frame(data).df_covars
+
+        pd.testing.assert_series_equal(covariates["large"], data["large"])
+        pd.testing.assert_series_equal(covariates["nullable"], data["nullable"])
+        pd.testing.assert_series_equal(
+            covariates["medium"], data["medium"].astype("float64")
+        )
+        pd.testing.assert_series_equal(
+            covariates["small"], data["small"].astype("float32")
+        )
+        pd.testing.assert_series_equal(
+            covariates["ordinary"], data["ordinary"].astype("float32")
+        )
+
     def test_from_frame_auto_detect_id(self) -> None:
         df = pd.DataFrame(
             {"id": [1, 2, 3], "x": [10, 20, 30], "weight": [1.0, 1.0, 1.0]}
@@ -478,6 +505,15 @@ class TestSampleFrameFromFrame(BalanceTestCase):
         df = pd.DataFrame({"id": ["1", "2"], "x": [10, 20], "weight": [1.0, None]})
         with self.assertRaises(ValueError):
             SampleFrame.from_frame(df)
+
+    def test_from_frame_preserves_exact_nullable_integer_weights(self) -> None:
+        df = pd.DataFrame(
+            {"id": ["a", "b"], "weight": pd.array([2**53 + 1, 1], dtype="Int64")}
+        )
+
+        sample = SampleFrame.from_frame(df, id_column="id", weight_column="weight")
+
+        pd.testing.assert_series_equal(sample.weight_series, df["weight"])
 
     def test_from_frame_non_numeric_weight_raises(self) -> None:
         df = pd.DataFrame({"id": ["1", "2"], "x": [10, 20], "weight": ["a", "b"]})
@@ -1697,6 +1733,31 @@ class TestSampleFrameFitOutcomeModel(BalanceTestCase):
         # perf n reflects the retained (complete-outcome) rows.
         self.assertEqual(_assert_type(sf.outcome_model)["perf"]["happiness"]["n"], 39)
         self.assertEqual(_assert_type(sf.outcome_model)["weighted"], True)
+
+    def test_weighted_fit_drops_the_missing_outcome_row_with_a_duplicate_index(
+        self,
+    ) -> None:
+        from sklearn.linear_model import LinearRegression
+
+        frame = pd.DataFrame(
+            {
+                "id": ["a", "b", "c", "d"],
+                "x": [0.0, 1.0, 2.0, 3.0],
+                "y": [0.0, np.nan, 4.0, 0.0],
+                "weight": [1.0, 100.0, 1.0, 2.0],
+            },
+            index=pd.Index([10, 10, 20, 30]),
+        )
+        sf = SampleFrame.from_frame(
+            frame, id_column="id", weight_column="weight", outcome_columns="y"
+        )
+
+        sf.fit_outcome_model(model=LinearRegression(), weighted=True)
+        predictions = sf.predict_outcomes(populate=False)
+
+        self.assertEqual(_assert_type(sf.outcome_model)["perf"]["y"]["n"], 3)
+        pd.testing.assert_index_equal(predictions.index, frame.index)
+        np.testing.assert_allclose(predictions["y_hat"], [1.0] * len(frame))
 
     def test_unweighted_fit(self) -> None:
         sf = self._make_sf()

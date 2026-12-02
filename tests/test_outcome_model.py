@@ -710,6 +710,15 @@ class TestOutcomeModelGuards(balance.testutil.BalanceTestCase):
         with self.assertRaisesRegex(ValueError, "no rows"):
             fit_outcome_model(pd.DataFrame({"age": []}), pd.DataFrame({"y": []}))
 
+    def test_covariates_and_outcomes_must_have_the_same_row_count(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
+        for outcomes in ([1.0, 3.0], [1.0, 3.0, 5.0, 999.0]):
+            with self.subTest(outcomes=outcomes):
+                with self.assertRaisesRegex(ValueError, "same number of rows"):
+                    fit_outcome_model(
+                        covars, pd.DataFrame({"y": outcomes}), model=LinearRegression()
+                    )
+
     def test_boolean_binary_outcome_ok(self) -> None:
         covars_R, outcomes_R, w_R = _make_regression_data()
         y = pd.DataFrame(

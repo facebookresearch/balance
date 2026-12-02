@@ -758,9 +758,7 @@ def ipw(
         balance_adjustment._check_single_trimming_option(
             "ipw", weight_trimming_mean_ratio, weight_trimming_percentile
         )
-    np.random.seed(
-        random_seed
-    )  # setting random seed for cases of variations in sklearn
+    rng = np.random.RandomState(random_seed)
 
     balance_util._check_weighting_methods_input(sample_df, sample_weights, "sample")
     balance_util._check_weighting_methods_input(target_df, target_weights, "target")
@@ -935,9 +933,7 @@ def ipw(
     )
 
     foldids = np.resize(range(10), y.shape[0])
-    np.random.shuffle(
-        foldids
-    )  # shuffles the values of foldid - note that we set the seed in the beginning of the function, so this order is fixed
+    rng.shuffle(foldids)
     logger.debug(
         f"foldid frequency table {pd.crosstab(index=foldids, columns='count')}"
     )
@@ -1049,6 +1045,17 @@ def ipw(
             logger.warning("penalty_factor is ignored when using a custom model.")
 
         cloned_model = clone(custom_model)
+        get_params = getattr(cloned_model, "get_params", None)
+        set_params = getattr(cloned_model, "set_params", None)
+        if callable(get_params) and callable(set_params):
+            params = cast(dict[str, Any], get_params(deep=True))
+            set_params(
+                **{
+                    name: rng
+                    for name, value in params.items()
+                    if name.split("__")[-1] == "random_state" and value is None
+                }
+            )
         if not hasattr(cloned_model, "predict_proba"):
             raise ValueError(
                 "The provided custom model must implement predict_proba for propensity estimation."

@@ -1343,11 +1343,24 @@ class Testcbps(
                     weight_trimming_percentile=0.05,
                 )
             after = _assert_type(np.random.get_state(legacy=True), tuple)
-            # Fitting resets this RNG to random_seed=2020; early validation must not.
             np.testing.assert_array_equal(after[1], before[1])
             self.assertEqual(after[2:], before[2:])
         finally:
             np.random.set_state(original_state)
+
+    def test_cbps_fit_preserves_caller_random_state(self) -> None:
+        sample = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0]})
+        target = pd.DataFrame({"x": [2.0, 3.0, 4.0, 5.0]})
+        weights = pd.Series([1.0, 1.0, 1.0, 1.0])
+        previous_state = np.random.get_state()
+        try:
+            np.random.seed(31)
+            cbps(sample, weights, target, weights, transformations=None)
+            np.testing.assert_array_equal(
+                np.random.random_sample(4), np.random.RandomState(31).random_sample(4)
+            )
+        finally:
+            np.random.set_state(previous_state)
 
     def test_cbps_stores_model_matrix_preprocessing_state(self) -> None:
         """The model-matrix builder's ``preprocessing_state`` is kept in the

@@ -111,6 +111,18 @@ class TestDatasets(
         pd.testing.assert_frame_equal(target_df1, target_df2)
         pd.testing.assert_frame_equal(sample_df1, sample_df2)
 
+    def test_load_sim_data_preserves_numpy_random_state(self) -> None:
+        previous_state = np.random.get_state()
+        try:
+            np.random.seed(42)
+            load_sim_data()
+            actual = np.random.random_sample(5)
+        finally:
+            np.random.set_state(previous_state)
+
+        expected = np.random.RandomState(42).random_sample(5)
+        np.testing.assert_array_equal(actual, expected)
+
     def test_load_sim_data_data_validity(self) -> None:
         """Test that load_sim_data returns data with valid values and expected properties."""
         target_df, sample_df = load_sim_data(version="01")

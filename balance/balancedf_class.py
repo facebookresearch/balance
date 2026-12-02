@@ -3409,18 +3409,33 @@ class BalanceDFCovars(BalanceDF):
                 f"weights length ({len(weights)}) must match DataFrame length ({len(df)})."
             )
 
-        df = df.reset_index()
+        index_names = [
+            f"level_{position}" if name is None else name
+            for position, name in enumerate(df.index.names)
+        ]
+        if not isinstance(df.index, pd.MultiIndex) and df.index.name is None:
+            index_names[0] = "level_0" if "index" in df.columns else "index"
+
+        # Retain index levels as covariates and rename only conflicting levels.
+        used_names = set(df.columns)
+        reserved_names = used_names.union(index_names)
+        for position, name in enumerate(index_names):
+            if name in used_names:
+                while name in reserved_names:
+                    name = f"_{name}"
+                index_names[position] = name
+                reserved_names.add(name)
+            used_names.add(name)
+        df = df.reset_index(names=index_names)
         id_column = "id"
         while id_column in df.columns:
             id_column = "_" + id_column
         df[id_column] = np.arange(len(df))
 
-        weight_column: str | None = None
-        if weights is not None:
-            weight_column = "weight"
-            while weight_column in df.columns:
-                weight_column = "_" + weight_column
-            df[weight_column] = weights.to_numpy()
+        weight_column = "weight"
+        while weight_column in df.columns:
+            weight_column = "_" + weight_column
+        df[weight_column] = 1.0 if weights is None else weights.to_numpy()
         return Sample.from_frame(
             df, id_column=id_column, weight_column=weight_column
         ).covars(formula=formula)

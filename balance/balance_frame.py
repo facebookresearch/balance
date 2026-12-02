@@ -33,10 +33,10 @@ from balance.util import (
     _detect_high_cardinality_features,
     HighCardinalityFeature,
 )
+from balance.utils.data_transformation import _restore_weights_at_retained_rows
 from balance.utils.file_utils import _to_download
 from balance.utils.model_matrix import build_design_matrix
 from balance.weighting_methods.ipw import _restore_dropped_rows
-from balance.weighting_methods.rake import _restore_rake_dropped_index
 
 if TYPE_CHECKING:
     from typing import Self
@@ -858,13 +858,12 @@ class BalanceFrame:
         row_model = result.get("model")
         if (
             isinstance(row_model, dict)
-            and row_model.get("method") == "rake"
+            and row_model.get("method") in ("rake", "poststratify")
             and row_model.get("sample_rows_kept") is not None
         ):
-            adjusted_weights = _restore_rake_dropped_index(
+            adjusted_weights = _restore_weights_at_retained_rows(
                 adjusted_weights,
-                _assert_type(self.weight_series),
-                "drop",
+                new_responders._df.index,
                 row_model["sample_rows_kept"],
             )
 

@@ -13,6 +13,56 @@ from balance.util import _assert_type
 
 
 class NamedSurveyWeightsTest(unittest.TestCase):
+    def test_omitted_weights_preserve_weight_like_covariates(self) -> None:
+        for name in ("weight", "weights"):
+            with self.subTest(name=name):
+                values = pd.DataFrame({"x": [0.0, 10.0], name: [1.0, 9.0]})
+
+                covars = BalanceDFCovars.from_frame(values)
+
+                self.assertEqual(covars.df[name].tolist(), [1.0, 9.0])
+                self.assertEqual(covars.mean(on_linked_samples=False)["x"].iloc[0], 5.0)
+
+    def test_explicit_weights_preserve_weight_like_covariates(self) -> None:
+        values = pd.DataFrame({"x": [0.0, 10.0], "weight": ["low", "high"]})
+        weights = pd.Series([1.0, 9.0])
+
+        covars = BalanceDFCovars.from_frame(values, weights=weights)
+
+        self.assertEqual(covars.df["weight"].tolist(), ["low", "high"])
+        self.assertEqual(covars.mean(on_linked_samples=False)["x"].iloc[0], 9.0)
+
+    def test_index_and_covariate_named_weight_keep_distinct_columns(self) -> None:
+        values = pd.DataFrame(
+            {"x": [0.0, 10.0], "weight": ["low", "high"]},
+            index=pd.Index([8, 9], name="weight"),
+        )
+
+        for weights, expected in (
+            (None, 5.0),
+            (pd.Series([9.0, 1.0], index=[9, 8]), 9.0),
+        ):
+            with self.subTest(expected=expected):
+                covars = BalanceDFCovars.from_frame(values, weights=weights)
+
+                self.assertEqual(covars.df.columns.tolist(), ["_weight", "x", "weight"])
+                self.assertEqual(covars.df["_weight"].tolist(), [8, 9])
+                self.assertEqual(covars.df["weight"].tolist(), ["low", "high"])
+                self.assertEqual(
+                    covars.mean(on_linked_samples=False)["x"].iloc[0], expected
+                )
+
+    def test_colliding_multiindex_levels_keep_data_and_order(self) -> None:
+        values = pd.DataFrame(
+            {"x": [0.0, 10.0]},
+            index=pd.MultiIndex.from_tuples([(8, 1), (9, 2)], names=["x", "x"]),
+        )
+
+        covars = BalanceDFCovars.from_frame(values)
+
+        self.assertEqual(covars.df.columns.tolist(), ["_x", "__x", "x"])
+        self.assertEqual(covars.df.to_numpy().tolist(), [[8, 1, 0.0], [9, 2, 10.0]])
+
     def test_named_survey_weights_produce_weighted_mean_nine_not_five(self) -> None:
         values = pd.DataFrame({"x": [0.0, 10.0]})
         weights = pd.Series([1.0, 9.0], name="survey_weight")

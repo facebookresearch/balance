@@ -16,7 +16,10 @@ from typing import Any, List, Tuple
 import numpy as np
 import pandas as pd
 from balance.utils.input_validation import choose_variables
-from balance.utils.pandas_utils import _safe_fillna_and_infer
+from balance.utils.pandas_utils import (
+    _integer_values_lose_precision,
+    _safe_fillna_and_infer,
+)
 
 logger: logging.Logger = logging.getLogger(__package__)
 
@@ -24,34 +27,14 @@ NA_INDICATOR_PREFIX: str = "_is_na_"
 NA_INDICATOR_TOKEN_PATTERN: str = (
     rf"(?<![A-Za-z0-9_]){re.escape(NA_INDICATOR_PREFIX)}[A-Za-z0-9_]+(?![A-Za-z0-9_])"
 )
+_REAL_NUMERIC_OBJECT_KINDS = {"floating", "integer", "mixed-integer-float"}
 
 
 def _fill_missing_for_na_action(df: pd.DataFrame, value: Any) -> pd.DataFrame:
     """Fill missing values while preserving index, columns, and categories."""
-    filled_columns: List[pd.Series] = []
-
-    for _, series in df.items():
-        if (
-            isinstance(series.dtype, pd.CategoricalDtype)
-            and series.isna().any()
-            and not pd.isna(value)
-        ):
-            category_filled = series
-            if value not in category_filled.cat.categories:
-                category_filled = category_filled.cat.add_categories([value])
-            filled_columns.append(category_filled.fillna(value))
-        else:
-            filled = _safe_fillna_and_infer(series, value)
-            if not isinstance(filled, pd.Series):
-                raise TypeError("Expected Series fill result for a DataFrame column")
-            filled_columns.append(filled)
-
-    if not filled_columns:
-        return df.copy()
-
-    result = pd.concat(filled_columns, axis=1)
-    result.index = df.index
-    result.columns = df.columns
+    result = _safe_fillna_and_infer(df, value)
+    if not isinstance(result, pd.DataFrame):
+        raise TypeError("Expected DataFrame fill result")
     return result
 
 
@@ -257,6 +240,22 @@ def drop_na_rows(
     return (sample_df, sample_weights)
 
 
+def _restore_weights_at_retained_rows(
+    weights: pd.Series, index: pd.Index, kept_rows: np.ndarray
+) -> pd.Series:
+    """Restore dropped rows as missing weights at their original positions."""
+    kept = np.asarray(kept_rows)
+    if (
+        kept.dtype.kind != "b"
+        or kept.shape != (len(index),)
+        or np.count_nonzero(kept) != len(weights)
+    ):
+        raise ValueError("Retained-row mask does not align with the weight rows.")
+    restored = np.full(len(index), np.nan)
+    restored[kept] = weights.to_numpy()
+    return pd.Series(restored, index=index, name=weights.name)
+
+
 def qcut(
     s: np.ndarray | pd.Series,
     q: int | float,
@@ -274,13 +273,33 @@ def qcut(
 
     Returns:
         Series of type object with intervals.
+
+    Raises:
+        ValueError: If an integer is too large to convert to float64.
     """
     if s.shape[0] < float(q):
         logger.warning("Not quantizing, too few values")
         return s
-    else:
-        # pyrefly: ignore [missing-attribute]
-        return pd.qcut(s, q, duplicates=duplicates, **kwargs).astype("O")
+    if pd.api.types.is_integer_dtype(s.dtype) or pd.api.types.is_object_dtype(s.dtype):
+        values = s if isinstance(s, pd.Series) else pd.Series(s)
+        if _integer_values_lose_precision(values, np.dtype("float64")):
+            logger.warning(
+                "quantize computes bin edges in float64, which rounds integers "
+                "larger than 2**53. A value next to a bin edge can fall in the "
+                "neighboring bin. Supply a custom transformation for exact groups."
+            )
+        if pd.api.types.is_object_dtype(s.dtype) and (
+            pd.api.types.infer_dtype(values) in _REAL_NUMERIC_OBJECT_KINDS
+        ):
+            try:
+                s = pd.to_numeric(s)
+            except OverflowError as error:
+                raise ValueError(
+                    "quantize cannot bin integers that are too large for float64. "
+                    "Supply a custom transformation to define the groups."
+                ) from error
+    # pyrefly: ignore [missing-attribute]
+    return pd.qcut(s, q, duplicates=duplicates, **kwargs).astype("O")
 
 
 def quantize(
@@ -305,7 +324,11 @@ def quantize(
         df = pd.Series(df)
 
     if isinstance(df, pd.Series):
-        if not pd.api.types.is_numeric_dtype(df.dtype):
+        numeric_object = (
+            pd.api.types.is_object_dtype(df.dtype)
+            and pd.api.types.infer_dtype(df) in _REAL_NUMERIC_OBJECT_KINDS
+        )
+        if not pd.api.types.is_numeric_dtype(df.dtype) and not numeric_object:
             raise TypeError("series must be numeric")
         return qcut(df, q, duplicates="drop")
 
@@ -470,9 +493,6 @@ def fct_lump(s: pd.Series, prop: float = 0.05) -> pd.Series:
         )
         props = s.value_counts() / s.shape[0]
 
-    # Ensure proper dtype inference on the index
-    props.index = props.index.infer_objects()
-
     small_categories = props[props < prop].index.tolist()
 
     remainder_category_name = "_lumped_other"
@@ -480,8 +500,7 @@ def fct_lump(s: pd.Series, prop: float = 0.05) -> pd.Series:
         remainder_category_name = remainder_category_name * 2
 
     # Convert to object dtype unless already string dtype
-    if not pd.api.types.is_string_dtype(s.dtype):
-        s = s.astype("object")
+    s = s.copy() if pd.api.types.is_string_dtype(s.dtype) else s.astype("object")
 
     # Replace small categories with the remainder category name
     mask = s.isin(small_categories).fillna(False)

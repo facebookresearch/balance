@@ -378,6 +378,24 @@ def to_survey_design(
     )
 
 
+def _referenced_columns(design: Any, *variables: str | list[str] | None) -> set[str]:
+    """Collect the column names used by a survey design or analysis."""
+    columns: set[str] = set()
+    for names in (
+        design.weights,
+        design.strata,
+        design.psu,
+        design.fpc,
+        design.replicate_weights,
+        *variables,
+    ):
+        if isinstance(names, str):
+            columns.add(names)
+        elif names is not None:
+            columns.update(names)
+    return columns
+
+
 def to_panel_for_did(
     sample: Sample,
     *,
@@ -451,7 +469,9 @@ def to_panel_for_did(
     # the downstream SurveyDesign. Catch at the seam with an actionable
     # error rather than letting inf / NaN surface deep in aggregate_survey.
     validate_nonzero_weights(df, weights_col, ctx="to_panel_for_did")
-    df = drop_history_columns(df)
+    df = drop_history_columns(
+        df, keep=_referenced_columns(first_stage_design, by, outcomes, covariates)
+    )
     return dd.aggregate_survey(
         df,
         by=by,
@@ -517,10 +537,10 @@ def fit_did(
         attribute name ``_balance_adjustment``. Lets downstream tooling
         recover the BalanceFrame for diagnostics.
     drop_history :
-        Strip ``weight_pre_adjust``, ``weight_adjusted_*``, and
-        ``weight_trimmed_*`` columns from the DataFrame before fitting
-        (default ``True``). These columns would silently be treated as
-        covariates by diff-diff.
+        Strip unreferenced ``weight_pre_adjust``, ``weight_adjusted_*``, and
+        ``weight_trimmed_*`` columns before fitting (default ``True``).
+        Columns used by the survey design or named in the other data
+        arguments are preserved.
     **estimator_kwargs :
         Forwarded to both the estimator's ``__init__`` and its
         ``fit()`` — split by inspecting the ``__init__`` signature.
@@ -536,14 +556,17 @@ def fit_did(
     ``preserve_adjustment=True``) for provenance.
     """
     dd = _require_diff_diff()
-    if not hasattr(dd, estimator):
+    cls: Any = getattr(dd, estimator, None)
+    if not inspect.isclass(cls) or not callable(getattr(cls, "fit", None)):
         # List the actual class-typed names exposed by the installed
         # diff-diff so the user's error message is grounded in their
         # environment rather than a stale internal-line-number reference.
         valid_estimators: list[str] = sorted(
             name
             for name in getattr(dd, "__all__", dir(dd))
-            if not name.startswith("_") and inspect.isclass(getattr(dd, name, None))
+            if not name.startswith("_")
+            and inspect.isclass(candidate := vars(dd).get(name))
+            and callable(getattr(candidate, "fit", None))
         )
         raise ValueError(
             f"Unknown diff-diff estimator: {estimator!r}. Valid estimator "
@@ -552,7 +575,6 @@ def fit_did(
             "<https://github.com/igerber/diff-diff> for the upstream API "
             "documentation."
         )
-    cls: Any = getattr(dd, estimator)
     # Reject reserved positional / wired-in fit kwargs before they can collide
     # with the positional ``df`` (passed as the first argument to ``fit``)
     # this adapter wires up itself. Without this guard, a caller who passed
@@ -613,7 +635,14 @@ def fit_did(
     # DataFrame whenever rows are dropped, so the `.copy()` here is only
     # load-bearing in the no-NaN-rows branch.
     df: pd.DataFrame = (
-        drop_history_columns(pre_history_df) if drop_history else pre_history_df.copy()
+        drop_history_columns(
+            pre_history_df,
+            keep=_referenced_columns(
+                design, outcome, time, unit, treatment_first, treatment, covariates
+            ),
+        )
+        if drop_history
+        else pre_history_df.copy()
     )
 
     # Split estimator_kwargs by inspecting __init__'s signature. We need to

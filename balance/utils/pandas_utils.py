@@ -230,6 +230,59 @@ def _process_series_for_missing_mask(series: pd.Series) -> pd.Series:
     return replaced_series.isna()
 
 
+def _restore_object_columns(
+    frame: pd.DataFrame, original_dtypes: pd.Series
+) -> pd.DataFrame:
+    """Restore inferred object dtypes by position, including duplicate column labels."""
+    for position, (original, inferred) in enumerate(zip(original_dtypes, frame.dtypes)):
+        if original == "object" and inferred != "object":
+            frame.isetitem(position, frame.iloc[:, position].astype(object))
+    return frame
+
+
+def _integer_values_lose_precision(series: pd.Series, dtype: np.dtype) -> bool:
+    """Check observed integer values before promoting them to float or complex."""
+    info = np.finfo(dtype)
+    exact_limit = 1 << (info.nmant + 1)
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        series = series.astype(object)
+    if pd_types.is_integer_dtype(series.dtype):
+        integers = series[series.gt(exact_limit) | series.lt(-exact_limit)].dropna()
+    elif pd_types.is_object_dtype(series.dtype):
+        integers = (
+            value
+            for value in series
+            if isinstance(value, (int, np.integer))
+            and not isinstance(value, np.timedelta64)
+        )
+    else:
+        return False
+
+    for value in integers:
+        integer = int(value)
+        if abs(integer) > exact_limit and (
+            abs(integer) > int(info.max) or int(dtype.type(integer).real) != integer
+        ):
+            return True
+    return False
+
+
+def _string_fill_requires_object(series: pd.Series, value: str) -> bool:
+    """Check whether a string fill requires mixing observed values and text."""
+    if not series.hasnans:
+        return False
+    if pd_types.is_numeric_dtype(series.dtype):
+        return not pd_types.is_extension_array_dtype(series.dtype)
+    if pd_types.is_datetime64_any_dtype(series.dtype) or pd_types.is_timedelta64_dtype(
+        series.dtype
+    ):
+        try:
+            pd.array([value], dtype=series.dtype)
+        except (TypeError, ValueError, OverflowError):
+            return True
+    return False
+
+
 def _safe_replace_and_infer(
     data: pd.Series | pd.DataFrame,
     to_replace: Any | None = None,
@@ -263,10 +316,8 @@ def _safe_replace_and_infer(
             result = result.astype("object")
         return result
 
-    # pyrefly: ignore [missing-attribute]
-    object_cols = [col for col, dtype in original_dtypes.items() if dtype == "object"]
-    if object_cols:
-        result = result.astype(dict.fromkeys(object_cols, "object"))
+    if isinstance(original_dtypes, pd.Series):
+        return _restore_object_columns(result, original_dtypes)
     return result
 
 
@@ -292,6 +343,20 @@ def _safe_fillna_and_infer(
     if (
         is_scalar
         and isinstance(data, pd.Series)
+        and pd_types.is_object_dtype(data.dtype)
+    ):
+        # Keep Python scalars in object columns. Inferring a shared numeric dtype
+        # first can round a large integer when a float occurs in the same column.
+        return data.where(data.notna(), value)
+    if (
+        isinstance(value, str)
+        and isinstance(data, pd.Series)
+        and _string_fill_requires_object(data, value)
+    ):
+        data = data.astype(object)
+    if (
+        is_scalar
+        and isinstance(data, pd.Series)
         and isinstance(data.dtype, pd.CategoricalDtype)
     ):
         if not data.isna().any() or pd.isna(value):
@@ -313,14 +378,27 @@ def _safe_fillna_and_infer(
     if (
         is_scalar
         and isinstance(data, pd.DataFrame)
-        and any(pd_types.is_extension_array_dtype(dtype) for dtype in data.dtypes)
-    ):
-        result = pd.concat(
-            [_safe_fillna_and_infer(series, value) for _, series in data.items()],
-            axis=1,
+        and any(
+            pd_types.is_object_dtype(dtype) or pd_types.is_extension_array_dtype(dtype)
+            for dtype in data.dtypes
         )
-        result.columns = data.columns
+    ):
+        result = data.copy(deep=False)
+        for position, (_, series) in enumerate(data.items()):
+            result.isetitem(position, _safe_fillna_and_infer(series, value))
         return result
+
+    if isinstance(value, str) and isinstance(data, pd.DataFrame):
+        columns_to_promote = [
+            (position, column)
+            for position, (_, column) in enumerate(data.items())
+            if _string_fill_requires_object(column, value)
+        ]
+        if columns_to_promote:
+            data = data.copy(deep=False)
+            for position, column in columns_to_promote:
+                data.isetitem(position, column.astype(object))
+
     # Suppress pandas FutureWarnings about downcasting during fillna operations
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)
@@ -333,10 +411,8 @@ def _safe_fillna_and_infer(
             result = result.astype("object")
         return result
 
-    # pyrefly: ignore [missing-attribute]
-    object_cols = [col for col, dtype in original_dtypes.items() if dtype == "object"]
-    if object_cols:
-        result = result.astype(dict.fromkeys(object_cols, "object"))
+    if isinstance(original_dtypes, pd.Series):
+        return _restore_object_columns(result, original_dtypes)
     return result
 
 
@@ -642,7 +718,11 @@ def _make_df_column_names_unique(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _pd_convert_all_types(
-    df: pd.DataFrame, input_type: str, output_type: str
+    df: pd.DataFrame,
+    input_type: str,
+    output_type: str,
+    *,
+    preserve_integer_values: bool = False,
 ) -> pd.DataFrame:
     """Converts columns in the input dataframe to a specified type.
 
@@ -650,6 +730,8 @@ def _pd_convert_all_types(
         df (pd.DataFrame): Input df
         input_type (str): A string of the input type to change.
         output_type (str): A string of the desired output type for the columns of type input_type.
+        preserve_integer_values: For floating-point conversions, widen the
+            requested float dtype as needed or retain the original integer dtype.
 
     Returns:
         pd.DataFrame: Output df with columns converted from input_type to output_type.
@@ -680,6 +762,20 @@ def _pd_convert_all_types(
                 # array([dtype('float64'), dtype('float64')], dtype=object)
     """
     df = copy.deepcopy(df)
+    if preserve_integer_values and pd_types.is_float_dtype(output_type):
+        requested = np.dtype(output_type)
+        candidates = [requested] + [
+            dtype
+            for dtype in (np.dtype("float32"), np.dtype("float64"))
+            if dtype.itemsize > requested.itemsize
+        ]
+        for column, series in df.select_dtypes(include=[input_type]).items():
+            for dtype in candidates:
+                if not _integer_values_lose_precision(series, dtype):
+                    df[column] = series.astype(dtype)
+                    break
+        return df
+
     # source: https://stackoverflow.com/questions/39904889/
     df = pd.concat(
         [

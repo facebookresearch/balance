@@ -46,6 +46,27 @@ while getopts 'hno' flag; do
   esac
 done
 
+docs_dir="$(pwd)/website/docs/docs"
+synced_docs=(overview.md contributing.md changelog.md)
+docs_backup="$(mktemp -d)"
+
+restore_docs() {
+  local status=$?
+  trap - EXIT
+  for page in "${synced_docs[@]}"; do
+    if [[ -f "$docs_backup/$page" ]]; then
+      cp -p -- "$docs_backup/$page" "$docs_dir/$page" || status=1
+    fi
+  done
+  rm -r -- "$docs_backup" || status=1
+  exit "$status"
+}
+
+trap 'rm -r -- "$docs_backup"' EXIT
+for page in "${synced_docs[@]}"; do
+  cp -p -- "$docs_dir/$page" "$docs_backup/$page"
+done
+trap restore_docs EXIT
 
 echo "--------------------------------------------"
 echo "Pre-process Docusaurus docs"
@@ -128,11 +149,3 @@ else
   yarn build
 fi
 cd .. || exit
-
-
-echo "--------------------------------------------"
-echo "Clean up"
-echo "--------------------------------------------"
-cleanup_doc "website/docs/docs/overview.md"
-cleanup_doc "website/docs/docs/contributing.md"
-cleanup_doc "website/docs/docs/changelog.md"

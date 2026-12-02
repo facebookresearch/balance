@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,7 +28,12 @@ def _input() -> pd.DataFrame:
     )
 
 
-def _cli(input_path: Path, output_path: Path, diagnostics_path: Path) -> BalanceCLI:
+def _cli(
+    input_path: Path,
+    output_path: Path,
+    diagnostics_path: Path,
+    batch_columns: str = "batch,region",
+) -> BalanceCLI:
     args = make_parser().parse_args(
         [
             "--input_file",
@@ -41,7 +47,7 @@ def _cli(input_path: Path, output_path: Path, diagnostics_path: Path) -> Balance
             "--method",
             "null",
             "--batch_columns",
-            "batch,region",
+            batch_columns,
         ]
     )
     cli = BalanceCLI(args)
@@ -50,6 +56,32 @@ def _cli(input_path: Path, output_path: Path, diagnostics_path: Path) -> Balance
 
 
 class CLIBatchKeyArityTest(unittest.TestCase):
+    def test_single_column_batch_preserves_tuple_values_without_warning(self) -> None:
+        frame = _input()
+        first_key = ("a", 1)
+        second_key = ("b", 2)
+        frame["batch"] = [first_key] * 8 + [second_key] * 8
+        cli = _cli(
+            Path("unused.csv"),
+            Path("unused_weights.csv"),
+            Path("unused_diagnostics.csv"),
+            batch_columns="batch",
+        )
+        with (
+            patch.object(cli, "load_and_check_input", return_value=frame),
+            patch.object(cli, "write_outputs") as output,
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("error", FutureWarning)
+            cli.main()
+
+        output.assert_called_once()
+        diagnostics = output.call_args.args[1]
+        batch_values = diagnostics.loc[
+            diagnostics["metric"] == "adjustment_failure", "batch"
+        ]
+        self.assertEqual(batch_values.tolist(), [first_key, second_key])
+
     def test_public_two_column_cli_preserves_complete_batch_keys(self) -> None:
         frame = _input()
         keys = list(frame.groupby(["batch", "region"]).groups)
