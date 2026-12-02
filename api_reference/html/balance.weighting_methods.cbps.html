@@ -165,7 +165,7 @@ Set to None to use weight_trimming_percentile instead.</p></li>
 (see <a class="reference internal" href="balance.adjustment.html#balance.adjustment.trim_weights" title="balance.adjustment.trim_weights"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.trim_weights()</span></code></a>). Only one trimming option can be used,
 so passing it requires <code class="docutils literal notranslate"><span class="pre">weight_trimming_mean_ratio=None</span></code>; otherwise a ValueError
 is raised. Defaults to None.</p></li>
-<li><p><strong>random_seed</strong> (<em>int</em><em>, </em><em>optional</em>) – a random seed. Defaults to 2020.</p></li>
+<li><p><strong>random_seed</strong> (<em>int</em><em>, </em><em>optional</em>) – Retained for compatibility. The solver is deterministic.</p></li>
 <li><p><strong>store_fit_metadata</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to persist fit-time
 metadata required for downstream <code class="docutils literal notranslate"><span class="pre">BalanceFrame.predict_weights()</span></code>
 reconstruction (for CBPS models), including the model-matrix

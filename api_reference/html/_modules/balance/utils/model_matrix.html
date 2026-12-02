@@ -626,17 +626,18 @@
 <span class="w">    </span><span class="sd">"""Return a combined DataFrame from sample/target, skipping empty inputs.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        sample_df: The sample DataFrame (must be non-empty).</span>
+<span class="sd">        sample_df: The sample DataFrame.</span>
 <span class="sd">        target_df: The optional target DataFrame.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A DataFrame containing the concatenated rows or a copy of the single</span>
-<span class="sd">        non-empty frame.</span>
+<span class="sd">        non-empty frame. When both are empty, the sample's schema is preserved.</span>
 <span class="sd">    """</span>
-    <span class="n">frames</span> <span class="o">=</span> <span class="p">[</span><span class="n">df</span> <span class="k">for</span> <span class="n">df</span> <span class="ow">in</span> <span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span> <span class="k">if</span> <span class="n">df</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">df</span><span class="o">.</span><span class="n">empty</span><span class="p">]</span>
-    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">target_df</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">target_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">target_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">((</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_prepare_input_model_matrix</span><span class="p">(</span>
@@ -775,9 +776,7 @@
         <span class="n">all_data</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">fix_columns_names</span><span class="p">:</span>
-        <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
-            <span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">infer_objects</span><span class="p">()</span>
+        <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="n">all_data</span> <span class="o">=</span> <span class="n">_make_df_column_names_unique</span><span class="p">(</span><span class="n">all_data</span><span class="p">)</span>
 
     <span class="n">result</span> <span class="o">=</span> <span class="p">{</span>
@@ -1124,7 +1123,7 @@
         <span class="p">)</span>
     <span class="c1"># Pre-add NA indicators so the model matrix sees the same columns</span>
     <span class="c1"># that were present at fit time.</span>
-    <span class="n">combined</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">((</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">)</span>
     <span class="n">combined</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span><span class="n">combined</span><span class="p">)</span>
     <span class="n">formula_items</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
         <span class="p">[</span><span class="n">formula</span><span class="p">]</span>
@@ -1272,7 +1271,7 @@
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_MatrixBuildResult</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Raw covariates path: concat DataFrames without model matrix encoding."""</span>
-    <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">((</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"add_indicator"</span><span class="p">:</span>
         <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span><span class="n">combined_matrix</span><span class="p">)</span>
 

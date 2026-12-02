@@ -51,6 +51,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance</span><span class="w"> </span><span class="kn">import</span> <span class="n">util</span> <span class="k">as</span> <span class="n">balance_util</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.pandas_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_integer_values_lose_precision</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">adjust_null</span> <span class="k">as</span> <span class="n">balance_adjust_null</span><span class="p">,</span>
     <span class="n">cbps</span> <span class="k">as</span> <span class="n">balance_cbps</span><span class="p">,</span>
@@ -58,7 +59,12 @@
     <span class="n">poststratify</span> <span class="k">as</span> <span class="n">balance_poststratify</span><span class="p">,</span>
     <span class="n">rake</span> <span class="k">as</span> <span class="n">balance_rake</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pandas.api.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_bool_dtype</span><span class="p">,</span> <span class="n">is_numeric_dtype</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pandas.api.types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">is_bool_dtype</span><span class="p">,</span>
+    <span class="n">is_complex_dtype</span><span class="p">,</span>
+    <span class="n">is_float_dtype</span><span class="p">,</span>
+    <span class="n">is_numeric_dtype</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="n">__package__</span><span class="p">)</span>
 
@@ -378,10 +384,15 @@
         <span class="n">target_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">target_sum_weights</span><span class="p">)</span>
         <span class="c1"># pyrefly: ignore [missing-attribute]</span>
         <span class="n">current_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
-        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">current_total</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">current_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot normalise weights because their sum is zero."</span><span class="p">)</span>
-        <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
-        <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">*</span> <span class="p">(</span><span class="n">target_total</span> <span class="o">/</span> <span class="n">current_total</span><span class="p">)</span>
+        <span class="n">scale</span> <span class="o">=</span> <span class="n">target_total</span> <span class="o">/</span> <span class="n">current_total</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="n">scale</span> <span class="o">!=</span> <span class="mf">0.0</span> <span class="ow">or</span> <span class="n">target_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">):</span>
+            <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">*</span> <span class="n">scale</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># Normalize first if the scale itself overflows or underflows.</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="p">(</span><span class="n">weights</span> <span class="o">/</span> <span class="n">current_total</span><span class="p">)</span> <span class="o">*</span> <span class="n">target_total</span>
 
     <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">original_name</span><span class="p">)</span>
@@ -389,6 +400,21 @@
     <span class="c1"># pyrefly: ignore [bad-return]</span>
     <span class="k">return</span> <span class="n">weights</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_trim_weights_on_support</span><span class="p">(</span>
+    <span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">supported</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Any</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Trim and normalize weights within the fitted cells that have sample mass."""</span>
+    <span class="k">if</span> <span class="n">supported</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">trim_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">supported</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot normalise weights because their sum is zero."</span><span class="p">)</span>
+
+    <span class="n">trimmed</span> <span class="o">=</span> <span class="n">trim_weights</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">supported</span><span class="p">],</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
+    <span class="n">restored</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+    <span class="n">restored</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">supported</span><span class="p">]</span> <span class="o">=</span> <span class="n">trimmed</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">restored</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_check_single_trimming_option</span><span class="p">(</span>
@@ -462,6 +488,35 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_concat_for_transformations</span><span class="p">(</span><span class="n">dfs</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Combine frames by position, boxing integer columns only when promotion is lossy."""</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">dfs</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">combined</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">is_unique</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">combined</span>
+    <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="n">combined</span><span class="o">.</span><span class="n">dtypes</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">is_float_dtype</span><span class="p">(</span><span class="n">dtype</span><span class="p">)</span> <span class="ow">or</span> <span class="n">is_complex_dtype</span><span class="p">(</span><span class="n">dtype</span><span class="p">)):</span>
+            <span class="k">continue</span>
+        <span class="n">numpy_dtype</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">dtype</span><span class="p">(</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">dtype</span><span class="p">,</span> <span class="s2">"numpy_dtype"</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">dtype</span><span class="p">,</span> <span class="s2">"subtype"</span><span class="p">,</span> <span class="n">dtype</span><span class="p">))</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="n">column</span> <span class="ow">in</span> <span class="n">frame</span>
+            <span class="ow">and</span> <span class="n">_integer_values_lose_precision</span><span class="p">(</span><span class="n">frame</span><span class="p">[</span><span class="n">column</span><span class="p">],</span> <span class="n">numpy_dtype</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">dfs</span>
+        <span class="p">):</span>
+            <span class="n">combined</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span>
+                <span class="p">[</span>
+                    <span class="p">(</span>
+                        <span class="n">frame</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">frame</span>
+                        <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">frame</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">)</span>
+                    <span class="p">)</span>
+                    <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">dfs</span>
+                <span class="p">]</span>
+            <span class="p">)</span>
+    <span class="k">return</span> <span class="n">combined</span>
+
+
 <div class="viewcode-block" id="apply_transformations">
 <a class="viewcode-back" href="../../balance.adjustment.html#balance.adjustment.apply_transformations">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">apply_transformations</span><span class="p">(</span>
@@ -475,7 +530,8 @@
 <span class="sd">        - if a column is not specified in `transformations`, it is dropped,</span>
 <span class="sd">        unless drop==False</span>
 <span class="sd">        - the dfs are concatenated together before transformations are applied,</span>
-<span class="sd">        so functions like `max` are relative to the column in all dfs</span>
+<span class="sd">        so functions like `max` are relative to the column in all dfs. A column</span>
+<span class="sd">        is stored as object if numeric promotion would round its integer values.</span>
 <span class="sd">        - Cannot transform the same variable twice, or add a variable and then transform it</span>
 <span class="sd">        (i.e. the definition of the added variable should include the transformation)</span>
 <span class="sd">        - if you get a cryptic error about mismatched data types, make sure your</span>
@@ -533,9 +589,8 @@
     <span class="n">boundaries</span> <span class="o">=</span> <span class="p">[(</span><span class="n">ns</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">ns</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">])</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">ns</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)]</span>
     <span class="n">indices</span> <span class="o">=</span> <span class="p">[</span><span class="n">x</span><span class="o">.</span><span class="n">index</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">dfs</span><span class="p">]</span>
 
-    <span class="n">all_data</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">dfs</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="c1"># This is to avoid issues with trnasformations that cannot</span>
-    <span class="c1"># be done on object with duplicate indecies</span>
+    <span class="c1"># Use positional labels for transformations over frames with overlapping indexes.</span>
+    <span class="n">all_data</span> <span class="o">=</span> <span class="n">_concat_for_transformations</span><span class="p">(</span><span class="n">dfs</span><span class="p">)</span>
 
     <span class="c1"># additions is new columns to add to data. i.e.: column names that appear in transformations</span>
     <span class="c1">#   but are not present in all_data.</span>
@@ -582,18 +637,25 @@
             <span class="n">out</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">((</span><span class="n">out</span><span class="p">,</span> <span class="n">all_data</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">dropped_columns</span><span class="p">]),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Final variables in output: </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">out</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-    <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">out</span><span class="p">:</span>
-        <span class="c1"># Create frequency table without using value_counts to avoid FutureWarning</span>
-        <span class="n">freq_table</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="n">column</span><span class="p">],</span> <span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">size</span><span class="p">()</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Frequency table of column </span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">:</span><span class="se">\n</span><span class="si">{</span><span class="n">freq_table</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">"Number of levels of column </span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">:</span><span class="se">\n</span><span class="si">{</span><span class="n">out</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">(</span><span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
-        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">logger</span><span class="o">.</span><span class="n">isEnabledFor</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">out</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># Count levels without sorting or promoting mixed scalars.</span>
+            <span class="n">keys</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">,</span> <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">codes</span><span class="p">,</span> <span class="n">levels</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">factorize</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">use_na_sentinel</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
+                    <span class="s2">"Skipping frequency table for unhashable values in </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">column</span>
+                <span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">frequencies</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">codes</span><span class="p">),</span> <span class="n">index</span><span class="o">=</span><span class="n">levels</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Frequency table of column </span><span class="si">%s</span><span class="s2">:</span><span class="se">\n</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">column</span><span class="p">,</span> <span class="n">frequencies</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Number of levels of column </span><span class="si">%s</span><span class="s2">:</span><span class="se">\n</span><span class="si">%d</span><span class="s2">"</span><span class="p">,</span> <span class="n">column</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">levels</span><span class="p">))</span>
 
-    <span class="n">res</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="n">i</span><span class="p">:</span><span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span> <span class="ow">in</span> <span class="n">boundaries</span><span class="p">)</span>
-    <span class="n">res</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">indices</span><span class="p">))</span>
-
-    <span class="k">return</span> <span class="n">res</span></div>
+    <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span>
+        <span class="n">out</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">stop</span><span class="p">]</span><span class="o">.</span><span class="n">set_axis</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span>
+        <span class="k">for</span> <span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="p">),</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">boundaries</span><span class="p">,</span> <span class="n">indices</span><span class="p">)</span>
+    <span class="p">)</span></div>
 
 
 

@@ -277,8 +277,8 @@
 
 <span class="sd">        Infers id, weight, and covariate columns from column names when not</span>
 <span class="sd">        explicitly provided.  Validates the data (e.g., unique IDs,</span>
-<span class="sd">        non-negative weights) and standardizes dtypes (Int64 -&gt; float64,</span>
-<span class="sd">        pd.NA -&gt; np.nan).</span>
+<span class="sd">        non-negative weights) and standardizes dtypes. Integer columns use a</span>
+<span class="sd">        floating-point dtype when it can represent every observed value exactly.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            df (pd.DataFrame): The input DataFrame containing survey or</span>
@@ -397,7 +397,9 @@
                 <span class="n">input_type</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"string"</span><span class="p">)</span>
                 <span class="n">output_type</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"object"</span><span class="p">)</span>
             <span class="k">for</span> <span class="n">i_input</span><span class="p">,</span> <span class="n">i_output</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">input_type</span><span class="p">,</span> <span class="n">output_type</span><span class="p">):</span>
-                <span class="n">_df</span> <span class="o">=</span> <span class="n">_pd_convert_all_types</span><span class="p">(</span><span class="n">_df</span><span class="p">,</span> <span class="n">i_input</span><span class="p">,</span> <span class="n">i_output</span><span class="p">)</span>
+                <span class="n">_df</span> <span class="o">=</span> <span class="n">_pd_convert_all_types</span><span class="p">(</span>
+                    <span class="n">_df</span><span class="p">,</span> <span class="n">i_input</span><span class="p">,</span> <span class="n">i_output</span><span class="p">,</span> <span class="n">preserve_integer_values</span><span class="o">=</span><span class="kc">True</span>
+                <span class="p">)</span>
 
             <span class="n">_df</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span><span class="n">_df</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">))</span>
 
@@ -438,12 +440,12 @@
                 <span class="o">+</span> <span class="n">null_weight_rows</span><span class="o">.</span><span class="n">to_string</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="p">)</span>
 
+        <span class="n">weight_dtype</span> <span class="o">=</span> <span class="n">_df</span><span class="p">[</span><span class="n">weight_column</span><span class="p">]</span><span class="o">.</span><span class="n">dtype</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">_df</span><span class="p">[</span><span class="n">weight_column</span><span class="p">]</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
+            <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">weight_dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
-            <span class="c1"># Extension dtypes (e.g. pandas StringDtype) can't be interpreted</span>
-            <span class="c1"># by np.issubdtype — treat them as non-numeric.</span>
-            <span class="n">is_numeric</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="c1"># Exact integer weights may still have a pandas extension dtype.</span>
+            <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_integer_dtype</span><span class="p">(</span><span class="n">weight_dtype</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">is_numeric</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Weights must be numeric"</span><span class="p">)</span>
 
@@ -1792,10 +1794,8 @@
 
         <span class="n">sample_weight</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">weighted</span><span class="p">:</span>
-            <span class="c1"># Align the active weight to the (post-drop) covariate index — the</span>
-            <span class="c1"># weighting-methods input validator requires the weight index to</span>
-            <span class="c1"># match the covariate index exactly.</span>
-            <span class="n">sample_weight</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">weight_series</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">covars</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+            <span class="c1"># Use the same rows even when the DataFrame has duplicate index labels.</span>
+            <span class="n">sample_weight</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">weight_series</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">complete</span><span class="p">]</span>
 
         <span class="n">fitted_model</span> <span class="o">=</span> <span class="n">_fit_outcome_model</span><span class="p">(</span>
             <span class="n">covars</span><span class="p">,</span>

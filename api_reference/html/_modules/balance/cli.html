@@ -60,6 +60,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.adjustment</span><span class="w"> </span><span class="kn">import</span> <span class="n">BALANCE_WEIGHTING_METHODS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.sample_class</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sample</span> <span class="k">as</span> <span class="n">balance_sample_cls</span>  <span class="c1"># @manual</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_float_or_none</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pandas._libs.parsers</span><span class="w"> </span><span class="kn">import</span> <span class="n">STR_NA_VALUES</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassifierMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.linear_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">LogisticRegression</span>
 
@@ -67,30 +68,8 @@
 
 <span class="n">SUPPORTED_WEIGHTING_METHODS</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">BALANCE_WEIGHTING_METHODS</span><span class="p">)</span>
 
-<span class="c1"># Strings that pandas (&gt;= 2.0) ``read_csv`` reads as missing by default.</span>
-<span class="n">PANDAS_DEFAULT_NA_VALUES</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span>
-    <span class="p">{</span>
-        <span class="s2">""</span><span class="p">,</span>
-        <span class="s2">"#N/A"</span><span class="p">,</span>
-        <span class="s2">"#N/A N/A"</span><span class="p">,</span>
-        <span class="s2">"#NA"</span><span class="p">,</span>
-        <span class="s2">"-1.#IND"</span><span class="p">,</span>
-        <span class="s2">"-1.#QNAN"</span><span class="p">,</span>
-        <span class="s2">"-NaN"</span><span class="p">,</span>
-        <span class="s2">"-nan"</span><span class="p">,</span>
-        <span class="s2">"1.#IND"</span><span class="p">,</span>
-        <span class="s2">"1.#QNAN"</span><span class="p">,</span>
-        <span class="s2">"&lt;NA&gt;"</span><span class="p">,</span>
-        <span class="s2">"N/A"</span><span class="p">,</span>
-        <span class="s2">"NA"</span><span class="p">,</span>
-        <span class="s2">"NULL"</span><span class="p">,</span>
-        <span class="s2">"NaN"</span><span class="p">,</span>
-        <span class="s2">"None"</span><span class="p">,</span>
-        <span class="s2">"n/a"</span><span class="p">,</span>
-        <span class="s2">"nan"</span><span class="p">,</span>
-        <span class="s2">"null"</span><span class="p">,</span>
-    <span class="p">}</span>
-<span class="p">)</span>
+<span class="c1"># Match the CSV parser defaults for the installed pandas version.</span>
+<span class="n">PANDAS_DEFAULT_NA_VALUES</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">STR_NA_VALUES</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_non_empty_str_arg</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">arg_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -1372,7 +1351,7 @@
 <span class="w">        </span><span class="sd">"""Read the input CSV file into a DataFrame.</span>
 
 <span class="sd">        By default, pandas' missing-value strings (such as ``NA``, ``NULL``</span>
-<span class="sd">        and ``None``) are read as missing. With ``--na_values``, the columns</span>
+<span class="sd">        and ``N/A``) are read as missing. With ``--na_values``, the columns</span>
 <span class="sd">        in ``--na_values_columns`` (or every column) read only those strings</span>
 <span class="sd">        and empty fields as missing; other columns keep pandas' defaults.</span>
 
@@ -1701,7 +1680,9 @@
                     <span class="sa">f</span><span class="s2">"batch columns contain missing values: </span><span class="si">{</span><span class="n">missing_batch_columns</span><span class="si">}</span><span class="s2">. "</span>
                     <span class="s2">"Fill batch keys before weighting."</span>
                 <span class="p">)</span>
-            <span class="k">for</span> <span class="n">batch_name</span><span class="p">,</span> <span class="n">batch_df</span> <span class="ow">in</span> <span class="n">input_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">batch_columns</span><span class="p">):</span>
+            <span class="n">single_batch_column</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch_columns</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span>
+            <span class="n">grouper</span> <span class="o">=</span> <span class="n">batch_columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">single_batch_column</span> <span class="k">else</span> <span class="n">batch_columns</span>
+            <span class="k">for</span> <span class="n">batch_name</span><span class="p">,</span> <span class="n">batch_df</span> <span class="ow">in</span> <span class="n">input_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">grouper</span><span class="p">):</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Running weighting for batch = </span><span class="si">%s</span><span class="s2"> "</span> <span class="o">%</span> <span class="nb">str</span><span class="p">(</span><span class="n">batch_name</span><span class="p">))</span>
                 <span class="n">processed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">process_batch</span><span class="p">(</span>
                     <span class="n">batch_df</span><span class="p">,</span>
@@ -1719,8 +1700,11 @@
                 <span class="p">)</span>
                 <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">processed</span><span class="p">[</span><span class="s2">"adjusted"</span><span class="p">])</span>
                 <span class="n">batch_diagnostics</span> <span class="o">=</span> <span class="n">processed</span><span class="p">[</span><span class="s2">"diagnostics"</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+                <span class="c1"># A tuple can be the value of a single grouping column.</span>
                 <span class="n">batch_values</span> <span class="o">=</span> <span class="p">(</span>
-                    <span class="n">batch_name</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">batch_name</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)</span> <span class="k">else</span> <span class="p">(</span><span class="n">batch_name</span><span class="p">,)</span>
+                    <span class="p">(</span><span class="n">batch_name</span><span class="p">,)</span>
+                    <span class="k">if</span> <span class="n">single_batch_column</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">batch_name</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)</span>
+                    <span class="k">else</span> <span class="n">batch_name</span>
                 <span class="p">)</span>
                 <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch_values</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch_columns</span><span class="p">):</span>
                     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -1909,7 +1893,7 @@
         <span class="n">help</span><span class="o">=</span><span class="p">(</span>
             <span class="s2">"Comma-separated strings to read as missing in the input file, "</span>
             <span class="s2">"replacing pandas' default list (which includes NA, NULL, NaN, "</span>
-            <span class="s2">"None and N/A). Empty fields are always missing. The list applies "</span>
+            <span class="s2">"and N/A). Empty fields are always missing. The list applies "</span>
             <span class="s2">"to --na_values_columns, or to every column if that is not set. "</span>
             <span class="s2">"For example, --na_values NULL,null --na_values_columns country "</span>
             <span class="s2">"keeps the country code NA (Namibia) as a value. 'None' here is a "</span>

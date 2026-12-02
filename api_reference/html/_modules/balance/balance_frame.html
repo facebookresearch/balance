@@ -70,10 +70,10 @@
     <span class="n">_detect_high_cardinality_features</span><span class="p">,</span>
     <span class="n">HighCardinalityFeature</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.data_transformation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_weights_at_retained_rows</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.file_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_to_download</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.model_matrix</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_design_matrix</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods.ipw</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_dropped_rows</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods.rake</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_rake_dropped_index</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
@@ -903,13 +903,12 @@
         <span class="n">row_model</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"model"</span><span class="p">)</span>
         <span class="k">if</span> <span class="p">(</span>
             <span class="nb">isinstance</span><span class="p">(</span><span class="n">row_model</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span>
-            <span class="ow">and</span> <span class="n">row_model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"method"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"rake"</span>
+            <span class="ow">and</span> <span class="n">row_model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"method"</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"rake"</span><span class="p">,</span> <span class="s2">"poststratify"</span><span class="p">)</span>
             <span class="ow">and</span> <span class="n">row_model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sample_rows_kept"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
         <span class="p">):</span>
-            <span class="n">adjusted_weights</span> <span class="o">=</span> <span class="n">_restore_rake_dropped_index</span><span class="p">(</span>
+            <span class="n">adjusted_weights</span> <span class="o">=</span> <span class="n">_restore_weights_at_retained_rows</span><span class="p">(</span>
                 <span class="n">adjusted_weights</span><span class="p">,</span>
-                <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">weight_series</span><span class="p">),</span>
-                <span class="s2">"drop"</span><span class="p">,</span>
+                <span class="n">new_responders</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
                 <span class="n">row_model</span><span class="p">[</span><span class="s2">"sample_rows_kept"</span><span class="p">],</span>
             <span class="p">)</span>
 

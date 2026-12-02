@@ -67,6 +67,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance</span><span class="w"> </span><span class="kn">import</span> <span class="n">adjustment</span> <span class="k">as</span> <span class="n">balance_adjustment</span><span class="p">,</span> <span class="n">util</span> <span class="k">as</span> <span class="n">balance_util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_safe_fillna_and_infer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.data_transformation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_weights_at_retained_rows</span>
 
 <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="n">__package__</span><span class="p">)</span>
 
@@ -141,9 +142,7 @@
             <span class="n">current</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="n">sum_axes</span><span class="p">[</span><span class="n">axis</span><span class="p">])</span>
             <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
                 <span class="n">diff</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span><span class="n">current</span><span class="p">,</span> <span class="n">margin</span><span class="p">)</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span>
-            <span class="n">current_conv</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nanmax</span><span class="p">(</span><span class="n">diff</span><span class="p">))</span> <span class="k">if</span> <span class="n">diff</span><span class="o">.</span><span class="n">size</span> <span class="k">else</span> <span class="mf">0.0</span>
-            <span class="k">if</span> <span class="n">math</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">current_conv</span><span class="p">):</span>
-                <span class="n">current_conv</span> <span class="o">=</span> <span class="mf">0.0</span>
+            <span class="n">current_conv</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">diff</span><span class="p">[</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">diff</span><span class="p">)],</span> <span class="n">initial</span><span class="o">=</span><span class="mf">0.0</span><span class="p">))</span>
             <span class="k">if</span> <span class="n">current_conv</span> <span class="o">&gt;</span> <span class="n">conv</span><span class="p">:</span>
                 <span class="n">conv</span> <span class="o">=</span> <span class="n">current_conv</span>
 
@@ -713,6 +712,13 @@
 
     <span class="n">sample_sum_weights</span> <span class="o">=</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
     <span class="n">target_sum_weights</span> <span class="o">=</span> <span class="n">target_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">total</span><span class="p">)</span> <span class="ow">and</span> <span class="n">total</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">total</span> <span class="ow">in</span> <span class="p">(</span><span class="n">sample_sum_weights</span><span class="p">,</span> <span class="n">target_sum_weights</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"Rake requires finite, positive sample and target weight totals."</span>
+        <span class="p">)</span>
 
     <span class="c1"># Calculate {# covariates}-dimensional array representation of the sample</span>
     <span class="c1"># for the ipfn algorithm</span>
@@ -771,17 +777,27 @@
     <span class="c1"># Look up each sample row's cell without merging, so the sample index is kept.</span>
     <span class="n">sample_cells</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span><span class="n">sample_df</span><span class="p">[</span><span class="n">alphabetized_variables</span><span class="p">])</span>
     <span class="n">cell_fit</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">m_fit</span><span class="o">.</span><span class="n">flatten</span><span class="p">(),</span> <span class="n">index</span><span class="o">=</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span>
-    <span class="n">cell_sample_total</span> <span class="o">=</span> <span class="n">grouped_sample_full</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span>
+    <span class="n">cell_sample_total</span> <span class="o">=</span> <span class="n">grouped_sample_full</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">design_weights</span> <span class="o">=</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">((</span><span class="n">cell_sample_total</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">design_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"Rake encountered nonzero weights in a cell with zero sample mass."</span>
+        <span class="p">)</span>
+    <span class="n">design_share</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+        <span class="n">design_weights</span><span class="p">,</span>
+        <span class="n">cell_sample_total</span><span class="p">,</span>
+        <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">design_weights</span><span class="p">),</span>
+        <span class="n">where</span><span class="o">=</span><span class="n">cell_sample_total</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+    <span class="p">)</span>
     <span class="n">raked_weight</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-        <span class="n">cell_fit</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
-        <span class="o">*</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
-        <span class="o">/</span> <span class="n">cell_sample_total</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span>
+        <span class="n">cell_fit</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">*</span> <span class="n">design_share</span><span class="p">,</span>
         <span class="n">index</span><span class="o">=</span><span class="n">sample_df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
         <span class="n">name</span><span class="o">=</span><span class="s2">"rake_weight"</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raked_weight</span><span class="p">,</span>
+        <span class="n">cell_sample_total</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_sum_weights</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
@@ -1074,29 +1090,6 @@
     <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">training_target_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_restore_rake_dropped_index</span><span class="p">(</span>
-    <span class="n">predicted</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
-    <span class="n">sample_weights_full</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
-    <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">kept_rows</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Restore rows dropped by ``na_action='drop'`` as missing predictions."""</span>
-    <span class="k">if</span> <span class="n">na_action</span> <span class="o">!=</span> <span class="s2">"drop"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">predicted</span>
-    <span class="n">kept</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">balance_util</span><span class="o">.</span><span class="n">_assert_type</span><span class="p">(</span><span class="n">kept_rows</span><span class="p">))</span>
-    <span class="k">if</span> <span class="p">(</span>
-        <span class="n">kept</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">!=</span> <span class="s2">"b"</span>
-        <span class="ow">or</span> <span class="n">kept</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sample_weights_full</span><span class="p">),)</span>
-        <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">kept</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">predicted</span><span class="p">)</span>
-    <span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Rake retained-row mask does not align with the weight rows."</span><span class="p">)</span>
-    <span class="n">predicted_full</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">sample_weights_full</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">predicted</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-    <span class="n">predicted_full</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">kept</span><span class="p">]</span> <span class="o">=</span> <span class="n">predicted</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
-    <span class="k">return</span> <span class="n">predicted_full</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_predict_weights_from_model</span><span class="p">(</span>
     <span class="n">model</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">sample_df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
@@ -1159,20 +1152,31 @@
         <span class="p">)</span>
 
     <span class="n">m_sample_at_cells</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">m_sample</span><span class="p">[</span><span class="n">code_index</span><span class="p">]</span>
-    <span class="k">if</span> <span class="nb">bool</span><span class="p">((</span><span class="n">m_sample_at_cells</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()):</span>
+    <span class="n">m_fit_at_cells</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">m_fit</span><span class="p">[</span><span class="n">code_index</span><span class="p">]</span>
+    <span class="n">design_weights</span> <span class="o">=</span> <span class="n">sample_weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span>
+        <span class="p">(</span><span class="n">m_sample_at_cells</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="o">|</span> <span class="p">((</span><span class="n">m_sample_at_cells</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">((</span><span class="n">design_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="n">m_fit_at_cells</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)))</span>
+    <span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">"Rake predict_weights() encountered sample rows in joint cells with "</span>
             <span class="s2">"zero fit-time sample mass (m_sample==0). Re-fit rake on data with "</span>
             <span class="s2">"compatible joint support."</span>
         <span class="p">)</span>
-    <span class="n">cell_ratios</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">m_fit</span><span class="p">[</span><span class="n">code_index</span><span class="p">]</span> <span class="o">/</span> <span class="n">m_sample_at_cells</span>
+    <span class="n">cell_ratios</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+        <span class="n">m_fit_at_cells</span><span class="p">,</span>
+        <span class="n">m_sample_at_cells</span><span class="p">,</span>
+        <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">design_weights</span><span class="p">),</span>
+        <span class="n">where</span><span class="o">=</span><span class="n">m_sample_at_cells</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+    <span class="p">)</span>
     <span class="n">raw</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-        <span class="n">sample_weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">*</span> <span class="n">cell_ratios</span><span class="p">,</span>
+        <span class="n">design_weights</span> <span class="o">*</span> <span class="n">cell_ratios</span><span class="p">,</span>
         <span class="n">index</span><span class="o">=</span><span class="n">sample_weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
         <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="n">predicted</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">predicted</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw</span><span class="p">,</span>
+        <span class="n">m_sample_at_cells</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">_rake_target_sum</span><span class="p">(</span>
             <span class="n">model</span><span class="p">,</span>
             <span class="n">target_weights</span><span class="p">,</span>
@@ -1184,9 +1188,11 @@
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_percentile"</span><span class="p">),</span>
         <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"keep_sum_of_weights"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)),</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_restore_rake_dropped_index</span><span class="p">(</span>
-        <span class="n">predicted</span><span class="p">,</span> <span class="n">sample_weights_full</span><span class="p">,</span> <span class="n">metadata</span><span class="o">.</span><span class="n">na_action</span><span class="p">,</span> <span class="n">kept_rows</span>
-    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">kept_rows</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_restore_weights_at_retained_rows</span><span class="p">(</span>
+            <span class="n">predicted</span><span class="p">,</span> <span class="n">sample_weights_full</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">kept_rows</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">predicted</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_lcm</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>

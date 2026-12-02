@@ -28,6 +28,60 @@ hide_title: true
 
 ## Bug Fixes
 
+- **Sample standardization and numeric transformations preserve exact integers.**
+  Standardization widens a float dtype or retains the original integer dtype.
+  When pandas would round a value before a callback runs, the combined column
+  keeps its original scalars in an object dtype. Quantization preserves those
+  values when there are too few rows to bin. Otherwise it bins them as before,
+  computing bin edges in float64, and logs a warning when that rounds an
+  integer larger than 2**53.
+
+- **Rake and poststratification fill missing numeric and temporal covariates
+  without pandas dtype warnings.** Fitting and replay with
+  `na_action="add_indicator"` fit the marker and observed values into a
+  compatible dtype while preserving the input frame's metadata.
+
+- **Numerical change:** **Rake and poststratification preserve zero design
+  weights in cells with zero fitted sample mass.** Fit and replay keep those
+  weights at zero even when trimming the lower tail. Strict transfer rejects
+  positive weights for cells without fitted sample mass. Normalization also
+  accepts small positive weight totals.
+
+- **Poststratification matches observed numeric cells even when missingness
+  differs across input frames.** Numeric and textual cell values retain their
+  own matching rules. Large integer keys stay exact across integer and float
+  inputs, and `na_action="drop"` restores missing weights to the correct
+  positions when index labels repeat.
+
+- **Numerical change:** **Weighted quantiles use probabilities that are
+  invariant to weight scaling.** Columns without observed positive-weight
+  values or with infinite observed weights return NaN. Other columns keep
+  their results, and invalid quantile probabilities raise `ValueError`.
+
+- **Outcome fits keep weights paired with outcomes when row labels repeat.**
+  Standalone fits also reject covariate and outcome inputs with unequal row
+  counts before building the model.
+
+- **`BalanceDFCovars.from_frame()` keeps `weight` and `weights` covariates.**
+  It supplies unit weights when callers omit the explicit weight series and
+  gives an index level a distinct name if its label conflicts with a column.
+
+- **The diff-diff adapters preserve the active weight and explicitly selected
+  columns when their names match balance history columns.** Unknown estimator
+  errors list available estimators without accessing deprecated aliases.
+
+- **CSV export accepts legacy positional options and `line_terminator`.**
+  The options work with current pandas, including when writing to file-like
+  destinations. CLI missing-value overrides preserve the installed pandas
+  defaults for unselected columns.
+
+- **Model matrices, rare-level lumping, and CLI batching work on pandas 1.5.**
+  Single-column batches preserve their original key values.
+
+- **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
+  Simulated data still use the original seeds, and IPW uses a local random
+  generator for fold assignment and unset sklearn estimator seeds.
+
 - **Numerical change: `--return_df_with_original_dtypes` no longer corrupts
   adjusted weights.** With integer input weights, the CLI cast the adjusted
   weights back to integers: a weight of 0.5 became 0, and 200 in an `int8`
@@ -71,7 +125,16 @@ hide_title: true
   `load_and_check_input()` now calls it, so input parsing lives in one
   method. Parsing is unchanged.
 
+## CI & Packaging
+
+- **Package builds use SPDX license metadata** and include both license files.
+- **Documentation builds restore the original source pages** on success or failure.
+
 ## Tests
+
+- **R reference tests use the default CSV parser precision.** The numerical
+  assertions are retained. The AIPW formula-drop test checks the warning from
+  its intentionally invalid square roots.
 
 - **CLI tests pass with pandas 3.** Two missing-value tests now treat any
   missing entry as missing, instead of expecting pandas 2's `None` (pandas 3

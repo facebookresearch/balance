@@ -55,7 +55,8 @@
 - if a column is not specified in <cite>transformations</cite>, it is dropped,
 unless drop==False
 - the dfs are concatenated together before transformations are applied,
-so functions like <cite>max</cite> are relative to the column in all dfs
+so functions like <cite>max</cite> are relative to the column in all dfs. A column
+is stored as object if numeric promotion would round its integer values.
 - Cannot transform the same variable twice, or add a variable and then transform it
 (i.e. the definition of the added variable should include the transformation)
 - if you get a cryptic error about mismatched data types, make sure your

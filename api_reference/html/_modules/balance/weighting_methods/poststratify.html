@@ -46,15 +46,91 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pickle</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">chain</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance</span><span class="w"> </span><span class="kn">import</span> <span class="n">adjustment</span> <span class="k">as</span> <span class="n">balance_adjustment</span><span class="p">,</span> <span class="n">util</span> <span class="k">as</span> <span class="n">balance_util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_safe_fillna_and_infer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.data_transformation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_weights_at_retained_rows</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">patsy.highlevel</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelDesc</span>
 
 <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="n">__package__</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exact_cell_index</span><span class="p">(</span><span class="n">index</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Prevent pandas from promoting mixed numeric keys to a lossy common dtype."""</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">index</span><span class="o">.</span><span class="n">set_levels</span><span class="p">([</span><span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">level</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">index</span><span class="o">.</span><span class="n">levels</span><span class="p">])</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">CategoricalIndex</span><span class="p">):</span>
+        <span class="n">index</span> <span class="o">=</span> <span class="n">index</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">index</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="nb">object</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">index</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">infer_dtype</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">skipna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"string"</span><span class="p">,</span> <span class="s2">"empty"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">index</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span>
+        <span class="p">[</span>
+            <span class="p">(</span>
+                <span class="n">value</span><span class="o">.</span><span class="n">item</span><span class="p">()</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
+                <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">timedelta64</span><span class="p">)</span>
+                <span class="k">else</span> <span class="n">value</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">index</span>
+        <span class="p">],</span>
+        <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">,</span>
+        <span class="n">name</span><span class="o">=</span><span class="n">index</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+        <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_cell_weight_totals</span><span class="p">(</span>
+    <span class="n">frame</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">weight_column</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Sum weights without inferring floating-point labels for object groups."""</span>
+    <span class="n">groupers</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">variable</span> <span class="ow">in</span> <span class="n">variables</span><span class="p">:</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">frame</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">dtype</span> <span class="o">==</span> <span class="nb">object</span><span class="p">:</span>
+            <span class="n">keys</span> <span class="o">=</span> <span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">))</span>
+            <span class="n">values</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Categorical</span><span class="p">(</span><span class="n">keys</span><span class="p">),</span> <span class="n">index</span><span class="o">=</span><span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">variable</span><span class="p">)</span>
+        <span class="n">groupers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+    <span class="n">totals</span> <span class="o">=</span> <span class="n">frame</span><span class="p">[</span><span class="n">weight_column</span><span class="p">]</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">groupers</span><span class="p">,</span> <span class="n">observed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+    <span class="n">totals</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">totals</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">totals</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_lookup_cell_ratios</span><span class="p">(</span>
+    <span class="n">ratios</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Match row keys while preserving the original row positions and scalar types."""</span>
+    <span class="n">levels</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">variable</span><span class="p">],</span> <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">variable</span> <span class="ow">in</span> <span class="n">variables</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">variables</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="n">keys</span> <span class="o">=</span> <span class="n">levels</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">keys</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="o">.</span><span class="n">from_arrays</span><span class="p">(</span><span class="n">levels</span><span class="p">,</span> <span class="n">names</span><span class="o">=</span><span class="n">variables</span><span class="p">)</span>
+    <span class="n">ratios</span> <span class="o">=</span> <span class="n">ratios</span><span class="o">.</span><span class="n">set_axis</span><span class="p">(</span><span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">ratios</span><span class="o">.</span><span class="n">index</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
+        <span class="n">ratios</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">na_value</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span>
+        <span class="n">index</span><span class="o">=</span><span class="n">sample</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
+        <span class="n">name</span><span class="o">=</span><span class="n">ratios</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_union_cell_indexes</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">,</span> <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Combine fitted cells without pandas re-inferring joint-key dtypes."""</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="p">):</span>
+        <span class="n">keys</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">chain</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">sample</span><span class="p">)))</span>
+        <span class="n">levels</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">([</span><span class="n">key</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">,</span> <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">nlevels</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="o">.</span><span class="n">from_arrays</span><span class="p">(</span><span class="n">levels</span><span class="p">,</span> <span class="n">names</span><span class="o">=</span><span class="n">target</span><span class="o">.</span><span class="n">names</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">target</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="poststratify">
@@ -259,6 +335,11 @@
 
     <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">variables</span><span class="p">]</span>
     <span class="n">target_df</span> <span class="o">=</span> <span class="n">target_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">variables</span><span class="p">]</span>
+    <span class="n">sample_rows_kept</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">sample_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"drop"</span>
+        <span class="k">else</span> <span class="kc">None</span>
+    <span class="p">)</span>
 
     <span class="p">(</span>
         <span class="n">sample_df</span><span class="p">,</span>
@@ -280,26 +361,23 @@
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Final variables in the model after transformations: </span><span class="si">{</span><span class="n">variables</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="n">target_df</span> <span class="o">=</span> <span class="n">target_df</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="n">target_weights</span><span class="p">)</span>
-    <span class="n">target_cell_props</span> <span class="o">=</span> <span class="n">target_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">variables</span><span class="p">),</span> <span class="n">observed</span><span class="o">=</span><span class="kc">True</span><span class="p">)[</span>
-        <span class="s2">"weight"</span>
-    <span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+    <span class="n">target_cell_props</span> <span class="o">=</span> <span class="n">_cell_weight_totals</span><span class="p">(</span><span class="n">target_df</span><span class="p">,</span> <span class="n">variables</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">)</span>
 
     <span class="c1"># Keep the design weights separate from any covariate with the same name.</span>
     <span class="n">design_weight_column</span> <span class="o">=</span> <span class="s2">"design_weight"</span>
     <span class="k">while</span> <span class="n">design_weight_column</span> <span class="ow">in</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
         <span class="n">design_weight_column</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"_</span><span class="si">{</span><span class="n">design_weight_column</span><span class="si">}</span><span class="s2">"</span>
     <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="n">design_weight_column</span><span class="p">:</span> <span class="n">sample_weights</span><span class="p">})</span>
-    <span class="n">sample_cell_props</span> <span class="o">=</span> <span class="n">balance_util</span><span class="o">.</span><span class="n">_assert_type</span><span class="p">(</span>
-        <span class="n">sample_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">variables</span><span class="p">),</span> <span class="n">observed</span><span class="o">=</span><span class="kc">True</span><span class="p">)[</span><span class="n">design_weight_column</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span>
-        <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
+    <span class="n">sample_cell_props</span> <span class="o">=</span> <span class="n">_cell_weight_totals</span><span class="p">(</span>
+        <span class="n">sample_df</span><span class="p">,</span> <span class="n">variables</span><span class="p">,</span> <span class="n">design_weight_column</span>
     <span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"design_weight"</span><span class="p">)</span>
 
-    <span class="n">combined</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span>
-        <span class="n">target_cell_props</span><span class="p">,</span>
-        <span class="n">sample_cell_props</span><span class="p">,</span>
-        <span class="n">right_index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-        <span class="n">left_index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-        <span class="n">how</span><span class="o">=</span><span class="s2">"outer"</span><span class="p">,</span>
+    <span class="n">cells</span> <span class="o">=</span> <span class="n">_union_cell_indexes</span><span class="p">(</span><span class="n">target_cell_props</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">sample_cell_props</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+        <span class="p">{</span>
+            <span class="s2">"weight"</span><span class="p">:</span> <span class="n">target_cell_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">cells</span><span class="p">),</span>
+            <span class="s2">"design_weight"</span><span class="p">:</span> <span class="n">sample_cell_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">cells</span><span class="p">),</span>
+        <span class="p">}</span>
     <span class="p">)</span>
 
     <span class="c1"># check that all combinations of cells in sample_df are also in target_df</span>
@@ -315,12 +393,17 @@
             <span class="p">)</span>
             <span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span><span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">],</span> <span class="mi">0</span><span class="p">)</span>
 
-    <span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">=</span> <span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">/</span> <span class="n">combined</span><span class="p">[</span><span class="s2">"design_weight"</span><span class="p">]</span>
-    <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">],</span> <span class="n">on</span><span class="o">=</span><span class="n">variables</span><span class="p">)</span>
-    <span class="n">raw_weights</span> <span class="o">=</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">*</span> <span class="n">sample_df</span><span class="p">[</span><span class="n">design_weight_column</span><span class="p">]</span>
+    <span class="n">cell_design_mass</span> <span class="o">=</span> <span class="n">combined</span><span class="p">[</span><span class="s2">"design_weight"</span><span class="p">]</span>
+    <span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">=</span> <span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="o">/</span> <span class="n">cell_design_mass</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+        <span class="n">cell_design_mass</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">design_weights</span> <span class="o">=</span> <span class="n">sample_df</span><span class="p">[</span><span class="n">design_weight_column</span><span class="p">]</span>
+    <span class="n">cell_ratios</span> <span class="o">=</span> <span class="n">_lookup_cell_ratios</span><span class="p">(</span><span class="n">combined</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">],</span> <span class="n">sample_df</span><span class="p">,</span> <span class="n">variables</span><span class="p">)</span>
+    <span class="n">raw_weights</span> <span class="o">=</span> <span class="n">cell_ratios</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">design_weights</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">design_weights</span>
     <span class="n">target_total</span> <span class="o">=</span> <span class="n">raw_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
-    <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw_weights</span><span class="p">,</span>
+        <span class="n">cell_ratios</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
@@ -328,6 +411,8 @@
     <span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">raw_weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
 
     <span class="n">model</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"method"</span><span class="p">:</span> <span class="s2">"poststratify"</span><span class="p">}</span>
+    <span class="k">if</span> <span class="n">sample_rows_kept</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">model</span><span class="p">[</span><span class="s2">"sample_rows_kept"</span><span class="p">]</span> <span class="o">=</span> <span class="n">sample_rows_kept</span>
     <span class="k">if</span> <span class="n">store_fit_metadata</span><span class="p">:</span>
         <span class="c1"># Persisting non-pickleable callables (e.g., lambdas/closures) breaks</span>
         <span class="c1"># serialization workflows for fitted objects. Require picklable</span>
@@ -554,6 +639,11 @@
             <span class="s2">"Poststratify model has invalid na_action metadata "</span>
             <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">na_action</span><span class="si">}</span><span class="s2">' for predict_weights()."</span>
         <span class="p">)</span>
+    <span class="n">sample_rows_kept</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">sample_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"drop"</span>
+        <span class="k">else</span> <span class="kc">None</span>
+    <span class="p">)</span>
 
     <span class="n">sample_df</span><span class="p">,</span> <span class="n">sample_weights</span><span class="p">,</span> <span class="n">_target_df</span><span class="p">,</span> <span class="n">target_weights</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="p">(</span>
         <span class="n">_apply_na_action_and_transformations</span><span class="p">(</span>
@@ -574,13 +664,12 @@
             <span class="p">)</span>
     <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">variables</span><span class="p">]</span>
 
-    <span class="n">ratio_name</span> <span class="o">=</span> <span class="s2">"_cell_ratio"</span>
-    <span class="n">suffix</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="k">while</span> <span class="n">ratio_name</span> <span class="ow">in</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-        <span class="n">suffix</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="n">ratio_name</span> <span class="o">=</span> <span class="s2">"_cell_ratio_tmp"</span> <span class="k">if</span> <span class="n">suffix</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"_cell_ratio_tmp</span><span class="si">{</span><span class="n">suffix</span><span class="si">}</span><span class="s2">"</span>
-    <span class="n">sample_with_ratio</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ratio_series</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">ratio_name</span><span class="p">),</span> <span class="n">on</span><span class="o">=</span><span class="n">variables</span><span class="p">)</span>
-    <span class="n">missing_ratio</span> <span class="o">=</span> <span class="n">sample_with_ratio</span><span class="p">[</span><span class="n">ratio_name</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span>
+    <span class="n">cell_ratios</span> <span class="o">=</span> <span class="n">_lookup_cell_ratios</span><span class="p">(</span>
+        <span class="n">ratio_series</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"_cell_ratio"</span><span class="p">),</span> <span class="n">sample_df</span><span class="p">,</span> <span class="n">variables</span>
+    <span class="p">)</span>
+    <span class="c1"># Old fitted models could store infinity for a zero sample mass cell.</span>
+    <span class="n">cell_ratios</span> <span class="o">=</span> <span class="n">cell_ratios</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">cell_ratios</span><span class="p">))</span>
+    <span class="n">missing_ratio</span> <span class="o">=</span> <span class="n">cell_ratios</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">sample_weights</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">bool</span><span class="p">(</span><span class="n">missing_ratio</span><span class="o">.</span><span class="n">any</span><span class="p">()):</span>
         <span class="k">if</span> <span class="nb">bool</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"strict_matching"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -592,11 +681,7 @@
             <span class="s2">"Poststratify predict_weights() encountered sample cells missing from "</span>
             <span class="s2">"stored fit-time cell ratios; assigning zero weights to those rows."</span>
         <span class="p">)</span>
-        <span class="n">sample_with_ratio</span><span class="p">[</span><span class="n">ratio_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span>
-            <span class="n">sample_with_ratio</span><span class="p">[</span><span class="n">ratio_name</span><span class="p">],</span> <span class="mi">0</span>
-        <span class="p">)</span>
-
-    <span class="n">raw_weights</span> <span class="o">=</span> <span class="n">sample_with_ratio</span><span class="p">[</span><span class="n">ratio_name</span><span class="p">]</span> <span class="o">*</span> <span class="n">sample_weights</span>
+    <span class="n">raw_weights</span> <span class="o">=</span> <span class="n">cell_ratios</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="n">sample_weights</span>
     <span class="n">raw_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">raw_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
     <span class="n">target_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">target_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span> <span class="k">if</span> <span class="n">is_transfer</span> <span class="k">else</span> <span class="n">raw_total</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">target_total</span><span class="p">):</span>
@@ -604,26 +689,25 @@
             <span class="s2">"Poststratify predict_weights() cannot normalize to a non-finite "</span>
             <span class="s2">"target weight total."</span>
         <span class="p">)</span>
-    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">raw_total</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">raw_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">"Poststratify predict_weights() produced zero total raw weights, "</span>
             <span class="s2">"so it cannot normalize to the requested target total. This usually "</span>
             <span class="s2">"means every scoring row fell in a missing or zero-mass fit-time cell."</span>
         <span class="p">)</span>
 
-    <span class="n">trimmed</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">trimmed</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw_weights</span><span class="p">,</span>
+        <span class="n">cell_ratios</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">model</span><span class="p">[</span><span class="s2">"weight_trimming_mean_ratio"</span><span class="p">],</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">model</span><span class="p">[</span><span class="s2">"weight_trimming_percentile"</span><span class="p">],</span>
         <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">model</span><span class="p">[</span><span class="s2">"keep_sum_of_weights"</span><span class="p">]),</span>
     <span class="p">)</span>
-    <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"drop"</span><span class="p">:</span>
-        <span class="n">predicted_full</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">sample_weights_full</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">trimmed</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-        <span class="n">predicted_full</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">trimmed</span><span class="o">.</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">trimmed</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
-        <span class="n">trimmed</span> <span class="o">=</span> <span class="n">predicted_full</span>
+    <span class="k">if</span> <span class="n">sample_rows_kept</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">trimmed</span> <span class="o">=</span> <span class="n">_restore_weights_at_retained_rows</span><span class="p">(</span>
+            <span class="n">trimmed</span><span class="p">,</span> <span class="n">sample_weights_full</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">sample_rows_kept</span>
+        <span class="p">)</span>
     <span class="k">return</span> <span class="n">trimmed</span>
 
 

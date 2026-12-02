@@ -529,8 +529,8 @@ here.</p></li>
 <dd><p>Create a SampleFrame from a pandas DataFrame with auto-detection.</p>
 <p>Infers id, weight, and covariate columns from column names when not
 explicitly provided.  Validates the data (e.g., unique IDs,
-non-negative weights) and standardizes dtypes (Int64 -&gt; float64,
-pd.NA -&gt; np.nan).</p>
+non-negative weights) and standardizes dtypes. Integer columns use a
+floating-point dtype when it can represent every observed value exactly.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
