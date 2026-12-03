@@ -68,6 +68,80 @@
 - **Model matrices, rare-level lumping, and CLI batching work on pandas 1.5.**
   Single-column batches preserve their original key values.
 
+- **Model matrices reuse an unused categorical missing-value level.** A
+  categorical column with missing entries and an unused `_NA` level now
+  retains all rows and marks the missing entries in its indicator column.
+
+- **Frame filters apply row expressions once to each sample.** Responder,
+  target, and unadjusted views keep the intended rows and preserve their row
+  labels, so cached predictions stay paired with the correct respondents.
+
+- **Transferred IPW models score new rows that reuse training index labels.**
+  When the indexes match, the fitted frame stores the holdout matrices and
+  propensities. In-place transfer also preserves target design weights when
+  the responder and target originally shared a frame.
+
+- **Rejected weight changes preserve the sample.** Invalid weight assignments
+  leave the weight column intact, and a failed trim leaves the weight history
+  ready for a retry.
+
+- **Numerical change:** **Weighted moments and Kish design effects avoid
+  overflow and loss of precision.** Weighted means and variances retain
+  finite results when intermediate arithmetic would overflow or weights
+  have very different magnitudes. Scaling also keeps Kish calculations
+  stable with very large or very small floating-point weights.
+
+- **Numerical change:** **IPW preserves target weight totals at extreme
+  scales.** This also applies when sample and target weights differ greatly
+  in magnitude or propensity links would overflow an intermediate calculation.
+  Cross-validation scores usable folds on small samples and includes the
+  one-standard-error boundary. When there is insufficient positive-weight
+  support for cross-validation, IPW uses the strongest penalty.
+
+- **Raking preserves explicit zero-weight categories in target margins.**
+  A sample level assigned zero target mass stays in the fitted schema and
+  receives zero fitted weight. The rows used to retain such levels count
+  toward the synthetic target row limit. Margin totals are checked even when
+  weights are very small, and fractional margins respect the row cap.
+
+- **Numerical change:** **Lower-tail trimming keeps unsupported cells at zero.**
+  Raking and poststratification preserve zero target mass during fitting and
+  replay, including when a non-strict poststratification cell is absent from
+  the target.
+
+- **Numerical change:** **Outcome bootstrap refits keep the original response
+  type.** Continuous-outcome draws that contain only zeros and ones still use
+  regression. Refits preserve explicit calibration and ensemble learners.
+  Nullable binary labels and missing nullable AIPW outcomes also work with
+  supported pandas versions.
+
+- **Outcome diagnostics keep weights paired by row position.** Duplicate
+  or different index labels no longer shift weights, and normalization works
+  when finite weights are too large to sum directly. The constant-weight AIPW
+  warning now describes the unweighted residual correction.
+
+- **Numerical change:** **Paired outcome tests are stable across outcome
+  units.** Very small or large finite outcomes retain the same paired test
+  statistic and p-value when rescaled. Non-finite confidence levels raise an
+  error.
+
+- **Distribution diagnostics handle reserved labels and weight support.**
+  Categorical frequency tables and plots work with covariates named `prop` or
+  `dataset`. KS rejects invalid weights among observed values. Covariate
+  metrics return an undefined mean when there are no columns to compare.
+
+- **`auto_spread()` checks duplicate keys with missing values.** Duplicate
+  ID and grouping-key pairs are excluded before pivoting.
+
+- **The CLI preserves headers when no rows are returned.** Empty batched
+  diagnostics retain batch-key columns. The CLI skips unused categorical
+  batch levels and validates output row flags and diagnostic covariates before
+  weighting.
+
+- **Failed CLI batches write missing weights.** With
+  `--succeed_on_weighting_failure`, failed batches return blank weights while
+  successful batches retain their adjusted values.
+
 - **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
   Simulated data still use the original seeds, and IPW uses a local random
   generator for fold assignment and unset sklearn estimator seeds.
@@ -119,6 +193,9 @@
 
 - **Package builds use SPDX license metadata** and include both license files.
 - **Documentation builds restore the original source pages** on success or failure.
+  Concurrent builds in the same checkout are rejected before modifying pages.
+  Missing Markdown sources are reported before the build begins. If
+  restoration fails, the original pages remain available in the backup.
 
 ## Tests
 

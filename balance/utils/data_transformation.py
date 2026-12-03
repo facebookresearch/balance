@@ -129,12 +129,7 @@ def add_na_indicator(
                 f"Can't add NA indicator to columns containing NAs and the value '{replace_val_obj}', "
                 f"i.e. column: {c}"
             )
-        if c in categorical_cols:
-            filled_col = (
-                df[c].cat.add_categories(replace_val_obj).fillna(replace_val_obj)
-            )
-            df[c] = filled_col.infer_objects()
-        elif c in non_numeric_cols:
+        if c in categorical_cols or c in non_numeric_cols:
             df[c] = _safe_fillna_and_infer(df[c], replace_val_obj)
         else:
             df[c] = _safe_fillna_and_infer(df[c], replace_val_num)
@@ -387,19 +382,10 @@ def auto_spread(
     if features is None:
         features = [c for c in data.columns.values if c != id_]
 
-    is_unique = {}
-    for c in features:
-        # Use include_groups=False to avoid FutureWarning about operating on grouping columns
-        # Fall back to old behavior if include_groups parameter is not supported
-        try:
-            # pyrefly: ignore [unexpected-keyword]
-            unique_userids = data.groupby(c, include_groups=False)[id_].apply(
-                lambda x: len(set(x)) == len(x)
-            )
-        except TypeError:
-            # Fallback for older pandas versions that don't support include_groups parameter
-            unique_userids = data.groupby(c)[id_].apply(lambda x: len(set(x)) == len(x))
-        is_unique[c] = all(unique_userids.values)
+    # Pivot treats a missing key as a distinct label, so include it in pair checks.
+    is_unique = {
+        column: not data.duplicated([id_, column]).any() for column in features
+    }
 
     unique_groupings = [k for k, v in is_unique.items() if v]
     if len(unique_groupings) < 1:

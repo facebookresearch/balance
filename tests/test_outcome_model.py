@@ -28,9 +28,15 @@ from balance.outcome_models.outcome_model import (
 from balance.testutil import _SKLEARN_1_4_AVAILABLE
 from balance.weighting_methods.ipw import model_coefs
 from sklearn.base import is_classifier, is_regressor
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.ensemble import (
+    BaggingRegressor,
+    HistGradientBoostingRegressor,
+    RandomForestRegressor,
+)
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsRegressor
+from sklearn.tree import DecisionTreeRegressor
 
 
 def _make_regression_data(
@@ -729,6 +735,21 @@ class TestOutcomeModelGuards(balance.testutil.BalanceTestCase):
         preds = predict_outcome(model, _make_target())["happy"]
         self.assertTrue(np.all(preds >= 0.0) and np.all(preds <= 1.0))
 
+    def test_nullable_binary_outcomes_match_numpy_labels(self) -> None:
+        covars = pd.DataFrame({"x": [-2.0, -1.0, 1.0, 2.0]})
+        outcomes = pd.DataFrame({"y": [0, 0, 1, 1]})
+        kwargs = {"model": LogisticRegression()}
+        baseline = fit_outcome_model(covars, outcomes, **kwargs)
+        expected = predict_outcome(baseline, covars)["y"]
+
+        for dtype in ("Int64", "Float64", "boolean"):
+            with self.subTest(dtype=dtype):
+                fitted = fit_outcome_model(covars, outcomes.astype(dtype), **kwargs)
+                self.assertEqual(fitted["prediction_kind"]["y"], "proba")
+                np.testing.assert_allclose(
+                    predict_outcome(fitted, covars)["y"], expected
+                )
+
 
 class TestFitWeightColumn(balance.testutil.BalanceTestCase):
     def test_fit_weight_records_named_weight_column(self) -> None:
@@ -763,6 +784,29 @@ class TestLearnerFromModel(balance.testutil.BalanceTestCase):
         # It is an UNFITTED clone (no coef_ yet), reusable for a refit.
         self.assertFalse(hasattr(learner["happiness"], "coef_"))
 
+    def test_reconstructs_ensembles_with_inner_estimators(self) -> None:
+        covars = pd.DataFrame({"x": np.arange(12, dtype=float)})
+        outcomes = pd.DataFrame({"y": [2, 5, 11, 13, 9, 1, 2, 10, 4, 5, 20, 11]})
+        forest = RandomForestRegressor(n_estimators=4, max_depth=2, random_state=2)
+        bagging = BaggingRegressor(n_estimators=4, random_state=2)
+        parameter = (
+            "estimator" if "estimator" in bagging.get_params() else "base_estimator"
+        )
+        bagging.set_params(**{parameter: DecisionTreeRegressor(max_depth=2)})
+
+        for estimator in (forest, bagging):
+            with self.subTest(estimator=type(estimator).__name__):
+                model = fit_outcome_model(covars, outcomes, model=estimator)
+                recovered = learner_from_model(model)["y"]
+                self.assertIsInstance(recovered, type(estimator))
+                self.assertEqual(recovered.get_params()["n_estimators"], 4)
+                self.assertFalse(hasattr(recovered, "estimators_"))
+                refit = fit_outcome_model(covars, outcomes, model=recovered)
+                np.testing.assert_allclose(
+                    predict_outcome(refit, covars)["y"],
+                    predict_outcome(model, covars)["y"],
+                )
+
     def test_refit_with_reconstructed_learner_matches(self) -> None:
         """Passing the reconstructed learner back reproduces predictions."""
         covars_R, outcomes_R, w_R = _make_regression_data()
@@ -791,6 +835,74 @@ class TestBootstrapOutcomeEstimate(balance.testutil.BalanceTestCase):
         target_covars = _make_target(n=40, seed=2)
         target_weight = pd.Series(np.ones(40), index=target_covars.index)
         return covars_R, outcomes_R, w_R, target_covars, target_weight
+
+    def test_bootstrap_preserves_regression_on_binary_and_constant_resamples(
+        self,
+    ) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
+        outcomes = pd.DataFrame({"y": [0.0, 1.0, 8.0]})
+        fit_kwargs = {"model": DummyRegressor()}
+        fitted = fit_outcome_model(covars, outcomes, **fit_kwargs)
+        legacy_fitted = dict(fitted)
+        legacy_fitted.pop("prediction_kind")
+
+        seed, n_bootstrap = 5, 8
+        draws = np.random.default_rng(seed).integers(
+            0, len(outcomes), size=(n_bootstrap, len(outcomes))
+        )
+        response_draws = outcomes["y"].to_numpy()[draws]
+        low, high = np.percentile(response_draws.mean(axis=1), [2.5, 97.5])
+
+        for mode, model in (
+            ("refit", None),
+            ("stored", fitted),
+            ("legacy", legacy_fitted),
+        ):
+            with self.subTest(mode=mode):
+                result = bootstrap_outcome_estimate(
+                    covars,
+                    outcomes,
+                    None,
+                    covars,
+                    None,
+                    fit_kwargs=fit_kwargs,
+                    fitted_model=model,
+                    n_bootstrap=n_bootstrap,
+                    random_seed=seed,
+                )["y"]
+                self.assertAlmostEqual(result["estimate"], outcomes["y"].mean())
+                self.assertAlmostEqual(result["ci_low"], low)
+                self.assertAlmostEqual(result["ci_high"], high)
+
+    def test_bootstrap_binary_outcome_skips_single_class_resamples(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
+        outcomes = pd.DataFrame({"y": [0, 0, 1]})
+        seed, n_bootstrap = 0, 10
+        draws = np.random.default_rng(seed).integers(
+            0, len(outcomes), size=(n_bootstrap, len(outcomes))
+        )
+        response_draws = outcomes["y"].to_numpy()[draws]
+        valid = response_draws.min(axis=1) != response_draws.max(axis=1)
+        low, high = np.percentile(response_draws[valid].mean(axis=1), [2.5, 97.5])
+
+        with self.assertLogs("balance", level="WARNING") as logs:
+            result = bootstrap_outcome_estimate(
+                covars,
+                outcomes,
+                None,
+                covars,
+                None,
+                fit_kwargs={"model": DummyClassifier(strategy="prior")},
+                n_bootstrap=n_bootstrap,
+                random_seed=seed,
+            )["y"]
+
+        self.assertTrue(
+            any("skipped 2 of 10 resample(s)" in log for log in logs.output)
+        )
+        self.assertAlmostEqual(result["estimate"], outcomes["y"].mean())
+        self.assertAlmostEqual(result["ci_low"], low)
+        self.assertAlmostEqual(result["ci_high"], high)
 
     def test_returns_estimate_and_ci_per_outcome(self) -> None:
         covars_R, outcomes_R, w_R, target_covars, target_weight = self._data()

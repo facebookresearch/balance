@@ -1222,6 +1222,34 @@ class TestSampleFrameBalanceDFSourceProtocol(BalanceTestCase):
         with self.assertRaises(ValueError):
             sf.set_weights(pd.Series([1.0, 2.0]))
 
+    def test_failed_set_weights_preserves_exact_integer_weights(self) -> None:
+        sf = SampleFrame.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["a", "b"],
+                    "weight": np.array([2**53 + 1, 2**53 + 3], dtype="uint64"),
+                },
+                index=[10, 20],
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        original = sf.df
+
+        with self.assertRaisesRegex(ValueError, "doesn't match DataFrame length"):
+            sf.set_weights(pd.Series([1.0]))
+        pd.testing.assert_frame_equal(sf.df, original)
+
+        with self.assertRaises(ValueError):
+            sf.set_weights(pd.Series(["bad", "2"], index=[10, 20]), use_index=True)
+        pd.testing.assert_frame_equal(sf.df, original)
+
+        sf.set_weights(pd.Series([2, 1], index=[20, 10]), use_index=True)
+        pd.testing.assert_series_equal(
+            sf.weight_series,
+            pd.Series([1.0, 2.0], index=[10, 20], name="weight"),
+        )
+
     def test_set_weights_no_active_raises(self) -> None:
         df = pd.DataFrame({"id": [1], "x": [10.0]})
         sf = SampleFrame._create(
@@ -1278,6 +1306,28 @@ class TestSampleFrameBalanceDFSourceProtocol(BalanceTestCase):
         self.assertIs(result, sf)
         self.assertTrue(sf.weight_series.max() < 100.0)
         self.assertIn("weight_trimmed_1", sf._df.columns)
+
+    def test_failed_inplace_trim_preserves_weight_history(self) -> None:
+        sf = self._make_sf()
+        sf.set_weights(pd.Series([1.0, 1.0, 100.0]))
+        original = sf.df
+        original_weight_columns = sf.weight_columns_all
+
+        with self.assertRaisesRegex(ValueError, "Only one of"):
+            sf.trim(ratio=2, percentile=0.1, inplace=True)
+        pd.testing.assert_frame_equal(sf.df, original)
+        self.assertEqual(sf.weight_columns_all, original_weight_columns)
+
+        sf.set_weights(pd.Series([2.0, 2.0, 200.0]))
+        retry_weights = sf.weight_series
+        sf.trim(ratio=2, inplace=True)
+        self.assertEqual(
+            sf.weight_columns_all,
+            original_weight_columns + ["weight_pre_adjust", "weight_trimmed_1"],
+        )
+        pd.testing.assert_series_equal(
+            sf.df["weight_pre_adjust"], retry_weights.rename("weight_pre_adjust")
+        )
 
     def test_trim_global_action_number(self) -> None:
         """trim after adjust uses global action counter."""

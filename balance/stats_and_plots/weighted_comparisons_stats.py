@@ -365,6 +365,20 @@ def _weighted_pmf(series: pd.Series, weights: np.ndarray) -> pd.Series:
     return grouped / total
 
 
+def _validate_distribution_weights(
+    weights: np.ndarray, *, metric: str, sample: str
+) -> None:
+    """Check that observed weights define a finite probability measure."""
+    if not np.isfinite(weights).all() or np.any(weights < 0):
+        raise ValueError(f"{metric} {sample} weights must be finite and non-negative.")
+    with np.errstate(over="ignore"):
+        total_weight = float(weights.sum())
+    if not np.isfinite(total_weight) or total_weight <= 0:
+        raise ValueError(
+            f"{metric} {sample} weights must sum to a positive finite value."
+        )
+
+
 def _weighted_ecdf(
     values: np.ndarray, weights: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -635,6 +649,8 @@ def asmd(
             f"sample_df column names: {sample_columns}\n"
             f"target_df column names: {target_columns}"
         )
+    if not sample_columns and not target_columns:
+        return pd.Series({"mean(asmd)": np.nan})
 
     sample_mean = descriptive_stats(sample_df, sample_weights, "mean")
     target_mean = descriptive_stats(target_df, target_weights, "mean")
@@ -655,6 +671,8 @@ def asmd(
     #  Remove na indicator columns; it's OK to assume that these columns are
     #  indicators because add_na_indicator enforces it
     out = out.loc[:, (c for c in out.columns.values if not c.startswith("_is_na_"))]
+    if out.shape[1] == 0:
+        return pd.Series({"mean(asmd)": np.nan})
 
     weights = _weights_per_covars_names(out.columns.values.tolist())[
         ["weight"]
@@ -818,6 +836,8 @@ def kld(
                 target_w_numeric if target_w_numeric.size else None,
             )
 
+    if not out:
+        return pd.Series({"mean(kld)": np.nan})
     out = _safe_replace_and_infer(pd.DataFrame([out]))
 
     weights = (
@@ -958,6 +978,8 @@ def emd(
                 )
             )
 
+    if not out_dict:
+        return pd.Series({"mean(emd)": np.nan})
     out: pd.DataFrame | pd.Series = _safe_replace_and_infer(pd.DataFrame([out_dict]))
     weights = (
         _weights_per_covars_names(out.columns.values.tolist())["weight"]
@@ -1060,17 +1082,8 @@ def cvmd(
             target_df[col], target_weights_arr, "target_df column"
         )
 
-        for weights, label in ((sample_w, "sample"), (target_w, "target")):
-            if not np.isfinite(weights).all() or np.any(weights < 0):
-                raise ValueError(
-                    f"CVMD {label} weights must be finite and non-negative."
-                )
-            with np.errstate(over="ignore"):
-                total_weight = float(weights.sum())
-            if not np.isfinite(total_weight) or total_weight <= 0:
-                raise ValueError(
-                    f"CVMD {label} weights must sum to a positive finite value."
-                )
+        _validate_distribution_weights(sample_w, metric="CVMD", sample="sample")
+        _validate_distribution_weights(target_w, metric="CVMD", sample="target")
 
         if _is_discrete_series(sample_series) or _is_discrete_series(target_series):
             categories = _sorted_unique_categories(
@@ -1128,6 +1141,8 @@ def cvmd(
                 np.sum((sample_eval - target_eval) ** 2 * combined_weights)
             )
 
+    if not out_dict:
+        return pd.Series({"mean(cvmd)": np.nan})
     out: pd.DataFrame | pd.Series = _safe_replace_and_infer(pd.DataFrame([out_dict]))
     weights = (
         _weights_per_covars_names(out.columns.values.tolist())["weight"]
@@ -1157,6 +1172,9 @@ def ks(
     aggregate_by_main_covar: bool = False,
 ) -> pd.Series:
     """Calculate the Kolmogorov-Smirnov statistic between columns of two DataFrames.
+
+    For each column, weights on observed values must be finite and non-negative
+    and sum to a positive finite value in each DataFrame.
 
     See: https://en.wikipedia.org/wiki/Kolmogorov%E2%80%93Smirnov_test
 
@@ -1230,6 +1248,9 @@ def ks(
             target_df[col], target_weights_arr, "target_df column"
         )
 
+        _validate_distribution_weights(sample_w, metric="KS", sample="sample")
+        _validate_distribution_weights(target_w, metric="KS", sample="target")
+
         if _is_discrete_series(sample_series) or _is_discrete_series(target_series):
             categories = _sorted_unique_categories(
                 pd.concat([sample_series, target_series], axis=0)
@@ -1260,6 +1281,8 @@ def ks(
             target_eval = _evaluate_ecdf(target_sorted, target_cdf, combined_values)
             out_dict[col] = float(np.max(np.abs(sample_eval - target_eval)))
 
+    if not out_dict:
+        return pd.Series({"mean(ks)": np.nan})
     out: pd.DataFrame | pd.Series = _safe_replace_and_infer(pd.DataFrame([out_dict]))
     weights = (
         _weights_per_covars_names(out.columns.values.tolist())["weight"]

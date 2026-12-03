@@ -585,6 +585,47 @@ class Testrake(
             pd.Series([1.67, 0.33] * 6, name="rake_weight"),
         )
 
+    def test_rake_target_margins_preserves_explicit_zero_weight_levels(self) -> None:
+        sample = pd.DataFrame(
+            {"segment": ["x", "x", "y", "y"], "region": ["N", "S", "N", "S"]}
+        )
+        weights = pd.Series([1.0, 1.0, 1.0, 1.0])
+        for columns, margins, max_length in (
+            (["segment"], {"segment": {"x": 2.0, "y": 0.0}}, 2),
+            (
+                ["segment", "region"],
+                {"segment": {"x": 2.0, "y": 0.0}, "region": {"N": 1.0, "S": 1.0}},
+                3,
+            ),
+        ):
+            with self.subTest(columns=columns):
+                result = rake(
+                    sample[columns],
+                    weights,
+                    target_df=None,
+                    target_weights=None,
+                    target_margins=margins,
+                    target_margins_max_length=max_length,
+                    transformations=None,
+                    weight_trimming_percentile=(0.4, 0.0),
+                )
+
+                pd.testing.assert_series_equal(
+                    result["weight"],
+                    pd.Series([1.0, 1.0, 0.0, 0.0], name="rake_weight"),
+                )
+
+        with self.assertRaisesRegex(ValueError, "at least one row for positive"):
+            rake(
+                sample[["segment"]],
+                weights,
+                target_df=None,
+                target_weights=None,
+                target_margins={"segment": {"x": 2.0, "y": 0.0}},
+                target_margins_max_length=1,
+                transformations=None,
+            )
+
     def test_rake_target_margins_accepts_nan_category_label(self) -> None:
         """target_margins supports non-string category labels such as NaN."""
 
@@ -832,6 +873,17 @@ class Testrake(
                 {"a": {"1": 1.0}, "b": {"x": 2.0}},
                 "same total weight",
             ),
+            (
+                {"a": {"1": 1e-12}, "b": {"x": 1e-9}},
+                "same total weight",
+            ),
+            (
+                {
+                    "a": {"1": 1e308, "2": 1e308},
+                    "b": {"x": 1e308, "y": 1e308},
+                },
+                "finite",
+            ),
         ]
 
         for target_margins, expected_message in invalid_cases:
@@ -844,6 +896,34 @@ class Testrake(
                         None,
                         target_margins=target_margins,
                     )
+
+    def test_rake_realizes_high_cardinality_fractional_margins(self) -> None:
+        category_count = 150
+        rng = np.random.default_rng(3149)
+        totals = rng.uniform(0.5, 1.5, size=category_count)
+        sample = pd.DataFrame({"category": range(category_count)})
+        max_length = 10_000
+
+        result = rake(
+            sample,
+            pd.Series(np.ones(category_count)),
+            target_df=None,
+            target_weights=None,
+            target_margins={"category": dict(enumerate(totals))},
+            target_margins_max_length=max_length,
+            transformations=None,
+            store_fit_metadata=True,
+        )
+
+        weights = result["weight"]
+        self.assertTrue(weights.gt(0.0).all())
+        self.assertAlmostEqual(weights.sum(), totals.sum())
+        self.assertLessEqual(
+            len(result["model"]["training_target_weights"]), max_length
+        )
+        np.testing.assert_allclose(
+            weights, totals, rtol=0.0, atol=float(totals.sum() / max_length) * 1.1
+        )
 
     def test_rake_weight_trimming_applied(self) -> None:
         """Verify that rake forwards trimming arguments to the adjustment helper."""

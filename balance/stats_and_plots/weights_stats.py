@@ -245,10 +245,14 @@ def design_effect(
     """
     w = _weights_to_series(w)
     _check_weights_series_are_valid(w, require_positive=True)
-    from balance.util import _safe_divide_with_zero_handling
-
-    # Avoid divide by zero warning
-    return _safe_divide_with_zero_handling((w**2).mean(), w.mean() ** 2)
+    largest_weight = w.max()
+    if not np.isfinite(largest_weight):
+        return np.float64(np.nan)
+    # Power-of-two scaling prevents overflow and underflow before squaring
+    # while preserving the ratios of weights within the floating-point range.
+    _, exponent = np.frexp(largest_weight)
+    scaled = np.ldexp(w, -exponent)
+    return np.float64((scaled**2).mean() / scaled.mean() ** 2)
 
 
 class KishStats(NamedTuple):

@@ -35,7 +35,7 @@ import plotly.graph_objs as go
 import plotly.offline as offline
 import seaborn as sns
 from balance.stats_and_plots.weighted_stats import (
-    relative_frequency_table,
+    _relative_frequencies,
     weighted_quantile,
 )
 from balance.util import (
@@ -303,10 +303,11 @@ def plot_bar(
         _w = i["weight"]
         if weighted:
             a_series, _w = rm_mutual_nas(a_series, _w)
-            a_series.name = column  # rm_mutual_nas removes name, so we set it back
 
-        df_plot_data = relative_frequency_table(a_series, w=_w if weighted else None)
-        df_plot_data["dataset"] = names[ii]  # a recycled column for barplot's hue.
+        df_plot_data = _relative_frequencies(
+            a_series, _w if weighted else None
+        ).reset_index()
+        df_plot_data["dataset"] = names[ii]
 
         plot_data.append(df_plot_data)
 
@@ -315,7 +316,7 @@ def plot_bar(
         title = f"barplot of covar '{column}'"
 
     ax = sns.barplot(
-        x=column,
+        x="category",
         y="prop",
         hue="dataset",
         data=pd.concat(plot_data),
@@ -324,6 +325,7 @@ def plot_bar(
         saturation=1,
         alpha=0.6,
     )
+    ax.set_xlabel(column)
 
     if ylim is not None:
         ax.set_ylim(ylim)
@@ -639,21 +641,15 @@ def plot_qq_categorical(
     target_weights = dfs[-1]["weight"] if weighted else None
     dfs = dfs[:-1]
 
-    target_props = (
-        relative_frequency_table(target, column, target_weights)
-        .set_index(column)["prop"]
-        .rename("prop_target")
+    target_props = _relative_frequencies(target[column], target_weights).rename(
+        "prop_target"
     )
 
     for ii, i in enumerate(dfs):
         d = i["df"]
         _w = i["weight"] if weighted else None
 
-        sample_props = (
-            relative_frequency_table(d, column, _w)
-            .set_index(column)["prop"]
-            .rename("prop_sample")
-        )
+        sample_props = _relative_frequencies(d[column], _w).rename("prop_sample")
         categories = sample_props.index.union(target_props.index)
         sample_points = sample_props.reindex(categories, fill_value=0.0)
         target_points = target_props.reindex(categories, fill_value=0.0)
@@ -1225,20 +1221,13 @@ def plotly_plot_bar(
             # Cast once at the start of the loop for type safety
             sample_name = cast(SampleName, name)
 
-            df_plot_data = relative_frequency_table(
-                dict_of_dfs[name],
-                variable,
-                (
-                    dict_of_dfs[name]["weight"]
-                    if "weight" in dict_of_dfs[name].columns
-                    else None
-                ),
-            )
-            plotted_categories.append(df_plot_data[variable])
+            frame = dict_of_dfs[name]
+            proportions = _relative_frequencies(frame[variable], frame.get("weight"))
+            plotted_categories.append(proportions.index.to_series())
 
             variable_specific_dict_of_plots[name] = go.Bar(
-                x=list(df_plot_data[variable]),
-                y=list(df_plot_data["prop"]),
+                x=list(proportions.index),
+                y=list(proportions),
                 marker={
                     "color": _plotly_marker_color(
                         sample_name, only_self_and_target, "color"

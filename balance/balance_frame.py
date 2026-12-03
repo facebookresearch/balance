@@ -1465,6 +1465,10 @@ class BalanceFrame:
         if not bf.is_adjusted and bf._sf_sample is bf._sf_sample_pre_adjust:
             bf._sf_sample_pre_adjust = deepcopy(bf._sf_sample_pre_adjust)
 
+        # Preserve the target's design weights when both roles share a frame.
+        if bf._sf_sample is bf._sf_target:
+            bf._sf_sample = deepcopy(bf._sf_sample)
+
         # Apply computed weights
         bf._sf_sample.set_weights(
             pd.Series(predicted.values, index=bf._sf_sample.df.index),
@@ -1505,7 +1509,14 @@ class BalanceFrame:
             ),
         ):
             if not persist_replay:
-                break
+                # Different holdout rows can reuse the training index labels.
+                # Replace any fit-time artifacts that would appear fresh for them.
+                stored_index = pd.Index(model.get(f"{side}_index", input_index))
+                if any(
+                    self._is_artifact_stale(model.get(key), stored_index, input_index)
+                    for key in (f"model_matrix_{side}", f"{side}_probability")
+                ):
+                    continue
             probability = (
                 prob
                 if side == "sample"
@@ -3782,8 +3793,8 @@ class BalanceFrame:
         responder weights produced by :meth:`adjust`. The adjusted responder
         weights and target weights must have matching totals (within a relative
         tolerance of ``1e-6``), ensuring that both terms use weights on the
-        same target-population scale. The default retains the existing
-        constant-weight warning.
+        same target-population scale. The default warns when the responder
+        weights are constant, giving an unweighted residual correction.
 
         Pass ``n_folds=5`` to refit outcome learners on training folds and use
         held-out responder errors plus fold-averaged target predictions. The
@@ -3878,8 +3889,8 @@ class BalanceFrame:
         if n_folds is None:
             if len(sample_weight) > 1 and sample_weight.nunique() == 1:
                 logger.warning(
-                    "aipw(): adjusted responder weights are constant; the AIPW "
-                    "estimate reduces to the outcome-model estimate mu_OM."
+                    "aipw(): adjusted responder weights are constant. "
+                    "The residual correction is an unweighted mean."
                 )
             estimates = aipw_point_estimate(
                 self._sf_sample.df_covars,
@@ -4320,7 +4331,8 @@ class BalanceFrame:
         Args:
             rows_to_keep: A boolean expression string evaluated via
                 ``pd.DataFrame.eval`` to select rows. Applied to each
-                SampleFrame's underlying DataFrame. For example:
+                SampleFrame's underlying DataFrame, preserving its index
+                labels. For example:
                 ``'x > 10'`` or ``'gender == "Female"'``.
                 Defaults to None (all rows kept).
             columns_to_keep: Covariate column names to retain. Special
@@ -4350,39 +4362,18 @@ class BalanceFrame:
 
         new_bf = copy.deepcopy(self)
 
-        if new_bf.has_target():
-            # With target: filter all SampleFrames
-            new_bf._sf_sample = BalanceFrame._filter_sf(
-                new_bf._sf_sample, rows_to_keep, columns_to_keep
+        if (
+            not new_bf.has_target()
+            and columns_to_keep is not None
+            and not set(columns_to_keep) <= set(new_bf.df.columns)
+        ):
+            logger.warning(
+                "Note that not all columns_to_keep are in Sample. "
+                "Only those that exist are removed"
             )
-            if new_bf._sf_target is not None:
-                new_bf._sf_target = BalanceFrame._filter_sf(
-                    new_bf._sf_target, rows_to_keep, columns_to_keep
-                )
-            if new_bf._sf_sample_pre_adjust is not None:
-                new_bf._sf_sample_pre_adjust = BalanceFrame._filter_sf(
-                    new_bf._sf_sample_pre_adjust, rows_to_keep, columns_to_keep
-                )
-        else:
-            # No target: filter the responder SampleFrame
-            if columns_to_keep is not None:
-                if not (set(columns_to_keep) <= set(new_bf.df.columns)):
-                    logger.warning(
-                        "Note that not all columns_to_keep are in Sample. "
-                        "Only those that exist are removed"
-                    )
-            new_bf._sf_sample = BalanceFrame._filter_sf(
-                new_bf._sf_sample, rows_to_keep, columns_to_keep
-            )
-            if (
-                new_bf._sf_sample_pre_adjust is not None
-                and new_bf._sf_sample_pre_adjust is not new_bf._sf_sample
-            ):
-                new_bf._sf_sample_pre_adjust = BalanceFrame._filter_sf(
-                    new_bf._sf_sample_pre_adjust, rows_to_keep, columns_to_keep
-                )
 
-        # Also filter linked BF/Sample objects in _links
+        # Links can share a SampleFrame with this frame. Filter the linked copies
+        # before changing the shared frames so they see the original data.
         if new_bf._links:
             for k, v in list(new_bf._links.items()):
                 if isinstance(v, BalanceFrame):
@@ -4397,6 +4388,16 @@ class BalanceFrame:
                             k,
                             exc,
                         )
+
+        filtered_frames: set[int] = set()
+        for frame in (
+            new_bf._sf_sample,
+            new_bf._sf_target,
+            new_bf._sf_sample_pre_adjust,
+        ):
+            if frame is not None and id(frame) not in filtered_frames:
+                BalanceFrame._filter_sf(frame, rows_to_keep, columns_to_keep)
+                filtered_frames.add(id(frame))
 
         # A row filter drops responders, so a stored outcome model's
         # training_sample_index no longer matches the retained rows: invalidate
@@ -4454,7 +4455,7 @@ class BalanceFrame:
             try:
                 mask = df.eval(rows_to_keep)
                 logger.info(f"(rows_filtered/total_rows) = ({mask.sum()}/{len(mask)})")
-                df = df[mask].reset_index(drop=True)
+                df = df[mask]
             except pd.errors.UndefinedVariableError:
                 logger.warning(f"couldn't filter SampleFrame using {rows_to_keep}")
 

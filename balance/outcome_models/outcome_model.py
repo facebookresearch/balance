@@ -76,6 +76,7 @@ from balance.utils.model_matrix import build_design_matrix
 from balance.weighting_methods.ipw import _compute_deviance, _convert_to_dense_array
 from scipy.sparse import issparse
 from sklearn.base import clone, is_classifier
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.utils.validation import has_fit_parameter
 
 logger: logging.Logger = logging.getLogger(__package__)
@@ -545,8 +546,9 @@ def _fit_and_evaluate_outcome_column(
     y_values = y_series.to_numpy()
     if is_clf:
         _validate_classifier_outcome(y_series, outcome_col)
-        from sklearn.base import is_classifier
-
+        if y_values.dtype == object:
+            # Older pandas returns object arrays for nullable binary labels.
+            y_values = y_series.to_numpy(dtype=float, na_value=np.nan)
         if not is_classifier(estimator):
             raise ValueError(
                 f"outcome column {outcome_col!r} is discrete (binary), so it "
@@ -563,8 +565,6 @@ def _fit_and_evaluate_outcome_column(
             "an estimator that supports sample weights."
         )
     if is_clf and calibrate:
-        from sklearn.calibration import CalibratedClassifierCV
-
         estimator = CalibratedClassifierCV(estimator)
 
     if weighted:
@@ -1011,14 +1011,10 @@ def predict_outcome(
 
 
 def _unwrap_calibrated(estimator: Any) -> Any:
-    """Return the inner estimator of a ``CalibratedClassifierCV`` wrapper.
-
-    The bootstrap refit re-applies the stored ``calibrate`` flag itself (which
-    re-wraps in :class:`~sklearn.calibration.CalibratedClassifierCV`), so the
-    learner it refits with must be the *unwrapped* estimator; otherwise the
-    classifier would be double-wrapped.  ``.estimator`` is the sklearn >= 1.2
-    attribute; ``.base_estimator`` covers older versions.
-    """
+    """Return the inner learner for a calibration wrapper, if configured."""
+    if not isinstance(estimator, CalibratedClassifierCV):
+        return estimator
+    # scikit-learn before 1.2 used base_estimator for the same parameter.
     inner = getattr(estimator, "estimator", None)
     if inner is None:
         inner = getattr(estimator, "base_estimator", None)
@@ -1028,12 +1024,10 @@ def _unwrap_calibrated(estimator: Any) -> Any:
 def learner_from_model(model: Dict[str, Any]) -> Dict[str, Any]:
     """Reconstruct a per-outcome ``{col: unfitted estimator}`` learner from a model.
 
-    Clones each fitted estimator stored under ``model["fit"]`` (unwrapping any
-    :class:`~sklearn.calibration.CalibratedClassifierCV`) to recover an unfitted
-    estimator with the **same hyper-parameters**.  Passing this back as the
-    ``model`` to :func:`fit_outcome_model` reproduces the exact estimators used at
-    fit time — for both ``model="auto"`` and pluggable estimators — without
-    depending on the (lossy) stored ``"learner"`` repr in the model dict.
+    Clones each fitted estimator stored under ``model["fit"]``. For a
+    :class:`~sklearn.calibration.CalibratedClassifierCV`, clones the inner
+    learner. Reapply the original calibration settings to reproduce a
+    calibrated fit.
 
     Args:
         model: A dict produced by :func:`fit_outcome_model`.
@@ -1045,6 +1039,27 @@ def learner_from_model(model: Dict[str, Any]) -> Dict[str, Any]:
     return {
         outcome_col: clone(_unwrap_calibrated(estimator))
         for outcome_col, estimator in model["fit"].items()
+    }
+
+
+def _fit_kwargs_from_model(model: Dict[str, Any]) -> Dict[str, Any]:
+    """Recover the stored learner and preprocessing settings for refits."""
+    calibrate = bool(model.get("calibrated", False))
+    # The refit applies automatic calibration once. Clone an explicit wrapper
+    # with its original parameters, including when older fits lack this flag.
+    learners = (
+        learner_from_model(model)
+        if calibrate
+        else {col: clone(estimator) for col, estimator in model["fit"].items()}
+    )
+    return {
+        "model": learners,
+        "formula": model.get("formula"),
+        "transformations": model.get("transformations"),
+        "na_action": str(model.get("na_action", "add_indicator")),
+        "use_model_matrix": bool(model.get("use_model_matrix", True)),
+        "calibrate": calibrate,
+        "preprocessing_state": model.get("preprocessing_state"),
     }
 
 
@@ -1189,6 +1204,17 @@ def bootstrap_outcome_estimate(
     n_responders = sample_covars.shape[0]
     bootstrap_fit_kwargs = dict(fit_kwargs)
     bootstrap_fit_kwargs["_store_training_inputs"] = False
+    # Infer the response kind once, even when a regression resample happens
+    # to contain only zeros and ones. Older models derive it from the learner.
+    prediction_kind = full_model.get("prediction_kind", {})
+    bootstrap_fit_kwargs["_outcome_is_discrete"] = {
+        col: (
+            prediction_kind[col] == "proba"
+            if col in prediction_kind
+            else is_classifier(full_model["fit"][col])
+        )
+        for col in outcome_columns
+    }
     preprocessing_state = full_model.get("preprocessing_state")
     if preprocessing_state is not None:
         bootstrap_fit_kwargs["preprocessing_state"] = preprocessing_state

@@ -1473,6 +1473,79 @@ class TestBalanceFrameDfExportFilter(BalanceTestCase):
         self.bf.keep_only_some_rows_columns(rows_to_keep="x1 > 15")
         self.assertEqual(len(self.bf.responders._df), 3)  # original unchanged
 
+    def test_keep_rows_by_index_for_shared_and_distinct_frames(self) -> None:
+        shared_target = BalanceFrame(sample=self.resp_sf, target=self.resp_sf)
+        for frame, target_ids in (
+            (self.bf, ["5", "6"]),
+            (self.bf_adjusted, ["5", "6"]),
+            (shared_target, ["2", "3"]),
+        ):
+            with self.subTest(target_ids=target_ids, adjusted=bool(frame.is_adjusted)):
+                with patch.object(logging.getLogger("balance"), "warning") as warning:
+                    filtered = frame.keep_only_some_rows_columns(
+                        rows_to_keep="index >= 1 and x2 >= 0",
+                        columns_to_keep=["x1"],
+                    )
+                warning.assert_not_called()
+                self.assertEqual(filtered.df_responders["id"].tolist(), ["2", "3"])
+                self.assertEqual(
+                    filtered.df_responders_unadjusted["id"].tolist(), ["2", "3"]
+                )
+                pd.testing.assert_index_equal(
+                    filtered.df_responders.index, frame.df_responders.index[1:]
+                )
+                assert filtered.df_target is not None
+                self.assertEqual(filtered.df_target["id"].tolist(), target_ids)
+                self.assertEqual(bool(filtered.is_adjusted), bool(frame.is_adjusted))
+                self.assertEqual(frame.df_responders["id"].tolist(), ["1", "2", "3"])
+                if frame is shared_target:
+                    self.assertIs(filtered.responders, filtered.target)
+
+    def test_keep_rows_by_index_for_linked_samples(self) -> None:
+        sample = Sample.from_frame(
+            self.resp_df, id_column="id", weight_column="weight", outcome_columns=["y"]
+        )
+        target = Sample.from_frame(self.tgt_df, id_column="id", weight_column="weight")
+        adjusted = sample.set_target(target).adjust(method="null")
+
+        with patch.object(logging.getLogger("balance"), "warning") as warning:
+            filtered = adjusted.keep_only_some_rows_columns(
+                rows_to_keep="index >= 1 and x2 >= 0", columns_to_keep=["x1"]
+            )
+        warning.assert_not_called()
+
+        links = _assert_type(filtered._links)
+        self.assertEqual(links["target"].df["id"].tolist(), ["5", "6"])
+        self.assertEqual(links["unadjusted"].df["id"].tolist(), ["2", "3"])
+        assert filtered.df_target is not None
+        self.assertEqual(filtered.df_target["id"].tolist(), ["5", "6"])
+        self.assertEqual(filtered.df_responders_unadjusted["id"].tolist(), ["2", "3"])
+        self.assertEqual(target.df["id"].tolist(), ["4", "5", "6"])
+
+    def test_keep_rows_preserves_ipw_prediction_alignment(self) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        responders = SampleFrame.from_frame(
+            self.resp_df.set_axis([2, 0, 1]),
+            id_column="id",
+            weight_column="weight",
+            outcome_columns=["y"],
+        )
+        target = SampleFrame.from_frame(
+            self.tgt_df.set_axis([1, 2, 0]), id_column="id", weight_column="weight"
+        )
+        fitted = BalanceFrame(sample=responders, target=target).fit(
+            method="ipw", model=LogisticRegression(), transformations=None
+        )
+
+        filtered = fitted.keep_only_some_rows_columns(rows_to_keep="x1 > 0")
+
+        cached_predictions = filtered.predict_proba(on="both")
+        fresh_predictions = fitted.predict_proba(on="both", data=filtered)
+        for cached, fresh in zip(cached_predictions, fresh_predictions):
+            pd.testing.assert_series_equal(cached, fresh)
+        pd.testing.assert_index_equal(filtered.df_responders.index, responders.df.index)
+
     def test_keep_columns_filter(self) -> None:
         filtered = self.bf.keep_only_some_rows_columns(columns_to_keep=["x1"])
         self.assertEqual(sorted(filtered.responders._column_roles["covars"]), ["x1"])
@@ -3161,6 +3234,70 @@ class TestBalanceFrameSklearnLikeApi(BalanceTestCase):
                 on="sample", output="probability"
             )
             self.assertEqual(compute_mock.call_count, 1)
+
+    def test_holdout_uses_new_artifacts_when_training_labels_are_reused(self) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        fitted = self.bf.fit(
+            method="ipw", model=LogisticRegression(), transformations=None
+        )
+        holdout = BalanceFrame(
+            sample=SampleFrame.from_frame(
+                self.sample.df.assign(
+                    id=[f"hs{i}" for i in range(8)], x=lambda df: df["x"] + 3
+                ),
+                id_column="id",
+                weight_column="weight",
+            ),
+            target=SampleFrame.from_frame(
+                self.target.df.assign(
+                    id=[f"ht{i}" for i in range(8)], x=lambda df: df["x"] + 5
+                ),
+                id_column="id",
+                weight_column="weight",
+            ),
+        )
+
+        expected_probabilities = fitted.predict_proba(on="both", data=holdout)
+        expected_matrices = fitted.design_matrix(on="both", data=holdout)
+        scored = holdout.set_fitted_model(fitted, inplace=False)
+
+        for actual, expected in zip(
+            scored.predict_proba(on="both"), expected_probabilities
+        ):
+            pd.testing.assert_series_equal(actual, expected)
+        for actual, expected in zip(scored.design_matrix(on="both"), expected_matrices):
+            pd.testing.assert_frame_equal(actual, expected)
+
+    def test_set_fitted_model_inplace_preserves_shared_target_weights(self) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        fitted = self.bf.fit(
+            method="ipw", model=LogisticRegression(), transformations=None
+        )
+        shared = SampleFrame.from_frame(
+            self.sample.df.assign(weight=[0.5, 1.5] * 4),
+            id_column="id",
+            weight_column="weight",
+        )
+        shared.add_weight_column(
+            "design_backup", shared.weight_series, metadata={"method": "design"}
+        )
+        original = shared.df
+        holdout = BalanceFrame(sample=shared, target=shared)
+        expected_weights = fitted.predict_weights(data=holdout)
+
+        self.assertIs(holdout.set_fitted_model(fitted, inplace=True), holdout)
+
+        pd.testing.assert_series_equal(
+            _assert_type(holdout.weight_series), expected_weights
+        )
+        pd.testing.assert_frame_equal(holdout.df_responders_unadjusted, original)
+        pd.testing.assert_frame_equal(_assert_type(holdout.df_target), original)
+        self.assertIs(holdout.target, shared)
+        self.assertIsNot(holdout.unadjusted, shared)
+        self.assertEqual(shared.weight_metadata("design_backup"), {"method": "design"})
+        self.assertEqual(holdout.adjustment_history[-1]["method"], "ipw")
 
     def test_predict_proba_reordered_indices_uses_alignment_without_recompute(
         self,

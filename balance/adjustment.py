@@ -348,11 +348,13 @@ def trim_weights(
         if current_total == 0.0:
             raise ValueError("Cannot normalise weights because their sum is zero.")
         scale = target_total / current_total
-        if np.isfinite(scale) and (scale != 0.0 or target_total == 0.0):
+        if np.isfinite(scale) and (
+            abs(scale) >= np.finfo(np.float64).tiny or target_total == 0.0
+        ):
             # pyrefly: ignore [unsupported-operation]
             weights = weights * scale
         else:
-            # Normalize first if the scale itself overflows or underflows.
+            # Normalize first if the scale overflows or loses precision to underflow.
             weights = (weights / current_total) * target_total
 
     # pyrefly: ignore [missing-attribute]
@@ -365,7 +367,7 @@ def trim_weights(
 def _trim_weights_on_support(
     weights: pd.Series, supported: np.ndarray, **options: Any
 ) -> pd.Series:
-    """Trim and normalize weights within the fitted cells that have sample mass."""
+    """Trim and normalize weights within the fitted cells supported on both sides."""
     if supported.all():
         return trim_weights(weights, **options)
     if not supported.any():

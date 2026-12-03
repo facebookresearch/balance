@@ -463,6 +463,21 @@ class TestUtil(
         self.assertEqual(expected, auto_spread(data))
         self.assertWarnsRegexp("2 possible groupings", auto_spread, data)
 
+    def test_auto_spread_counts_duplicate_missing_keys(self) -> None:
+        data = pd.DataFrame(
+            {
+                "id": [1, 1, 2, 2],
+                "key": pd.Categorical([None, None, "a", "b"]),
+                "value": [10, 10, 30, 40],
+            }
+        )
+
+        with self.assertLogs("balance", level="WARNING") as logs:
+            result = auto_spread(data)
+
+        pd.testing.assert_frame_equal(result, data)
+        self.assertTrue(any("no unique groupings" in line for line in logs.output))
+
     def test_auto_aggregate(self) -> None:
         r = auto_aggregate(
             pd.DataFrame(

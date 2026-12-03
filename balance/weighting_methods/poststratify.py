@@ -364,7 +364,7 @@ def poststratify(
     target_total = raw_weights.sum()
     w = balance_adjustment._trim_weights_on_support(
         raw_weights,
-        cell_ratios.notna().to_numpy(dtype=bool),
+        (cell_ratios.notna() & cell_ratios.ne(0)).to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=weight_trimming_mean_ratio,
         weight_trimming_percentile=weight_trimming_percentile,
@@ -658,7 +658,7 @@ def _predict_weights_from_model(
 
     trimmed = balance_adjustment._trim_weights_on_support(
         raw_weights,
-        cell_ratios.notna().to_numpy(dtype=bool),
+        (cell_ratios.notna() & cell_ratios.ne(0)).to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=model["weight_trimming_mean_ratio"],
         weight_trimming_percentile=model["weight_trimming_percentile"],

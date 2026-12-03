@@ -24,6 +24,8 @@ from balance.outcome_models import (
 from balance.sample_frame import SampleFrame
 from balance.testutil import _SKLEARN_1_4_AVAILABLE
 from balance.utils.input_validation import _assert_type
+from sklearn.base import clone
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -61,6 +63,79 @@ def _interval(frame: BalanceFrame) -> pd.DataFrame:
 
 
 class OutcomeFitProvenanceTest(unittest.TestCase):
+    def test_bootstrap_replays_explicit_and_automatic_calibration(self) -> None:
+        x = np.arange(24, dtype=float)
+        y = np.array(
+            [0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1]
+        )
+        new_x = np.array([-8.0, -3.0, 3.0, 19.0, 27.0, 31.0])
+        sample = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": [f"s{i}" for i in range(len(x))],
+                    "x": x,
+                    "y": y,
+                    "weight": np.ones(len(x)),
+                }
+            ),
+            outcome_columns=["y"],
+            weight_column="weight",
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": [f"t{i}" for i in range(len(new_x))],
+                    "x": new_x,
+                    "weight": np.ones(len(new_x)),
+                }
+            ),
+            weight_column="weight",
+        )
+        regularized = LogisticRegression(max_iter=1000)
+        explicit = CalibratedClassifierCV(regularized, method="isotonic", cv=2)
+        automatic = CalibratedClassifierCV(regularized)
+        seed, n_bootstrap = 7, 8
+        draws = np.random.default_rng(seed).integers(
+            0, len(y), size=(n_bootstrap, len(y))
+        )
+
+        for learner, calibrate, oracle in (
+            (explicit, False, explicit),
+            (regularized, True, automatic),
+        ):
+            with self.subTest(automatic_calibration=calibrate):
+                frame = sample.set_target(target).fit_outcome_model(
+                    model=learner, calibrate=calibrate, use_model_matrix=False
+                )
+                frame.predict_outcomes(on="target")
+                outcomes_hat = _assert_type(frame.outcomes_hat())
+                expected = (
+                    clone(oracle)
+                    .fit(x[:, None], y)
+                    .predict_proba(new_x[:, None])[:, 1]
+                    .mean()
+                )
+                draw_estimates = [
+                    clone(oracle)
+                    .fit(x[rows, None], y[rows])
+                    .predict_proba(new_x[:, None])[:, 1]
+                    .mean()
+                    for rows in draws
+                ]
+                expected_ci = np.percentile(draw_estimates, [2.5, 97.5])
+
+                for legacy_metadata in (False, True):
+                    with self.subTest(legacy_metadata=legacy_metadata):
+                        if legacy_metadata:
+                            _assert_type(frame.outcome_model).pop("calibrated")
+                        result = outcomes_hat.mean_with_ci(
+                            n_bootstrap=n_bootstrap, random_seed=seed, round_ndigits=10
+                        ).loc["y_hat"]
+                        self.assertAlmostEqual(result["target"], expected, places=9)
+                        np.testing.assert_allclose(
+                            result["target_ci"], expected_ci, atol=1e-9
+                        )
+
     @pytest.mark.requires_sklearn_1_4
     @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
     def test_bootstrap_preserves_variable_subset(self) -> None:

@@ -10,6 +10,7 @@ from typing import Iterable, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from balance.stats_and_plots.weighted_stats import weighted_mean
 from balance.stats_and_plots.weights_stats import _check_weights_are_valid
 from balance.util import _assert_type
 from balance.utils.input_validation import _coerce_to_numeric_and_validate
@@ -26,8 +27,8 @@ def _prepare_outcome_and_weights(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Validate and prepare outcome and weight arrays for comparison.
 
-    This function validates inputs, filters to observations with finite values,
-    and normalizes weights so that each weight vector has mean 1.
+    This function pairs inputs by row position, filters to observations with
+    finite values, and normalizes weights so that each weight vector has mean 1.
 
     Args:
         y: Outcome values.
@@ -39,7 +40,8 @@ def _prepare_outcome_and_weights(
         and weights normalized to mean 1.
 
     Raises:
-        ValueError: If arrays have different lengths or no finite values.
+        ValueError: If arrays have different lengths or no finite values, or
+            either weight vector has no positive values among retained rows.
     """
     y_series = pd.Series(y)
     w0_series = pd.Series(w0)
@@ -53,20 +55,25 @@ def _prepare_outcome_and_weights(
             "Outcome and weights must have the same number of observations."
         )
 
-    _check_weights_are_valid(w0_series)
-    _check_weights_are_valid(w1_series)
+    _check_weights_are_valid(w0_series, require_positive=True)
+    _check_weights_are_valid(w1_series, require_positive=True)
 
-    not_null_mask = y_series.notna() & w0_series.notna() & w1_series.notna()
-    y_series = y_series[not_null_mask]
-    w0_series = w0_series[not_null_mask]
-    w1_series = w1_series[not_null_mask]
+    not_null_mask = (
+        y_series.notna().to_numpy()
+        & w0_series.notna().to_numpy()
+        & w1_series.notna().to_numpy()
+    )
+    y_series = y_series.iloc[not_null_mask]
+    w0_series = w0_series.iloc[not_null_mask]
+    w1_series = w1_series.iloc[not_null_mask]
 
     y_numeric, w0_values = _coerce_to_numeric_and_validate(
-        y_series, w0_series.to_numpy(), "outcome"
+        y_series, w0_series.to_numpy(dtype=float), "outcome"
     )
     _, w1_values = _coerce_to_numeric_and_validate(
-        y_series, w1_series.to_numpy(), "outcome"
+        y_series, w1_series.to_numpy(dtype=float), "outcome"
     )
+    y_numeric = np.asarray(y_numeric, dtype=float)
 
     finite_mask = (
         np.isfinite(w0_values) & np.isfinite(w1_values) & np.isfinite(y_numeric)
@@ -76,6 +83,15 @@ def _prepare_outcome_and_weights(
 
     w0_finite = w0_values[finite_mask]
     w1_finite = w1_values[finite_mask]
+    w0_scale = w0_finite.max()
+    w1_scale = w1_finite.max()
+    if w0_scale <= 0 or w1_scale <= 0:
+        raise ValueError(
+            "Both weight vectors must contain a positive weight among retained observations."
+        )
+    # Scaling first keeps the means finite even when the original sums overflow.
+    w0_finite /= w0_scale
+    w1_finite /= w1_scale
     w0_normalized = w0_finite / np.mean(w0_finite)
     w1_normalized = w1_finite / np.mean(w1_finite)
     return y_numeric[finite_mask], w0_normalized, w1_normalized
@@ -91,16 +107,16 @@ def weights_impact_on_outcome_ss(
     """
     Evaluate whether weighting changes the outcome by testing y*w0 vs y*w1.
 
-    Note: Weights are normalized to have mean 1 before computing the weighted
-    products. In the balance package, weights are typically normalized to sum
-    to the sample size, so this additional normalization ensures comparability.
+    Outcome and weight vectors are paired by position. Weights are normalized
+    to mean 1 across the retained observations before computing weighted products.
 
     Args:
         y: Outcome values.
         w0: Baseline weights.
         w1: Alternative weights.
         method: Statistical test to use ("t_test").
-        conf_level: Confidence level for the mean difference interval.
+        conf_level: Confidence level for the mean difference interval, strictly
+            between 0 and 1.
 
     Returns:
         pd.Series: Summary statistics for the weighted outcome comparison.
@@ -125,43 +141,57 @@ def weights_impact_on_outcome_ss(
     .. code-block:: text
 
         mean_yw0         2.500
-        mean_yw1         4.000
-        mean_diff        1.500
-        diff_ci_lower   -1.547
-        diff_ci_upper    4.547
-        t_stat           1.567
-        p_value          0.215
+        mean_yw1         2.667
+        mean_diff        0.167
+        diff_ci_lower   -1.482
+        diff_ci_upper    1.816
+        t_stat           0.322
+        p_value          0.769
         n                4.000
     """
     if method != "t_test":
         raise ValueError(f"Unsupported method: {method}")
-    if conf_level <= 0 or conf_level >= 1:
+    if not 0 < conf_level < 1:
         raise ValueError("conf_level must be between 0 and 1.")
 
     y_values, w0_values, w1_values = _prepare_outcome_and_weights(y, w0, w1)
 
-    yw0 = y_values * w0_values
-    yw1 = y_values * w1_values
-    diff = yw1 - yw0
-    n_obs = int(diff.shape[0])
-    diff_std = float(np.std(diff, ddof=1)) if n_obs > 1 else 0.0
+    mean_yw0 = float(weighted_mean(y_values, w0_values).iloc[0])
+    mean_yw1 = float(weighted_mean(y_values, w1_values).iloc[0])
 
-    mean_yw0 = float(np.mean(yw0))
-    mean_yw1 = float(np.mean(yw1))
+    # Combine binary exponents before forming the paired differences so the
+    # products and their variance fit in float64 at very large or small scales.
+    outcome_fraction, outcome_exponent = np.frexp(y_values)
+    weight_fraction, weight_exponent = np.frexp(w1_values - w0_values)
+    diff = outcome_fraction * weight_fraction
+    diff_exponents = outcome_exponent + weight_exponent
+    nonzero_exponents = diff_exponents[diff != 0]
+    common_exponent = int(nonzero_exponents.max()) if nonzero_exponents.size else 0
+    with np.errstate(under="ignore"):
+        diff = np.ldexp(diff, diff_exponents - common_exponent)
     mean_diff = float(np.mean(diff))
+    n_obs = len(diff)
+    # Subtracting the first difference makes exactly constant differences all zero.
+    diff_std = float(np.std(diff - diff[0], ddof=1)) if n_obs > 1 else 0.0
 
     if n_obs < 2:
         t_stat, p_value = np.nan, np.nan
         ci_lower, ci_upper = np.nan, np.nan
-    elif np.isclose(diff_std, 0.0):
+    elif diff_std == 0.0:
         t_stat, p_value = np.nan, np.nan
         ci_lower, ci_upper = mean_diff, mean_diff
     else:
-        t_stat, p_value = stats.ttest_rel(yw1, yw0, nan_policy="omit")
-        t_crit = stats.t.ppf((1 + conf_level) / 2, df=n_obs - 1)
-        margin = t_crit * diff_std / np.sqrt(n_obs)
+        standard_error = float(diff_std / np.sqrt(n_obs))
+        t_stat = mean_diff / standard_error
+        p_value = 2.0 * stats.t.sf(abs(t_stat), df=n_obs - 1)
+        t_crit = stats.t.isf((1 - conf_level) / 2, df=n_obs - 1)
+        margin = t_crit * standard_error
         ci_lower, ci_upper = mean_diff - margin, mean_diff + margin
 
+    with np.errstate(over="ignore", under="ignore"):
+        mean_diff, ci_lower, ci_upper = np.ldexp(
+            [mean_diff, ci_lower, ci_upper], common_exponent
+        )
     return pd.Series(
         {
             "mean_yw0": mean_yw0,

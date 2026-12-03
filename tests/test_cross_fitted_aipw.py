@@ -574,8 +574,18 @@ class CrossFittedAipwTest(balance.testutil.BalanceTestCase):
         with self.assertLogs("balance", level="INFO") as crossfit_logs:
             result = frame.aipw(n_folds=2)
 
-        self.assertTrue(any("reduces" in message for message in legacy_logs.output))
-        self.assertFalse(any("reduces" in message for message in crossfit_logs.output))
+        self.assertTrue(
+            any(
+                "adjusted responder weights are constant" in message
+                for message in legacy_logs.output
+            )
+        )
+        self.assertFalse(
+            any(
+                "adjusted responder weights are constant" in message
+                for message in crossfit_logs.output
+            )
+        )
         calibrated_sample = sample.assign(
             weight=_assert_type(frame.weight_series).to_numpy()
         )

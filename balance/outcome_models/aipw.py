@@ -49,17 +49,15 @@ import numpy as np
 import pandas as pd
 from balance.outcome_models.outcome_model import (
     _build_fit_matrix,
+    _fit_kwargs_from_model,
     _resolve_learner,
     _resolve_use_model_matrix,
     _validate_fit_inputs,
     fit_outcome_model,
-    learner_from_model,
     predict_outcome,
 )
 from balance.stats_and_plots.weighted_stats import weighted_mean
 from balance.utils.input_validation import _is_discrete_series
-from sklearn.base import clone
-from sklearn.calibration import CalibratedClassifierCV
 from sklearn.model_selection import KFold
 
 logger: logging.Logger = logging.getLogger(__package__)
@@ -180,27 +178,21 @@ def aipw_point_estimate(
     Returns:
         Dict[str, float]: ``{outcome_column: μ̂_DR}``.
     """
-    # predict_outcome scores rows positionally and the residual term below
-    # indexes into np.asarray(...) of the outcomes/weights positionally, so a
-    # caller whose (already row-aligned) frames carry mismatched or shuffled
-    # index LABELS must not be able to silently misalign Y against ĝ(X_S).
-    # Normalising the index here is a no-op for the common already-aligned path
-    # (row order is untouched); it only guards against index-based drift.
-    outcomes = outcomes.reset_index(drop=True)
-    if isinstance(sample_weight, pd.Series):
-        sample_weight = sample_weight.reset_index(drop=True)
-
     outcome_columns: List[str] = [str(c) for c in model["outcome_columns"]]
     preds_sample = predict_outcome(model, sample_covars)
     preds_target = predict_outcome(model, target_covars)
 
-    sample_weight_arr = (
-        None if sample_weight is None else np.asarray(sample_weight, dtype=float)
-    )
+    # Array conversion preserves row alignment and normalizes nullable pandas
+    # values to NaN so the residual mean can omit missing responses or weights.
+    sample_weight_arr = None
+    if isinstance(sample_weight, pd.Series):
+        sample_weight_arr = sample_weight.to_numpy(dtype=float, na_value=np.nan)
+    elif sample_weight is not None:
+        sample_weight_arr = np.asarray(sample_weight, dtype=float)
 
     result: Dict[str, float] = {}
     for col in outcome_columns:
-        y = np.asarray(outcomes[col], dtype=float)
+        y = outcomes[col].to_numpy(dtype=float, na_value=np.nan)
         yhat_sample = np.asarray(preds_sample[col], dtype=float)
 
         observed = ~np.isnan(y)
@@ -544,26 +536,5 @@ def _cross_fit_model_inputs(
         selected_covars,
         selected_outcomes,
         fit_weight,
-        _cross_fit_model_settings(model),
+        _fit_kwargs_from_model(model),
     )
-
-
-def _cross_fit_model_settings(model: dict[str, Any]) -> dict[str, Any]:
-    """Clone the actual learner family, unwrapping only automatic calibration."""
-    learners = {
-        col: (
-            learner_from_model({"fit": {col: estimator}})[col]
-            if model.get("calibrated") and isinstance(estimator, CalibratedClassifierCV)
-            else clone(estimator)
-        )
-        for col, estimator in model["fit"].items()
-    }
-    return {
-        "model": learners,
-        "formula": model.get("formula"),
-        "transformations": model.get("transformations"),
-        "na_action": str(model.get("na_action", "add_indicator")),
-        "use_model_matrix": bool(model.get("use_model_matrix", True)),
-        "calibrate": bool(model.get("calibrated", False)),
-        "preprocessing_state": model.get("preprocessing_state"),
-    }

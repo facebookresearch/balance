@@ -11,7 +11,7 @@ Coverage:
     (not balance's predict path); exact for a linear ``ĝ``;
   * the algebraic identity ``μ̂_DR = μ̂_IPW + (μ̂_OM_target − μ̂_OM_sample,w)``;
   * pure-function vs. frame-method agreement;
-  * the uniform-weights reduction to ``μ̂_OM`` (+ warning);
+  * residual correction and warning with uniform responder weights;
   * error paths (no outcome model / no target).
 
 A separate cross-language check against R lives in ``test_aipw_vs_r.py``.
@@ -28,12 +28,13 @@ from unittest import mock
 import balance.testutil
 import numpy as np
 import pandas as pd
-from balance.outcome_models import aipw_point_estimate
+from balance.outcome_models import aipw_point_estimate, fit_outcome_model
 from balance.outcome_models.aipw import (
     _AIPW_WEIGHT_SUM_RTOL,
     _validate_aipw_weight_scale,
 )
 from balance.sample_class import Sample
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression
 
 
@@ -254,6 +255,23 @@ class AipwTest(balance.testutil.BalanceTestCase):
         self.assertTrue(np.isnan(result["y"]))
         self.assertTrue(any("no observed" in m for m in cm.output))
 
+    def test_pure_function_omits_missing_nullable_outcomes_and_weights(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0]})
+        model = fit_outcome_model(
+            covars,
+            pd.DataFrame({"y": [1.0, 3.0, 5.0, 9.0]}),
+            model=DummyRegressor(strategy="constant", constant=2.0),
+        )
+        outcomes = pd.DataFrame({"y": pd.array([1.0, None, 5.0, 9.0], dtype="Float64")})
+        weights = pd.Series([1.0, 8.0, None, 3.0], dtype="Float64")
+        target_covars = pd.DataFrame({"x": [1.0, 2.0]})
+
+        result = aipw_point_estimate(
+            covars, outcomes, weights, target_covars, np.array([6.0, 6.0]), model
+        )
+
+        self.assertAlmostEqual(result["y"], 7.0)
+
     def test_uniform_weights_reduces_to_om_and_warns(self) -> None:
         sample_df, target_df = _make_aipw_fixture()
         sample_df["weight"] = 1.0  # uniform -> no weighting fitted
@@ -265,8 +283,31 @@ class AipwTest(balance.testutil.BalanceTestCase):
         mu_om_target = _numpy_mu_dr(sample_df, target_df)
         with self.assertLogs("balance", level="WARNING") as cm:
             dr = st.aipw()
-        self.assertTrue(any("reduces to" in m for m in cm.output))
+        self.assertTrue(
+            any("residual correction is an unweighted mean" in m for m in cm.output)
+        )
         self.assertAlmostEqual(float(dr["y"]), mu_om_target, places=8)
+
+    def test_uniform_weights_can_leave_nonzero_mean_residuals(self) -> None:
+        sample_df, target_df = _make_aipw_fixture(n_sample=8, n_target=4)
+        sample_df["weight"] = 1.0
+        sample = Sample.from_frame(
+            sample_df, id_column="id", weight_column="weight", outcome_columns=["y"]
+        )
+        target = Sample.from_frame(target_df, id_column="id", weight_column="weight")
+        adjusted = sample.set_target(target).adjust(method=_calibrate_existing_weights)
+        fitted = adjusted.fit_outcome_model(
+            model=DummyRegressor(strategy="constant", constant=2.0)
+        )
+
+        with self.assertLogs("balance", level="WARNING") as logs:
+            result = fitted.aipw()
+
+        self.assertTrue(
+            any("residual correction is an unweighted mean" in m for m in logs.output)
+        )
+        self.assertAlmostEqual(result["y"], sample_df["y"].mean(), places=8)
+        self.assertNotAlmostEqual(result["y"], 2.0, places=8)
 
     def test_aipw_requires_outcome_model(self) -> None:
         sample_df, target_df = _make_aipw_fixture()
