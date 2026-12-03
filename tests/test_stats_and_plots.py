@@ -1060,6 +1060,63 @@ class TestImpactOfWeightsOnOutcome(
         self.assertAlmostEqual(result["mean_yw0"], 2.0)
         self.assertAlmostEqual(result["mean_yw1"], 2.0)
 
+    def test_weights_impact_preserves_subnormal_weights_after_dropping_rows(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        smallest_weight = np.nextafter(0.0, 1.0)
+        outcome = pd.Series([0.0, pd.NA, 1e308, 7.0], dtype="Float64")
+        result = weights_impact_on_outcome_ss(
+            outcome, [2.0, 1e308, smallest_weight, np.nan], [2.0, 3.0, 0.0, 1.0]
+        )
+
+        expected_mean = smallest_weight * 1e308 / 2.0
+        self.assertEqual(result["n"], 2)
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat", "p_value"]],
+            [expected_mean, 0.0, -expected_mean, -1.0, 0.5],
+            atol=0,
+        )
+
+    def test_weights_impact_preserves_small_weights_when_the_raw_sum_overflows(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        largest_weight = 1.2e308
+        smallest_weight = np.nextafter(0.0, 1.0)
+        small_weight = (largest_weight * (2.0 / 3.0)) * smallest_weight
+        result = weights_impact_on_outcome_ss(
+            [0.0, 0.0, 1e308], [largest_weight, largest_weight, small_weight], [1, 1, 0]
+        )
+
+        expected_mean = smallest_weight * 1e308 / 3.0
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat"]],
+            [expected_mean, 0.0, -expected_mean, -1.0],
+            atol=0,
+        )
+
+    def test_weights_impact_normalizes_weights_with_subnormal_mean(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        smallest_weight = np.nextafter(0.0, 1.0)
+        result = weights_impact_on_outcome_ss(
+            [10, 20, 30], [smallest_weight, 0, 0], [0, smallest_weight, smallest_weight]
+        )
+
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat", "p_value"]],
+            [10.0, 25.0, 15.0, 3 / np.sqrt(21), 1 - np.sqrt(3 / 17)],
+        )
+
     def test_weights_impact_keeps_t_test_for_small_outcome_units(self) -> None:
         from balance.stats_and_plots.impact_of_weights_on_outcome import (
             weights_impact_on_outcome_ss,

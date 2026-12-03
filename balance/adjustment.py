@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
+import sys
 from typing import Any, Callable, Dict, Literal, Tuple
 
 import numpy as np
@@ -119,6 +121,30 @@ def _quantile_with_method(
     except TypeError:
         # Older NumPy versions (<1.22) use the ``interpolation`` kwarg.
         return float(np.quantile(array_data, q, interpolation=method))
+
+
+def _rescale_weights(weights: pd.Series, source: float, target: float) -> pd.Series:
+    """Apply a ratio without rounding away small weights before the final scale."""
+    scale = target / source
+    if math.isfinite(scale) and (
+        target == 0.0
+        or (abs(scale) >= sys.float_info.min and abs(target) < sys.float_info.max / 2)
+    ):
+        return weights * scale
+    if not (math.isfinite(source) and math.isfinite(target)):
+        return (weights / source) * target
+
+    # Combine exponents before rounding the result, including at the limits
+    # of float64. Each nonzero mantissa is between 0.5 and 1 in magnitude.
+    source_mantissa, source_exponent = math.frexp(source)
+    target_mantissa, target_exponent = math.frexp(target)
+    mantissas, exponents = np.frexp(weights.to_numpy(dtype=np.float64))
+    with np.errstate(over="ignore", under="ignore"):
+        scaled = np.ldexp(
+            (mantissas / source_mantissa) * target_mantissa,
+            exponents + (target_exponent - source_exponent),
+        )
+    return pd.Series(scaled, index=weights.index, name=weights.name)
 
 
 def trim_weights(
@@ -339,7 +365,7 @@ def trim_weights(
                     "Trimming removed all weight mass; cannot preserve the original sum."
                 )
         else:
-            weights = weights / trimmed_mean * original_mean
+            weights = _rescale_weights(weights, trimmed_mean, original_mean)
 
     if target_sum_weights is not None:
         target_total = float(target_sum_weights)
@@ -347,15 +373,7 @@ def trim_weights(
         current_total = float(weights.sum())
         if current_total == 0.0:
             raise ValueError("Cannot normalise weights because their sum is zero.")
-        scale = target_total / current_total
-        if np.isfinite(scale) and (
-            abs(scale) >= np.finfo(np.float64).tiny or target_total == 0.0
-        ):
-            # pyrefly: ignore [unsupported-operation]
-            weights = weights * scale
-        else:
-            # Normalize first if the scale overflows or loses precision to underflow.
-            weights = (weights / current_total) * target_total
+        weights = _rescale_weights(weights, current_total, target_total)
 
     # pyrefly: ignore [missing-attribute]
     weights = weights.rename(original_name)

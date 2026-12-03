@@ -124,6 +124,15 @@ def _promote_weights_for_arithmetic(weights: pd.Series) -> pd.Series:
 _Moment = Literal["mean", "variance", "variance_of_mean"]
 
 
+def _exact_fraction(
+    value: int | float | np.integer[Any] | np.floating[Any] | np.bool_,
+) -> Fraction:
+    """Convert a finite Python or NumPy scalar without rounding integers."""
+    if isinstance(value, (int, np.integer, np.bool_)):
+        return Fraction(int(value))
+    return Fraction(*value.as_integer_ratio())
+
+
 def _exact_weighted_moment(
     values: pd.Series, weights: pd.Series, moment: _Moment
 ) -> float | None:
@@ -133,10 +142,8 @@ def _exact_weighted_moment(
     if values.empty or not (np.isfinite(values).all() and np.isfinite(weights).all()):
         return None
 
-    exact_values = [Fraction(*value.as_integer_ratio()) for value in values.tolist()]
-    exact_weights = [
-        Fraction(*weight.as_integer_ratio()) for weight in weights.tolist()
-    ]
+    exact_values = [_exact_fraction(value) for value in values.tolist()]
+    exact_weights = [_exact_fraction(weight) for weight in weights.tolist()]
     total = sum(exact_weights)
     mean = sum(x * w for x, w in zip(exact_values, exact_weights)) / total
     if moment == "variance":

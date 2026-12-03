@@ -20,6 +20,30 @@ if TYPE_CHECKING:
     from balance.sample_class import Sample
 
 
+def _normalize_finite_weights(weights: np.ndarray) -> np.ndarray:
+    """Normalize nonnegative weights to mean 1 without rounding twice."""
+    maximum = weights.max()
+    if maximum <= 0:
+        raise ValueError(
+            "Both weight vectors must contain a positive weight among retained observations."
+        )
+
+    with np.errstate(over="ignore", under="ignore"):
+        mean = np.mean(weights)
+        if np.isfinite(mean) and mean >= np.finfo(float).tiny:
+            return weights / mean
+
+        scaled_weights = weights / maximum
+        scaled_mean = np.mean(scaled_weights)
+        if np.isinf(mean):
+            # Recover the finite mean from the scaled sum, then divide the
+            # original weights so subnormal results are rounded only once.
+            return weights / (maximum * scaled_mean)
+
+        # A subnormal mean can lose significant digits or round to zero.
+        return scaled_weights / scaled_mean
+
+
 def _prepare_outcome_and_weights(
     y: Iterable[float] | pd.Series | np.ndarray,
     w0: Iterable[float] | pd.Series | np.ndarray,
@@ -81,20 +105,11 @@ def _prepare_outcome_and_weights(
     if not np.any(finite_mask):
         raise ValueError("Outcome and weights must contain at least one finite value.")
 
-    w0_finite = w0_values[finite_mask]
-    w1_finite = w1_values[finite_mask]
-    w0_scale = w0_finite.max()
-    w1_scale = w1_finite.max()
-    if w0_scale <= 0 or w1_scale <= 0:
-        raise ValueError(
-            "Both weight vectors must contain a positive weight among retained observations."
-        )
-    # Scaling first keeps the means finite even when the original sums overflow.
-    w0_finite /= w0_scale
-    w1_finite /= w1_scale
-    w0_normalized = w0_finite / np.mean(w0_finite)
-    w1_normalized = w1_finite / np.mean(w1_finite)
-    return y_numeric[finite_mask], w0_normalized, w1_normalized
+    return (
+        y_numeric[finite_mask],
+        _normalize_finite_weights(w0_values[finite_mask]),
+        _normalize_finite_weights(w1_values[finite_mask]),
+    )
 
 
 def weights_impact_on_outcome_ss(

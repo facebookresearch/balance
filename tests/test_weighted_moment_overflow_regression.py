@@ -34,6 +34,43 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
         self.assertAlmostEqual(weighted_var(values, weights).iloc[0], 1.0)
         self.assertAlmostEqual(var_of_weighted_mean(values, weights).iloc[0], 2 / 9)
 
+    def test_exact_moments_preserve_nullable_integer_values(self) -> None:
+        for dtype, offset in (("Int64", 2**53), ("UInt64", 2**63)):
+            with self.subTest(dtype=dtype):
+                values = pd.Series([offset + 1, pd.NA, offset + 3], dtype=dtype)
+                self.assertEqual(weighted_mean(values).iloc[0], float(offset + 2))
+                self.assertEqual(weighted_var(values).iloc[0], 2.0)
+                self.assertEqual(var_of_weighted_mean(values).iloc[0], 0.5)
+
+    def test_exact_moments_accept_skewed_nullable_integer_weights(self) -> None:
+        values = pd.Series([0, 1000, 1])
+        for dtype, dominant in (("Int64", 10**16 + 1), ("UInt64", 2**63 + 1)):
+            with self.subTest(dtype=dtype):
+                weights = pd.Series([1, pd.NA, dominant], dtype=dtype)
+                expected_mean = float(Fraction(dominant, 1 + dominant))
+                expected_var_of_mean = float(
+                    Fraction(2 * dominant**2, (1 + dominant) ** 4)
+                )
+                self.assertEqual(weighted_mean(values, weights).iloc[0], expected_mean)
+                self.assertEqual(weighted_var(values, weights).iloc[0], 0.5)
+                self.assertEqual(
+                    var_of_weighted_mean(values, weights).iloc[0], expected_var_of_mean
+                )
+
+    def test_exact_moments_accept_nullable_boolean_values(self) -> None:
+        values = pd.Series([False, pd.NA, True], dtype="boolean")
+        dominant = 10**16
+        weights = [1, 10 * dominant, dominant]
+        self.assertEqual(
+            weighted_mean(values, weights).iloc[0],
+            float(Fraction(dominant, 1 + dominant)),
+        )
+        self.assertEqual(weighted_var(values, weights).iloc[0], 0.5)
+        self.assertEqual(
+            var_of_weighted_mean(values, weights).iloc[0],
+            float(Fraction(2 * dominant**2, (1 + dominant) ** 4)),
+        )
+
     def test_frequency_table_aggregates_large_integer_weights(self) -> None:
         values = pd.Series(["a", "a", "b"])
         result = relative_frequency_table(values, w=pd.Series([2**62] * 3))
