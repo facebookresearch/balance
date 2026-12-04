@@ -1173,6 +1173,39 @@ class TestImpactOfWeightsOnOutcome(
             [1 / 6, 1 / np.sqrt(7), 1 - 1 / np.sqrt(15)],
         )
 
+    def test_weights_impact_keeps_small_mean_after_large_differences_cancel(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        alternative = np.array([1.5, 0.5, 1.5, 0.5])
+        for exponent in (400, 900):
+            large = 2.0**exponent
+            outcomes = np.array([large, large, 2.0**-400, 0.0])
+            for order in ([0, 1, 2, 3], [0, 2, 1, 3]):
+                with self.subTest(exponent=exponent, order=order):
+                    result = weights_impact_on_outcome_ss(
+                        outcomes[order], np.ones(4), alternative[order]
+                    )
+
+                    # The two large terms cancel, leaving 2**-401 divided by 4.
+                    self.assertEqual(result["mean_diff"], 2.0**-403)
+
+    def test_weights_impact_keeps_a_subnormal_t_statistic(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        large = 2.0**900
+        result = weights_impact_on_outcome_ss(
+            [large, large, 2.0**-173, 0.0], [1.0] * 4, [1.5, 0.5, 1.5, 0.5]
+        )
+
+        self.assertEqual(result["mean_diff"], 2.0**-176)
+        self.assertEqual(result["t_stat"], np.nextafter(0.0, 1.0))
+
     def test_weights_impact_preserves_small_outcomes_with_positive_weight(self) -> None:
         from balance.stats_and_plots.impact_of_weights_on_outcome import (
             weights_impact_on_outcome_ss,

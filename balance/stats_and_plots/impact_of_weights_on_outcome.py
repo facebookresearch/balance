@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import math
+import sys
+from fractions import Fraction
 from typing import Iterable, TYPE_CHECKING
 
 import numpy as np
@@ -112,6 +115,21 @@ def _prepare_outcome_and_weights(
     )
 
 
+def _exact_paired_mean(
+    outcomes: np.ndarray, baseline: np.ndarray, alternative: np.ndarray
+) -> Fraction:
+    """Average paired products before rounding or applying a common scale."""
+    return sum(
+        (
+            Fraction(float(outcome))
+            * (Fraction(float(after)) - Fraction(float(before)))
+            for outcome, before, after in zip(outcomes, baseline, alternative)
+            if outcome != 0 and before != after
+        ),
+        Fraction(0),
+    ) / len(outcomes)
+
+
 def weights_impact_on_outcome_ss(
     y: Iterable[float] | pd.Series | np.ndarray,
     w0: Iterable[float] | pd.Series | np.ndarray,
@@ -180,12 +198,25 @@ def weights_impact_on_outcome_ss(
     weight_fraction, weight_exponent = np.frexp(w1_values - w0_values)
     diff = outcome_fraction * weight_fraction
     diff_exponents = outcome_exponent + weight_exponent
-    nonzero_exponents = diff_exponents[diff != 0]
+    nonzero = diff != 0
+    nonzero_exponents = diff_exponents[nonzero]
     common_exponent = int(nonzero_exponents.max()) if nonzero_exponents.size else 0
     with np.errstate(under="ignore"):
         diff = np.ldexp(diff, diff_exponents - common_exponent)
-    mean_diff = float(np.mean(diff))
     n_obs = len(diff)
+    scaled_total = math.fsum(diff)
+    scaled_mean = scaled_total / n_obs
+    exact_mean = exact_scaled_mean = None
+    # Cancellation can expose terms lost in the common scale or in the rounded
+    # products. In those cases sum the original binary64 inputs exactly.
+    if nonzero_exponents.size and (
+        abs(scaled_total) <= n_obs * sys.float_info.epsilon
+        or np.any(np.abs(diff[nonzero]) < sys.float_info.min)
+    ):
+        exact_mean = _exact_paired_mean(y_values, w0_values, w1_values)
+        exact_scaled_mean = exact_mean / Fraction(2) ** common_exponent
+        scaled_mean = float(exact_scaled_mean)
+
     # Subtracting the first difference makes exactly constant differences all zero.
     diff_std = float(np.std(diff - diff[0], ddof=1)) if n_obs > 1 else 0.0
 
@@ -194,19 +225,28 @@ def weights_impact_on_outcome_ss(
         ci_lower, ci_upper = np.nan, np.nan
     elif diff_std == 0.0:
         t_stat, p_value = np.nan, np.nan
-        ci_lower, ci_upper = mean_diff, mean_diff
+        ci_lower, ci_upper = scaled_mean, scaled_mean
     else:
         standard_error = float(diff_std / np.sqrt(n_obs))
-        t_stat = mean_diff / standard_error
+        t_stat = (
+            float(exact_scaled_mean / Fraction(standard_error))
+            if exact_scaled_mean is not None
+            else scaled_mean / standard_error
+        )
         p_value = 2.0 * stats.t.sf(abs(t_stat), df=n_obs - 1)
         t_crit = stats.t.isf((1 - conf_level) / 2, df=n_obs - 1)
         margin = t_crit * standard_error
-        ci_lower, ci_upper = mean_diff - margin, mean_diff + margin
+        ci_lower, ci_upper = scaled_mean - margin, scaled_mean + margin
 
     with np.errstate(over="ignore", under="ignore"):
         mean_diff, ci_lower, ci_upper = np.ldexp(
-            [mean_diff, ci_lower, ci_upper], common_exponent
+            [scaled_mean, ci_lower, ci_upper], common_exponent
         )
+    if exact_mean is not None:
+        try:
+            mean_diff = float(exact_mean)
+        except OverflowError:
+            mean_diff = math.inf if exact_mean > 0 else -math.inf
     return pd.Series(
         {
             "mean_yw0": mean_yw0,
