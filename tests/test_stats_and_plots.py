@@ -1200,11 +1200,16 @@ class TestImpactOfWeightsOnOutcome(
 
         large = 2.0**900
         result = weights_impact_on_outcome_ss(
-            [large, large, 2.0**-173, 0.0], [1.0] * 4, [1.5, 0.5, 1.5, 0.5]
+            [large, large, 2.0**-173, 0.0],
+            [1.0] * 4,
+            [1.5, 0.5, 1.5, 0.5],
+            conf_level=1e-17,
         )
 
         self.assertEqual(result["mean_diff"], 2.0**-176)
         self.assertEqual(result["t_stat"], np.nextafter(0.0, 1.0))
+        self.assertLessEqual(result["diff_ci_lower"], result["mean_diff"])
+        self.assertGreaterEqual(result["diff_ci_upper"], result["mean_diff"])
 
     def test_weights_impact_preserves_small_outcomes_with_positive_weight(self) -> None:
         from balance.stats_and_plots.impact_of_weights_on_outcome import (

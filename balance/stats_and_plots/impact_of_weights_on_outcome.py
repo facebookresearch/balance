@@ -234,7 +234,8 @@ def weights_impact_on_outcome_ss(
             else scaled_mean / standard_error
         )
         p_value = 2.0 * stats.t.sf(abs(t_stat), df=n_obs - 1)
-        t_crit = stats.t.isf((1 - conf_level) / 2, df=n_obs - 1)
+        # The tail probability can round to 0.5, where isf may be slightly negative.
+        t_crit = max(stats.t.isf((1 - conf_level) / 2, df=n_obs - 1), 0.0)
         margin = t_crit * standard_error
         ci_lower, ci_upper = scaled_mean - margin, scaled_mean + margin
 
@@ -247,6 +248,8 @@ def weights_impact_on_outcome_ss(
             mean_diff = float(exact_mean)
         except OverflowError:
             mean_diff = math.inf if exact_mean > 0 else -math.inf
+        if ci_lower == ci_upper:
+            ci_lower = ci_upper = mean_diff
     return pd.Series(
         {
             "mean_yw0": mean_yw0,
