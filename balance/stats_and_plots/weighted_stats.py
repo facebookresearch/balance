@@ -7,12 +7,17 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, Tuple, Union
+import math
+from fractions import Fraction
+from typing import Any, Literal, Optional, Tuple, Union
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from balance.stats_and_plots.weights_stats import _check_weights_are_valid
+from balance.stats_and_plots.weights_stats import (
+    _check_weights_are_valid,
+    _promote_weights_for_arithmetic,
+)
 from balance.util import model_matrix, rm_mutual_nas
 from balance.utils.input_validation import _assert_type
 from scipy.stats import norm
@@ -108,6 +113,169 @@ def _prepare_weighted_stat_args(
     return pd.DataFrame(v), pd.Series(w)
 
 
+_Moment = Literal["mean", "variance", "variance_of_mean"]
+
+
+def _exact_fraction(
+    value: int | float | np.integer | np.floating | np.bool_,
+) -> Fraction:
+    """Convert a finite Python or NumPy scalar without rounding integers."""
+    if isinstance(value, (int, np.integer, np.bool_)):
+        return Fraction(int(value))
+    return Fraction(*value.as_integer_ratio())
+
+
+def _exact_weighted_moment(
+    values: pd.Series, weights: pd.Series, moment: _Moment
+) -> float | None:
+    """Recompute a finite column without overflow or cancellation."""
+    observed = values.notna() & (weights > 0).fillna(False)
+    values, weights = values.loc[observed], weights.loc[observed]
+    if values.empty or not (np.isfinite(values).all() and np.isfinite(weights).all()):
+        return None
+    if moment != "mean" and len(values) > 1 and (values == values.iloc[0]).all():
+        return 0.0
+
+    exact_values = [_exact_fraction(value) for value in values.tolist()]
+    exact_weights = [_exact_fraction(weight) for weight in weights.tolist()]
+    total = sum(exact_weights)
+    mean = sum(x * w for x, w in zip(exact_values, exact_weights)) / total
+    if moment == "variance":
+        correction = total - sum(w**2 for w in exact_weights) / total
+        if correction == 0:
+            return float("nan")
+        result = (
+            sum(w * (x - mean) ** 2 for x, w in zip(exact_values, exact_weights))
+            / correction
+        )
+    elif moment == "variance_of_mean":
+        result = (
+            sum((w * (x - mean)) ** 2 for x, w in zip(exact_values, exact_weights))
+            / total**2
+        )
+    else:
+        result = mean
+    try:
+        return float(result)
+    except OverflowError:
+        return math.inf if result > 0 else -math.inf
+
+
+def _weighted_moment(
+    values: pd.DataFrame, weights: pd.Series, moment: _Moment
+) -> pd.Series:
+    """Compute a weighted moment using the positive observed mass of each column."""
+    arithmetic_weights = _promote_weights_for_arithmetic(weights)
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        observed_weights = values.notna().multiply(arithmetic_weights, axis="index")
+        totals = observed_weights.sum()
+        means = values.multiply(arithmetic_weights, axis="index").sum() / totals
+        if moment == "variance":
+            correction = totals**2 - observed_weights.pow(2).sum()
+            weighted_squares = (
+                (values - means).pow(2).multiply(arithmetic_weights, axis="index")
+            )
+            result = (totals / correction) * weighted_squares.sum()
+        elif moment == "variance_of_mean":
+            weighted_residuals = (values - means).multiply(
+                arithmetic_weights, axis="index"
+            )
+            result = weighted_residuals.pow(2).sum() / totals**2
+        else:
+            result = means
+
+    # The vectorized formula works at ordinary scales. Recompute real columns
+    # when powers can overflow or underflow, or subtracting squared weight
+    # sums or centering values can lose a material part of the result.
+    if (
+        pd.api.types.is_float_dtype(weights.dtype)
+        and getattr(weights.dtype, "itemsize", 8) > 8
+    ):
+        return result
+    positive_weights = weights[(weights > 0) & np.isfinite(weights)]
+    if positive_weights.empty:
+        return result
+    # One tiny weight is harmless (its square stays representable or adds a
+    # negligible term); only an overall weight scale this extreme can overflow
+    # or underflow the vectorized formula.
+    largest_weight = float(positive_weights.max())
+    extreme_weights = largest_weight >= 2.0**256 or largest_weight <= 2.0**-256
+    real_positions = [
+        i
+        for i, dtype in enumerate(values.dtypes)
+        if not pd.api.types.is_complex_dtype(dtype)
+        and not (pd.api.types.is_float_dtype(dtype) and dtype.itemsize > 8)
+    ]
+    # Total weight over the weight outside the largest one: precision is lost
+    # when one weight dominates a column, not when weights merely vary widely.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dominance = (
+            (totals / (totals - observed_weights.max()))
+            .iloc[real_positions]
+            .to_numpy(dtype=float, na_value=np.nan)
+        )
+    if extreme_weights:
+        affected_positions = real_positions
+    else:
+        real_values = (
+            values
+            if len(real_positions) == values.shape[1]
+            else values.iloc[:, real_positions]
+        )
+        if len(positive_weights) != len(values):
+            real_values = real_values.loc[positive_weights.index]
+        column_maximum = real_values.max()
+        column_minimum = real_values.min()
+        maximum = column_maximum.to_numpy(dtype=float, na_value=np.nan)
+        minimum = column_minimum.to_numpy(dtype=float, na_value=np.nan)
+        magnitude = np.maximum(np.abs(maximum), np.abs(minimum))
+        is_integer = np.array(
+            [pd.api.types.is_integer_dtype(dtype) for dtype in real_values.dtypes],
+            dtype=bool,
+        )
+        with np.errstate(over="ignore", invalid="ignore"):
+            spread = maximum - minimum
+            # The heaviest residual of the variance of the mean shrinks with the
+            # dominance, so its centering error grows with it.
+            centering = (
+                magnitude * dominance if moment == "variance_of_mean" else magnitude
+            )
+        # Converting integers above 2**53 to floats can merge distinct values,
+        # so take their spread before the conversion.
+        for i in np.flatnonzero(is_integer & (magnitude >= 2.0**53)):
+            spread[i] = float(int(column_maximum.iloc[i]) - int(column_minimum.iloc[i]))
+        narrow = (spread > 0) & (spread <= np.ldexp(centering, -24))
+        # Floats keep about 16 significant digits of every value, including
+        # large integers such as nanosecond timestamps, so the exact path is
+        # needed only when squared residuals could overflow or underflow, one
+        # weight dominates, or values are close together relative to their size.
+        affected = (
+            (magnitude >= 2.0**200)
+            | ((magnitude > 0) & (magnitude <= 2.0**-256))
+            | (dominance >= 2.0**24)
+        )
+        if moment == "mean":
+            # Merged large integers can move a float mean by a unit in the last
+            # place, so recompute close-together large integers exactly.
+            affected |= is_integer & (magnitude >= 2.0**53) & narrow
+        else:
+            estimates = result.iloc[real_positions]
+            zero_estimates = estimates.eq(0).fillna(False).to_numpy(dtype=bool)
+            affected |= narrow | ((spread > 0) & zero_estimates)
+            affected |= (spread == 0) & ~zero_estimates & estimates.notna().to_numpy()
+        affected_positions = [
+            position
+            for position, needs_exact in zip(real_positions, affected)
+            if needs_exact
+        ]
+
+    for position in affected_positions:
+        exact = _exact_weighted_moment(values.iloc[:, position], weights, moment)
+        if exact is not None:
+            result.iloc[position] = exact
+    return result
+
+
 def weighted_mean(
     v: list[Any] | pd.Series | pd.DataFrame | np.matrix,
     w: list[Any] | pd.Series | npt.NDArray | None = None,
@@ -160,8 +328,7 @@ def weighted_mean(
                 # dtype: float64
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
-    observed_weights = v.notna().multiply(w, axis="index")
-    return v.multiply(w, axis="index").sum() / observed_weights.sum()
+    return _weighted_moment(v, w, "mean")
 
 
 def var_of_weighted_mean(
@@ -217,14 +384,7 @@ def var_of_weighted_mean(
                 # dtype: float64
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
-    observed_weights = v.notna().multiply(w, axis="index")
-    weighed_mean_of_v = weighted_mean(v, w, inf_rm)  # This is a pd.Series
-    # NOTE: the multiply needs to be called from the pd.Series. Unfortunately this makes the code less readable.
-    sum_of_squared_weighted_diffs = (
-        ((v - weighed_mean_of_v).multiply(w, axis="index")).pow(2).sum()
-    )
-    squared_sum_of_w = observed_weights.sum() ** 2
-    return sum_of_squared_weighted_diffs / squared_sum_of_w
+    return _weighted_moment(v, w, "variance_of_mean")
 
 
 def ci_of_weighted_mean(
@@ -353,15 +513,7 @@ def weighted_var(
         # [1.0]
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
-    observed_weights = v.notna().multiply(w, axis="index")
-    means = weighted_mean(v, w)
-    v1 = observed_weights.sum()
-    v2 = observed_weights.pow(2).sum()
-    # Avoid divide by zero warning
-    denominator = v1**2 - v2
-    with np.errstate(divide="ignore", invalid="ignore"):
-        result = (v1 / denominator) * ((v - means) ** 2).multiply(w, axis="index").sum()
-    return result
+    return _weighted_moment(v, w, "variance")
 
 
 def weighted_sd(
@@ -777,7 +929,7 @@ def relative_frequency_table(
 
     Returns:
         pd.DataFrame: a pd.DataFrame with columns:
-            - `column`, the aggregation variable, and,
+            - `column`, the aggregation variable (named `category` if it is called `prop`), and,
             -  'prop', the aggregated (weighted) proportion of rows from each group in 'column'.
 
     Examples:
@@ -809,14 +961,8 @@ def relative_frequency_table(
                 # 1     b  0.25
                 # 2     c  0.50
     """
-    _check_weights_are_valid(w)
-
-    if not (w is None or isinstance(w, pd.Series)):
-        raise TypeError("argument `w` must be a pandas Series or None")
     if not isinstance(df, (pd.DataFrame, pd.Series)):
         raise TypeError("argument `df` must be a pandas DataFrame or Series")
-    if w is None:
-        w = pd.Series(np.ones(df.shape[0]), index=df.index)
 
     if isinstance(df, pd.DataFrame):
         label = df.columns[0] if column is None else column
@@ -827,10 +973,25 @@ def relative_frequency_table(
         label = "group" if df.name is None else df.name
         values = df
 
+    if label == "prop":
+        label = "category"
+    return _relative_frequencies(values, w).rename_axis(label).reset_index()
+
+
+def _relative_frequencies(values: pd.Series, w: pd.Series | None) -> pd.Series:
+    """Return proportions indexed by the observed categories."""
+    _check_weights_are_valid(w)
+    if w is None:
+        w = pd.Series(1.0, index=values.index)
+    elif not isinstance(w, pd.Series):
+        raise TypeError("argument `w` must be a pandas Series or None")
     plot_data = pd.concat((values.rename("category"), w.rename("weight")), axis=1)
-    frequencies = (
-        plot_data["weight"].groupby(plot_data["category"], observed=True).sum()
-    )
-    return (
-        (frequencies / sum(frequencies)).rename("prop").rename_axis(label).reset_index()
-    )
+    weights = _promote_weights_for_arithmetic(plot_data["weight"])
+    largest_weight = weights[plot_data["category"].notna()].max()
+    if pd.notna(largest_weight) and np.isfinite(largest_weight):
+        # Group totals can otherwise overflow even when all weights are finite.
+        if largest_weight >= np.finfo(float).max / len(weights):
+            _, exponent = np.frexp(largest_weight)
+            weights = np.ldexp(weights, -exponent)
+    frequencies = weights.groupby(plot_data["category"], observed=True).sum()
+    return (frequencies / sum(frequencies)).rename("prop")

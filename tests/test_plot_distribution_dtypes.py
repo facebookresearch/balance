@@ -220,3 +220,75 @@ class PlotDistributionDtypesTest(unittest.TestCase):
 
                 self.assertEqual(result[column].tolist(), ["a", "b"])
                 self.assertEqual(result["prop"].tolist(), [0.5, 0.5])
+
+    def test_frequency_table_accepts_a_covariate_named_prop(self) -> None:
+        values = pd.Series(["a", "b", "b"], name="prop")
+        result = relative_frequency_table(values, w=pd.Series([3.0, 1.0, 1.0]))
+        pd.testing.assert_frame_equal(
+            result,
+            pd.DataFrame({"category": ["a", "b"], "prop": [0.6, 0.4]}),
+        )
+
+    def test_ascii_bar_can_render_undefined_mass_alongside_valid_mass(self) -> None:
+        dfs: list[DataFrameWithWeight] = [
+            {
+                "df": pd.DataFrame({"group": ["a", None]}),
+                "weight": pd.Series([0.0, 1.0]),
+            },
+            {
+                "df": pd.DataFrame({"group": ["a", "b"]}),
+                "weight": pd.Series([1.0, 1.0]),
+            },
+        ]
+        with self.assertWarnsRegex(UserWarning, "All weights are zero"):
+            output = _assert_type(plot_dist(dfs, library="balance"), str)
+        self.assertIn("(nan%)", output)
+        self.assertEqual(output.count("(50.0%)"), 2)
+
+    def test_categorical_plot_columns_do_not_collide_with_internal_labels(self) -> None:
+        dfs: list[DataFrameWithWeight] = [
+            {
+                "df": pd.DataFrame({"prop": ["a", "b"], "dataset": ["a", "b"]}),
+                "weight": pd.Series([1.0, 3.0]),
+            }
+        ]
+        with self.subTest(library="balance"):
+            result = _assert_type(plot_dist(dfs, library="balance"), str)
+            self.assertIn("=== prop (categorical) ===", result)
+            self.assertIn("=== dataset (categorical) ===", result)
+            self.assertEqual(result.count("(75.0%)"), 2)
+
+        with self.subTest(library="seaborn"):
+            result = plot_dist(
+                dfs, library="seaborn", dist_type="hist", return_axes=True
+            )
+            for column, axis in zip(("prop", "dataset"), _assert_type(result, list)):
+                self.assertEqual(axis.get_xlabel(), column)
+                self.assertEqual(
+                    [label.get_text() for label in axis.get_xticklabels()], ["a", "b"]
+                )
+                self.assertEqual(
+                    [bar.get_height() for bar in axis.containers[0]], [0.25, 0.75]
+                )
+
+        with self.subTest(library="plotly"):
+            result = plot_dist(
+                dfs, library="plotly", plot_it=False, return_dict_of_figures=True
+            )
+            for figure in _assert_type(result, dict).values():
+                self.assertEqual(list(figure.data[0].x), ["a", "b"])
+                self.assertEqual(list(figure.data[0].y), [0.25, 0.75])
+
+    def test_proportion_plot_accepts_a_covariate_named_prop(self) -> None:
+        dfs: list[DataFrameWithWeight] = [
+            {"df": pd.DataFrame({"prop": ["a", "a", "b"]}), "weight": None},
+            {"df": pd.DataFrame({"prop": ["a", "b", "b"]}), "weight": None},
+        ]
+        result = plot_dist(
+            dfs, names=["self", "target"], library="seaborn", return_axes=True
+        )
+        axis = _assert_type(_assert_type(result, list)[0], Axes)
+        self.assertEqual(
+            {tuple(point) for point in np.asarray(axis.collections[0].get_offsets())},
+            {(2 / 3, 1 / 3), (1 / 3, 2 / 3)},
+        )

@@ -68,6 +68,24 @@
 - **Model matrices, rare-level lumping, and CLI batching work on pandas 1.5.**
   Single-column batches preserve their original key values.
 
+- **Numerical change:** **Weighted means, variances, and Kish design effects
+  no longer overflow.** Large integer values or weights used to wrap around
+  silently and give wrong results, such as a negative mean or a design effect
+  below 1; very large or very small floating-point inputs gave `inf` or `NaN`.
+  Variances also stay accurate when one weight is far larger than the rest.
+  The variance of a single observation is now always missing, never `inf`.
+  Frequency tables and categorical plots normalize weights whose total is too
+  large to add up directly. Results for ordinary inputs are unchanged.
+
+- **Distribution diagnostics handle covariates named `prop` or `dataset`.**
+  `relative_frequency_table()` names the category column `category` when the
+  covariate is called `prop` (it used to fail), and categorical plots of a
+  covariate called `dataset` show its categories instead of one bar. ASCII
+  plots no longer fail when a dataset's weights are all zero. `ks()` raises an
+  error for missing, infinite, or overflowing weights on observed values
+  instead of returning `NaN`. `asmd()`, `kld()`, `emd()`, `cvmd()`, and `ks()`
+  return `NaN` when there are no covariates to compare, instead of failing.
+
 - **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
   Simulated data still use the original seeds, and IPW uses a local random
   generator for fold assignment and unset sklearn estimator seeds.

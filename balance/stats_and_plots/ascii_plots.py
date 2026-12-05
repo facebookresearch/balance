@@ -17,7 +17,7 @@ from balance.stats_and_plots.weighted_comparisons_plots import (
     DataFrameWithWeight,
     naming_legend,
 )
-from balance.stats_and_plots.weighted_stats import relative_frequency_table
+from balance.stats_and_plots.weighted_stats import _relative_frequencies
 from balance.stats_and_plots.weights_stats import _check_weights_are_valid
 from balance.util import choose_variables, rm_mutual_nas
 
@@ -155,7 +155,7 @@ def _render_horizontal_bars(
     for i, name in enumerate(legend_names):
         prop = proportions.get(name, 0.0)
         char = BAR_CHARS[i % len(BAR_CHARS)]
-        if max_value > 0:
+        if max_value > 0 and np.isfinite(prop):
             bar_len = int(round((prop / max_value) * bar_width))
         else:
             bar_len = 0
@@ -276,15 +276,16 @@ def ascii_plot_bar(
         _w = d["weight"]
         if weighted and _w is not None:
             a_series, _w = rm_mutual_nas(a_series, _w)
-            a_series.name = column
-        freq_table = relative_frequency_table(a_series, w=_w if weighted else None)
+        freq_table = _relative_frequencies(
+            a_series, _w if weighted else None
+        ).reset_index()
         freq_table["dataset"] = legend_names[ii]
         all_props.append(freq_table)
 
     combined = pd.concat(all_props, ignore_index=True)
 
     # Get all unique categories in stable order
-    categories: List[str] = list(combined[column].unique())
+    categories: List[str] = list(combined["category"].unique())
 
     # Find max proportion for bar scaling
     max_value: float = float(combined["prop"].max()) if len(combined) > 0 else 1.0
@@ -309,7 +310,7 @@ def ascii_plot_bar(
     for ci, cat in enumerate(categories):
         if separate_categories and ci > 0:
             lines.append("")
-        cat_data = combined[combined[column] == cat]
+        cat_data = combined[combined["category"] == cat]
         proportions: Dict[str, float] = {}
         for _, row in cat_data.iterrows():
             proportions[row["dataset"]] = float(row["prop"])
