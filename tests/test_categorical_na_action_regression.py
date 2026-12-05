@@ -44,6 +44,52 @@ class CategoricalNAActionRegressionTest(unittest.TestCase):
         self.assertEqual(result["_is_na_a"].tolist(), [False, True])
         pd.testing.assert_frame_equal(frame, original)
 
+    def test_public_indicator_reuses_unused_ordered_category(self) -> None:
+        dtype = pd.CategoricalDtype(["low", "__NaN__", "high"], ordered=True)
+        frame = pd.DataFrame(
+            {"a": pd.Categorical(["low", None, "high"], dtype=dtype)},
+            index=pd.Index([9, 2, 5], name="respondent"),
+        )
+        original = frame.copy(deep=True)
+        expected = pd.DataFrame(
+            {
+                "a": pd.Categorical(["low", "__NaN__", "high"], dtype=dtype),
+                "_is_na_a": [False, True, False],
+            },
+            index=frame.index,
+        )
+
+        result = add_na_indicator(frame, replace_val_obj="__NaN__")
+
+        pd.testing.assert_frame_equal(result, expected)
+        pd.testing.assert_frame_equal(frame, original)
+
+    def test_public_indicator_rejects_observed_replacement_category(self) -> None:
+        frame = pd.DataFrame({"a": pd.Categorical(["_NA", None, "high"])})
+
+        with self.assertRaisesRegex(ValueError, "columns containing NAs and the value"):
+            add_na_indicator(frame)
+
+    def test_covariate_model_matrix_with_unused_missing_category(self) -> None:
+        frame = pd.DataFrame(
+            {
+                "id": ["a", "b", "c"],
+                "group": pd.Categorical(
+                    ["low", None, "high"], categories=["low", "_NA", "high"]
+                ),
+                "w": [1.0, 1.0, 1.0],
+            },
+            index=pd.Index([9, 2, 5], name="respondent"),
+        )
+        sample = Sample.from_frame(frame, id_column="id", weight_column="w")
+
+        matrix = sample.covars().model_matrix()
+
+        pd.testing.assert_index_equal(matrix.index, frame.index)
+        expected = [0.0, 1.0, 0.0]
+        self.assertEqual(matrix["group[_NA]"].to_list(), expected)
+        self.assertEqual(matrix["_is_na_group[T.True]"].to_list(), expected)
+
     def test_public_indicator_numeric_fill_preserves_nullable_dtype(self) -> None:
         for dtype in ("Int64", "Float64"):
             with self.subTest(dtype=dtype):

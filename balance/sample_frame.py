@@ -1001,10 +1001,6 @@ class SampleFrame:
 
         wc = self._weight_column_name
 
-        # Ensure the column is float64 before any assignment.
-        if not _is_float64_dtype(self._df[wc]):
-            self._df[wc] = self._df[wc].astype("float64")
-
         if weights is None:
             self._df[wc] = 1.0
         elif isinstance(weights, (int, float)):
@@ -1028,7 +1024,7 @@ class SampleFrame:
                 "Not all units will be assigned weights — the weights "
                 "Series is missing some of the indices in the DataFrame."
             )
-        self._df.loc[:, wc] = weights
+        self._df[wc] = weights
 
     def _set_weights_positional(self, wc: str, weights: pd.Series | Any) -> None:
         """Assign *weights* to column *wc* by position (length must match)."""
@@ -1113,22 +1109,19 @@ class SampleFrame:
         original_weight_name = str(
             target._weight_column_name if target._weight_column_name else "weight"
         )
+        original_weights = target._df[original_weight_name]
 
-        # Freeze original weights on first action (adjust or trim).
-        if "weight_pre_adjust" not in target._df.columns:
-            target.add_weight_column(
-                "weight_pre_adjust",
-                target._df[original_weight_name].copy(),
-            )
-
-        # Compute trimmed weights.
+        # Compute and validate the result before recording any history.
         trimmed = trim_weights(
-            target._df[original_weight_name],
+            original_weights,
             weight_trimming_mean_ratio=ratio,
             weight_trimming_percentile=percentile,
             keep_sum_of_weights=keep_sum_of_weights,
             target_sum_weights=target_sum_weights,
         )
+
+        if "weight_pre_adjust" not in target._df.columns:
+            target.add_weight_column("weight_pre_adjust", original_weights.copy())
 
         # Record in weight history.
         n = target._next_weight_action_number()

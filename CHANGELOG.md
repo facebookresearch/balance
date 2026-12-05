@@ -68,6 +68,31 @@
 - **Model matrices, rare-level lumping, and CLI batching work on pandas 1.5.**
   Single-column batches preserve their original key values.
 
+- **Model matrices accept a categorical column that already has an unused
+  `_NA` level.** `model_matrix()`, `covars().model_matrix()`, and IPW without
+  transformations previously failed with "new categories must not include old
+  categories". Missing entries now use the existing `_NA` level and are marked
+  in the indicator column.
+
+- **`keep_only_some_rows_columns()` applies a row expression once to each
+  sample.** An expression that depends on the index or on other rows (such as
+  `index >= 1` or `x > x.mean()`) could be applied twice and remove extra
+  rows. Filtered frames now keep their original row labels instead of
+  renumbering rows from 0, so cached IPW predictions stay paired with the
+  correct respondents.
+
+- **Transferred IPW models score new rows that reuse training index labels.**
+  After `set_fitted_model()`, `predict_proba()` and `design_matrix()` could
+  return the training rows' values when the new rows had the same labels (for
+  example, both indexed from 0). They now return values for the new rows.
+  `set_fitted_model(inplace=True)` also keeps the target's design weights when
+  the responder and target are the same SampleFrame.
+
+- **Failed weight changes leave the sample unchanged.** When `set_weights()`
+  rejects new weights, the existing weights stay exactly as they were (large
+  integer weights used to be converted to floats and change). A failed
+  `trim()` no longer leaves a `weight_pre_adjust` column behind.
+
 - **Numerical change:** **Weighted means, variances, and Kish design effects
   no longer overflow.** Large integer values or weights used to wrap around
   silently and give wrong results, such as a negative mean or a design effect
@@ -107,6 +132,10 @@
   error for missing, infinite, or overflowing weights on observed values
   instead of returning `NaN`. `asmd()`, `kld()`, `emd()`, `cvmd()`, and `ks()`
   return `NaN` when there are no covariates to compare, instead of failing.
+
+- **`auto_spread()` checks duplicate keys with missing values.** A column
+  whose missing values repeat for one ID is no longer chosen as the key, so
+  pivoting no longer fails with "Index contains duplicate entries".
 
 - **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
   Simulated data still use the original seeds, and IPW uses a local random
