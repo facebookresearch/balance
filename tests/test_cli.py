@@ -2667,8 +2667,7 @@ class TestCliExceptionHandling(balance.testutil.BalanceTestCase):
             tempfile.TemporaryDirectory() as temp_dir,
             tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as in_file,
         ):
-            # Use float weights (1.0) so that when set_weights(None) is called,
-            # the dtype conversion back to float64 can handle None/NaN values
+            # The original float dtype can also represent missing weights.
             in_contents = (
                 "x,y,is_respondent,id,weight\n"
                 + ("1.0,50.0,1,1,1.0\n" * 50)

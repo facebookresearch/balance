@@ -365,11 +365,13 @@ class BalanceCLI:
                 )
                 # None
         """
-        needed_columns = []
-        needed_columns.append(self.sample_column())
-        needed_columns.append(self.id_column())
-        needed_columns.append(self.weight_column())
-        needed_columns.extend(self.covariate_columns())
+        covariate_columns = self.covariate_columns()
+        needed_columns = [
+            self.sample_column(),
+            self.id_column(),
+            self.weight_column(),
+            *covariate_columns,
+        ]
         if self.has_batch_columns():
             needed_columns.extend(self.batch_columns())
         if self.has_keep_columns():
@@ -385,7 +387,22 @@ class BalanceCLI:
                 needed_columns.extend(outcome_columns)
 
         for nc in needed_columns:
-            assert nc in columns, f"{nc} not in input columns"
+            if nc not in columns:
+                raise AssertionError(f"{nc} not in input columns")
+
+        diagnostic_columns = set(self.covariate_columns_for_diagnostics() or ())
+        unexpected = sorted(diagnostic_columns - set(covariate_columns))
+        if unexpected and len(unexpected) == len(diagnostic_columns):
+            raise ValueError(
+                "--covariate_columns_for_diagnostics must include at least one "
+                f"column from --covariate_columns. Unexpected columns: {unexpected}"
+            )
+        if unexpected:
+            logger.warning(
+                "Ignoring --covariate_columns_for_diagnostics columns that are not "
+                "in --covariate_columns: %s",
+                unexpected,
+            )
 
     # TODO: decide if to explicitly mention/check here the option of methods or not
     def method(self) -> str:
@@ -474,7 +491,7 @@ class BalanceCLI:
                 ).covariate_columns_for_diagnostics()
                 # ['x', 'y']
         """
-        out = self.args.covariate_columns_for_diagnostics
+        out = getattr(self.args, "covariate_columns_for_diagnostics", None)
         return (
             None
             if out is None
@@ -1098,7 +1115,7 @@ class BalanceCLI:
                 logger.error(
                     "Adjustment failed. Because '--succeed_on_weighting_failure' was set: returning empty weights."
                 )
-                sample.set_weights(None)
+                sample.set_weights(np.nan)
                 module = inspect.getmodule(inspect.trace()[-1][0])
                 module_name = module.__name__ if module is not None else None
                 error_message = f"{module_name}: {e}"
@@ -1192,7 +1209,7 @@ class BalanceCLI:
                 cli.adapt_output(frame).to_dict(orient="list")
                 # {'id': [1], 'weight': [1.0]}
         """
-        if output_df.empty:
+        if output_df.columns.empty:
             return output_df
 
         if self.has_keep_row_column():
@@ -1300,10 +1317,11 @@ class BalanceCLI:
         # Load and check input
         input_df = self.read_input_file()
         logger.info("Number of rows in input file: %d" % input_df.shape[0])
-        if self.has_keep_row_column():
+        keep_row_column = self.keep_row_column()
+        if keep_row_column is not None and keep_row_column in input_df.columns:
             logger.info(
                 "Number of rows to keep in input file: %d"
-                % input_df[input_df[self.keep_row_column()] == 1].shape[0]
+                % (input_df[keep_row_column] == 1).sum()
             )
         logger.info("Number of columns in input file: %d" % input_df.shape[1])
         return input_df
@@ -1427,6 +1445,27 @@ class BalanceCLI:
             sample_package_version,
         )
 
+    @staticmethod
+    def _with_batch_columns(
+        diagnostics: pd.DataFrame,
+        batch_columns: list[str],
+        batch_values: tuple[Any, ...],
+    ) -> pd.DataFrame:
+        """Attach batch provenance without replacing existing diagnostic columns."""
+        if len(batch_values) != len(batch_columns):
+            raise ValueError(
+                "Batch key arity mismatch: "
+                f"expected {len(batch_columns)} values, got {len(batch_values)}. "
+                "Cannot attach complete batch provenance."
+            )
+
+        result = diagnostics.copy()
+        for column, value in zip(batch_columns, batch_values):
+            while column in result.columns:
+                column = f"batch_{column}"
+            result[column] = [value] * len(result)
+        return result
+
     def main(self) -> None:
         """Run the CLI workflow from input loading to output writing.
 
@@ -1527,7 +1566,7 @@ class BalanceCLI:
                 )
             single_batch_column = len(batch_columns) == 1
             grouper = batch_columns[0] if single_batch_column else batch_columns
-            for batch_name, batch_df in input_df.groupby(grouper):
+            for batch_name, batch_df in input_df.groupby(grouper, observed=True):
                 logger.info("Running weighting for batch = %s " % str(batch_name))
                 processed = self.process_batch(
                     batch_df,
@@ -1544,35 +1583,29 @@ class BalanceCLI:
                     sample_package_name,
                 )
                 results.append(processed["adjusted"])
-                batch_diagnostics = processed["diagnostics"].copy()
                 # A tuple can be the value of a single grouping column.
                 batch_values = (
                     (batch_name,)
                     if single_batch_column or not isinstance(batch_name, tuple)
                     else batch_name
                 )
-                if len(batch_values) != len(batch_columns):
-                    raise ValueError(
-                        "Batch key arity mismatch: "
-                        f"expected {len(batch_columns)} values, got {len(batch_values)}. "
-                        "Cannot attach complete batch provenance."
+                diagnostics.append(
+                    self._with_batch_columns(
+                        processed["diagnostics"], batch_columns, batch_values
                     )
-                for column, value in zip(batch_columns, batch_values):
-                    diagnostic_column = column
-                    while diagnostic_column in batch_diagnostics.columns:
-                        diagnostic_column = f"batch_{diagnostic_column}"
-                    batch_diagnostics[diagnostic_column] = [value] * len(
-                        batch_diagnostics
-                    )
-                diagnostics.append(batch_diagnostics)
+                )
                 logger.info("Done processing batch %s" % str(batch_name))
 
-            if (len(results) == 0) and len(diagnostics) == 0:
-                output_df = pd.DataFrame()
-                diagnostics_df = pd.DataFrame()
-            else:
+            if results:
                 output_df = pd.concat(results)
                 diagnostics_df = pd.concat(diagnostics)
+            else:
+                output_df = input_df.iloc[:0]
+                diagnostics_df = self._with_batch_columns(
+                    pd.DataFrame(columns=["metric", "var", "val"]),
+                    batch_columns,
+                    (None,) * len(batch_columns),
+                )
         else:
             processed = self.process_batch(
                 input_df,
@@ -1593,6 +1626,8 @@ class BalanceCLI:
 
         logger.info("Done fitting the model, writing output")
         # Remove unneeded rows and columns
+        if output_df.columns.empty:
+            output_df = input_df.iloc[:0]
         output_df = self.adapt_output(output_df)
 
         # Write output

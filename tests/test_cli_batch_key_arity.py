@@ -56,6 +56,24 @@ def _cli(
 
 
 class CLIBatchKeyArityTest(unittest.TestCase):
+    def test_categorical_batches_only_process_observed_levels(self) -> None:
+        frame = _input()
+        frame["batch"] = pd.Categorical(frame["batch"], categories=["a", "b", "unused"])
+        cli = _cli(
+            Path("unused.csv"),
+            Path("unused_weights.csv"),
+            Path("unused_diagnostics.csv"),
+            batch_columns="batch",
+        )
+        with (
+            patch.object(cli, "load_and_check_input", return_value=frame),
+            patch.object(cli, "write_outputs") as output,
+        ):
+            cli.main()
+
+        diagnostics = output.call_args.args[1]
+        self.assertEqual(set(diagnostics["batch"]), {"a", "b"})
+
     def test_single_column_batch_preserves_tuple_values_without_warning(self) -> None:
         frame = _input()
         first_key = ("a", 1)

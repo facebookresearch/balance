@@ -161,6 +161,23 @@
   whose missing values repeat for one ID is no longer chosen as the key, so
   pivoting no longer fails with "Index contains duplicate entries".
 
+- **The CLI writes CSV headers when no rows are returned.** The weights file
+  keeps the input (or `--keep_columns`) header instead of being empty, and
+  empty batched diagnostics keep their batch-key columns. When the CLI is
+  called from Python with a categorical batch column, categories without rows
+  are skipped.
+
+- **The CLI checks `--keep_row_column` and `--covariate_columns_for_diagnostics`
+  before weighting.** A missing `--keep_row_column` reports "not in input
+  columns" instead of a `KeyError`. Diagnostic columns outside
+  `--covariate_columns` are ignored with a warning; if none remain, the CLI
+  raises an error instead of failing after weighting.
+
+- **Numerical change:** **Failed CLI weighting writes missing weights.** With
+  `--succeed_on_weighting_failure`, rows whose weighting failed get blank
+  weights, as the flag's help says; they used to be written as 1. In batched
+  runs, successful batches keep their adjusted weights.
+
 - **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
   Simulated data still use the original seeds, and IPW uses a local random
   generator for fold assignment and unset sklearn estimator seeds.
