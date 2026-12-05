@@ -139,7 +139,7 @@ def _coerce_to_numeric_and_validate(
 
     Args:
         series (pd.Series): Input series to convert to numeric.
-        weights (np.ndarray): Weights aligned to the series.
+        weights (np.ndarray): Weights aligned to the series by position.
         label (str): Label for error messages.
 
     Returns:
@@ -165,13 +165,13 @@ def _coerce_to_numeric_and_validate(
             w.tolist()
             # [1.0, 1.0, 2.0]
     """
-    numeric_series = pd.to_numeric(series, errors="coerce").dropna()
-    if numeric_series.empty:
+    numeric_series = pd.to_numeric(series, errors="coerce")
+    valid = numeric_series.notna().to_numpy()
+    if not valid.any():
         raise ValueError(
             f"{label} must contain at least one valid numeric value after conversion."
         )
-    numeric_weights = weights[series.index.isin(numeric_series.index)]
-    return numeric_series.to_numpy(), numeric_weights
+    return numeric_series.iloc[valid].to_numpy(), weights[valid]
 
 
 def _is_discrete_series(series: pd.Series) -> bool:

@@ -6,10 +6,14 @@
 
 from __future__ import annotations
 
+import math
+import sys
+from fractions import Fraction
 from typing import Iterable, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from balance.stats_and_plots.weighted_stats import weighted_mean
 from balance.stats_and_plots.weights_stats import _check_weights_are_valid
 from balance.util import _assert_type
 from balance.utils.input_validation import _coerce_to_numeric_and_validate
@@ -17,6 +21,33 @@ from scipy import stats
 
 if TYPE_CHECKING:
     from balance.sample_class import Sample
+
+# Normalized weights that agree to this relative tolerance are the same weighting.
+_SAME_WEIGHTING_RTOL: float = 1e-12
+
+
+def _normalize_finite_weights(weights: np.ndarray) -> np.ndarray:
+    """Normalize nonnegative weights to mean 1 without rounding twice."""
+    maximum = weights.max()
+    if maximum <= 0:
+        raise ValueError(
+            "Both weight vectors must contain a positive weight among retained observations."
+        )
+
+    with np.errstate(over="ignore", under="ignore"):
+        mean = np.mean(weights)
+        if np.isfinite(mean) and mean >= np.finfo(float).tiny:
+            return weights / mean
+
+        scaled_weights = weights / maximum
+        scaled_mean = np.mean(scaled_weights)
+        if np.isinf(mean):
+            # Recover the finite mean from the scaled sum, then divide the
+            # original weights so subnormal results are rounded only once.
+            return weights / (maximum * scaled_mean)
+
+        # A subnormal mean can lose significant digits or round to zero.
+        return scaled_weights / scaled_mean
 
 
 def _prepare_outcome_and_weights(
@@ -26,8 +57,8 @@ def _prepare_outcome_and_weights(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Validate and prepare outcome and weight arrays for comparison.
 
-    This function validates inputs, filters to observations with finite values,
-    and normalizes weights so that each weight vector has mean 1.
+    This function pairs inputs by row position, filters to observations with
+    finite values, and normalizes weights so that each weight vector has mean 1.
 
     Args:
         y: Outcome values.
@@ -39,7 +70,8 @@ def _prepare_outcome_and_weights(
         and weights normalized to mean 1.
 
     Raises:
-        ValueError: If arrays have different lengths or no finite values.
+        ValueError: If arrays have different lengths or no finite values, or
+            either weight vector has no positive values among retained rows.
     """
     y_series = pd.Series(y)
     w0_series = pd.Series(w0)
@@ -53,20 +85,25 @@ def _prepare_outcome_and_weights(
             "Outcome and weights must have the same number of observations."
         )
 
-    _check_weights_are_valid(w0_series)
-    _check_weights_are_valid(w1_series)
+    _check_weights_are_valid(w0_series, require_positive=True)
+    _check_weights_are_valid(w1_series, require_positive=True)
 
-    not_null_mask = y_series.notna() & w0_series.notna() & w1_series.notna()
-    y_series = y_series[not_null_mask]
-    w0_series = w0_series[not_null_mask]
-    w1_series = w1_series[not_null_mask]
+    not_null_mask = (
+        y_series.notna().to_numpy()
+        & w0_series.notna().to_numpy()
+        & w1_series.notna().to_numpy()
+    )
+    y_series = y_series.iloc[not_null_mask]
+    w0_series = w0_series.iloc[not_null_mask]
+    w1_series = w1_series.iloc[not_null_mask]
 
     y_numeric, w0_values = _coerce_to_numeric_and_validate(
-        y_series, w0_series.to_numpy(), "outcome"
+        y_series, w0_series.to_numpy(dtype=float), "outcome"
     )
     _, w1_values = _coerce_to_numeric_and_validate(
-        y_series, w1_series.to_numpy(), "outcome"
+        y_series, w1_series.to_numpy(dtype=float), "outcome"
     )
+    y_numeric = np.asarray(y_numeric, dtype=float)
 
     finite_mask = (
         np.isfinite(w0_values) & np.isfinite(w1_values) & np.isfinite(y_numeric)
@@ -74,11 +111,70 @@ def _prepare_outcome_and_weights(
     if not np.any(finite_mask):
         raise ValueError("Outcome and weights must contain at least one finite value.")
 
-    w0_finite = w0_values[finite_mask]
-    w1_finite = w1_values[finite_mask]
-    w0_normalized = w0_finite / np.mean(w0_finite)
-    w1_normalized = w1_finite / np.mean(w1_finite)
-    return y_numeric[finite_mask], w0_normalized, w1_normalized
+    return (
+        y_numeric[finite_mask],
+        _normalize_finite_weights(w0_values[finite_mask]),
+        _normalize_finite_weights(w1_values[finite_mask]),
+    )
+
+
+def _exact_paired_mean(
+    outcomes: np.ndarray, baseline: np.ndarray, alternative: np.ndarray
+) -> Fraction:
+    """Average paired products before rounding or applying a common scale."""
+    return sum(
+        (
+            Fraction(float(outcome))
+            * (Fraction(float(after)) - Fraction(float(before)))
+            for outcome, before, after in zip(outcomes, baseline, alternative)
+            if outcome != 0 and before != after
+        ),
+        Fraction(0),
+    ) / len(outcomes)
+
+
+def _two_sum(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``a + b`` and its exact rounding error (Knuth's TwoSum)."""
+    total = a + b
+    b_virtual = total - a
+    return total, (a - (total - b_virtual)) + (b - b_virtual)
+
+
+def _two_product(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``a * b`` and its exact error for ``|a|, |b| < 1`` (Dekker)."""
+    product = a * b
+    a_high = a * 134217729.0 - (a * 134217729.0 - a)
+    b_high = b * 134217729.0 - (b * 134217729.0 - b)
+    a_low, b_low = a - a_high, b - b_high
+    error = (
+        (a_high * b_high - product) + a_high * b_low + a_low * b_high
+    ) + a_low * b_low
+    return product, error
+
+
+def _exact_scaled_total(
+    outcomes: np.ndarray,
+    baseline: np.ndarray,
+    alternative: np.ndarray,
+    common_exponent: int,
+) -> float | None:
+    """Correctly rounded ``sum(y * (w1 - w0)) / 2**common_exponent``, vectorized.
+
+    Returns ``None`` when a scaled error term would underflow.
+    """
+    difference, difference_error = _two_sum(alternative, -baseline)
+    outcome_fraction, outcome_exponent = np.frexp(outcomes)
+    terms = []
+    for part in (difference, difference_error):
+        part_fraction, part_exponent = np.frexp(part)
+        shift = outcome_exponent + part_exponent - common_exponent
+        for term in _two_product(outcome_fraction, part_fraction):
+            with np.errstate(under="ignore"):
+                scaled = np.ldexp(term, shift)
+            if np.any((term != 0) & (np.abs(scaled) < sys.float_info.min)):
+                return None
+            terms.append(scaled)
+    return math.fsum(np.concatenate(terms))
 
 
 def weights_impact_on_outcome_ss(
@@ -91,16 +187,16 @@ def weights_impact_on_outcome_ss(
     """
     Evaluate whether weighting changes the outcome by testing y*w0 vs y*w1.
 
-    Note: Weights are normalized to have mean 1 before computing the weighted
-    products. In the balance package, weights are typically normalized to sum
-    to the sample size, so this additional normalization ensures comparability.
+    Outcome and weight vectors are paired by position. Weights are normalized
+    to mean 1 across the retained observations before computing weighted products.
 
     Args:
         y: Outcome values.
         w0: Baseline weights.
         w1: Alternative weights.
         method: Statistical test to use ("t_test").
-        conf_level: Confidence level for the mean difference interval.
+        conf_level: Confidence level for the mean difference interval, strictly
+            between 0 and 1.
 
     Returns:
         pd.Series: Summary statistics for the weighted outcome comparison.
@@ -125,43 +221,109 @@ def weights_impact_on_outcome_ss(
     .. code-block:: text
 
         mean_yw0         2.500
-        mean_yw1         4.000
-        mean_diff        1.500
-        diff_ci_lower   -1.547
-        diff_ci_upper    4.547
-        t_stat           1.567
-        p_value          0.215
+        mean_yw1         2.667
+        mean_diff        0.167
+        diff_ci_lower   -1.482
+        diff_ci_upper    1.816
+        t_stat           0.322
+        p_value          0.769
         n                4.000
     """
     if method != "t_test":
         raise ValueError(f"Unsupported method: {method}")
-    if conf_level <= 0 or conf_level >= 1:
+    if not 0 < conf_level < 1:
         raise ValueError("conf_level must be between 0 and 1.")
 
     y_values, w0_values, w1_values = _prepare_outcome_and_weights(y, w0, w1)
 
-    yw0 = y_values * w0_values
-    yw1 = y_values * w1_values
-    diff = yw1 - yw0
-    n_obs = int(diff.shape[0])
-    diff_std = float(np.std(diff, ddof=1)) if n_obs > 1 else 0.0
+    mean_yw0 = float(weighted_mean(y_values, w0_values).iloc[0])
+    mean_yw1 = float(weighted_mean(y_values, w1_values).iloc[0])
 
-    mean_yw0 = float(np.mean(yw0))
-    mean_yw1 = float(np.mean(yw1))
-    mean_diff = float(np.mean(diff))
+    # Combine binary exponents before forming the paired differences so the
+    # products and their variance fit in float64 at very large or small scales.
+    outcome_fraction, outcome_exponent = np.frexp(y_values)
+    weight_fraction, weight_exponent = np.frexp(w1_values - w0_values)
+    diff = outcome_fraction * weight_fraction
+    diff_exponents = outcome_exponent + weight_exponent
+    nonzero = diff != 0
+    nonzero_exponents = diff_exponents[nonzero]
+    common_exponent = int(nonzero_exponents.max()) if nonzero_exponents.size else 0
+    with np.errstate(under="ignore"):
+        diff = np.ldexp(diff, diff_exponents - common_exponent)
+    n_obs = len(diff)
+    scaled_total = math.fsum(diff)
+    scaled_mean = scaled_total / n_obs
+    exact_mean = exact_scaled_mean = None
+    # Cancellation can expose terms lost in the common scale or in the rounded
+    # products. In those cases sum the original binary64 inputs exactly.
+    exact_total = None
+    if nonzero_exponents.size and abs(scaled_total) <= n_obs * sys.float_info.epsilon:
+        exact_total = _exact_scaled_total(
+            y_values, w0_values, w1_values, common_exponent
+        )
+        if exact_total is not None:
+            scaled_mean = exact_total / n_obs
+    if nonzero_exponents.size and (
+        np.any(np.abs(diff[nonzero]) < sys.float_info.min)
+        or (
+            abs(scaled_total) <= n_obs * sys.float_info.epsilon
+            and (
+                exact_total is None
+                or 0
+                < abs(math.ldexp(scaled_mean, common_exponent))
+                < sys.float_info.min
+            )
+        )
+    ):
+        exact_mean = _exact_paired_mean(y_values, w0_values, w1_values)
+        exact_scaled_mean = exact_mean / Fraction(2) ** common_exponent
+        scaled_mean = float(exact_scaled_mean)
+
+    # Subtracting the first difference makes exactly constant differences all zero.
+    diff_std = float(np.std(diff - diff[0], ddof=1)) if n_obs > 1 else 0.0
+    # Each weight vector is normalized separately, so proportional weightings
+    # (e.g. w1 = 3 * w0) still differ by a few units in the last place. Do not
+    # t-test that rounding noise as if it were a weighting effect.
+    same_weighting = bool(
+        np.all(
+            (
+                np.abs(w1_values - w0_values)
+                <= _SAME_WEIGHTING_RTOL * np.maximum(w0_values, w1_values)
+            )
+            | (y_values == 0)
+        )
+    )
 
     if n_obs < 2:
         t_stat, p_value = np.nan, np.nan
         ci_lower, ci_upper = np.nan, np.nan
-    elif np.isclose(diff_std, 0.0):
+    elif diff_std == 0.0 or same_weighting:
         t_stat, p_value = np.nan, np.nan
-        ci_lower, ci_upper = mean_diff, mean_diff
+        ci_lower, ci_upper = scaled_mean, scaled_mean
     else:
-        t_stat, p_value = stats.ttest_rel(yw1, yw0, nan_policy="omit")
-        t_crit = stats.t.ppf((1 + conf_level) / 2, df=n_obs - 1)
-        margin = t_crit * diff_std / np.sqrt(n_obs)
-        ci_lower, ci_upper = mean_diff - margin, mean_diff + margin
+        standard_error = float(diff_std / np.sqrt(n_obs))
+        t_stat = (
+            float(exact_scaled_mean / Fraction(standard_error))
+            if exact_scaled_mean is not None
+            else scaled_mean / standard_error
+        )
+        p_value = 2.0 * stats.t.sf(abs(t_stat), n_obs - 1)
+        # The tail probability can round to 0.5, where isf may be slightly negative.
+        t_crit = max(stats.t.isf((1 - conf_level) / 2, df=n_obs - 1), 0.0)
+        margin = t_crit * standard_error
+        ci_lower, ci_upper = scaled_mean - margin, scaled_mean + margin
 
+    with np.errstate(over="ignore", under="ignore"):
+        mean_diff, ci_lower, ci_upper = np.ldexp(
+            [scaled_mean, ci_lower, ci_upper], common_exponent
+        )
+    if exact_mean is not None:
+        try:
+            mean_diff = float(exact_mean)
+        except OverflowError:
+            mean_diff = math.inf if exact_mean > 0 else -math.inf
+        if ci_lower == ci_upper:
+            ci_lower = ci_upper = mean_diff
     return pd.Series(
         {
             "mean_yw0": mean_yw0,

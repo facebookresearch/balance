@@ -2479,7 +2479,7 @@ class BalanceDFOutcomes(BalanceDF):
 
                     mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n
             outcome
-            outcome       2.5       4.0        1.5         -1.547          4.547   1.567    0.215  4.0
+            outcome       2.5     2.667      0.167         -1.482          1.816   0.322    0.769  4.0
         """
         if w1 is None:
             if self._weights is None:
@@ -3019,28 +3019,6 @@ class BalanceDFOutcomesHat(BalanceDF):
             )
         return sample
 
-    @staticmethod
-    def _fit_kwargs_from_model(model: dict[str, Any]) -> dict[str, Any]:
-        """Build the ``fit_outcome_model`` kwargs that reproduce a stored model.
-
-        Reconstructs the learner from the stored fitted estimators (via
-        :func:`~balance.outcome_models.outcome_model.learner_from_model`, which
-        clones them so ``"auto"`` and pluggable learners alike are reproduced),
-        and forwards the stored preprocessing configuration so every bootstrap
-        refit matches the full-sample fit.  Note the fit-*weighting* is driven by
-        whether ``sample_weight`` is passed to the engine (from the stored
-        ``fit_weight``), not by these kwargs.
-        """
-        from balance.outcome_models.outcome_model import learner_from_model
-
-        return {
-            "model": learner_from_model(model),
-            "formula": model.get("formula"),
-            "na_action": str(model.get("na_action", "add_indicator")),
-            "use_model_matrix": bool(model.get("use_model_matrix", True)),
-            "calibrate": bool(model.get("calibrated", False)),
-        }
-
     def mean_with_ci(
         self: "BalanceDFOutcomesHat",
         round_ndigits: int = 3,
@@ -3123,7 +3101,10 @@ class BalanceDFOutcomesHat(BalanceDF):
                 round_ndigits=round_ndigits, on_linked_samples=on_linked_samples
             )
 
-        from balance.outcome_models.outcome_model import bootstrap_outcome_estimate
+        from balance.outcome_models.outcome_model import (
+            _fit_kwargs_from_model,
+            bootstrap_outcome_estimate,
+        )
 
         bf = self._require_fitted_balanceframe_with_target()
         model = _assert_type(bf.outcome_model, dict)
@@ -3149,7 +3130,7 @@ class BalanceDFOutcomesHat(BalanceDF):
             sample_weight,
             target.df_covars,
             target_weight,
-            fit_kwargs=self._fit_kwargs_from_model(model),
+            fit_kwargs=_fit_kwargs_from_model(model),
             fitted_model=model,
             n_bootstrap=n_bootstrap,
             random_seed=random_seed,

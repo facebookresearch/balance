@@ -3801,8 +3801,8 @@ class BalanceFrame:
         responder weights produced by :meth:`adjust`. The adjusted responder
         weights and target weights must have matching totals (within a relative
         tolerance of ``1e-6``), ensuring that both terms use weights on the
-        same target-population scale. The default retains the existing
-        constant-weight warning.
+        same target-population scale. The default warns when the responder
+        weights are constant, giving an unweighted residual correction.
 
         Pass ``n_folds=5`` to refit outcome learners on training folds and use
         held-out responder errors plus fold-averaged target predictions. The
@@ -3897,8 +3897,8 @@ class BalanceFrame:
         if n_folds is None:
             if len(sample_weight) > 1 and sample_weight.nunique() == 1:
                 logger.warning(
-                    "aipw(): adjusted responder weights are constant; the AIPW "
-                    "estimate reduces to the outcome-model estimate mu_OM."
+                    "aipw(): adjusted responder weights are constant. "
+                    "The residual correction is an unweighted mean."
                 )
             estimates = aipw_point_estimate(
                 self._sf_sample.df_covars,

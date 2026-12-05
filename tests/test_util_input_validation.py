@@ -1023,6 +1023,19 @@ class TestCoerceToNumericAndValidate(balance.testutil.BalanceTestCase):
         np.testing.assert_array_equal(result_vals, np.array([1.0, 3.0, 5.0]))
         np.testing.assert_array_equal(result_weights, np.array([10.0, 30.0, 50.0]))
 
+    def test_duplicate_index_keeps_weights_at_valid_positions(self) -> None:
+        from balance.utils.input_validation import _coerce_to_numeric_and_validate
+
+        series = pd.Series(["1", "bad", "3"], index=[4, 4, 9])
+        weights = np.array([10.0, 20.0, 30.0])
+
+        values, aligned_weights = _coerce_to_numeric_and_validate(
+            series, weights, "test"
+        )
+
+        np.testing.assert_array_equal(values, [1.0, 3.0])
+        np.testing.assert_array_equal(aligned_weights, [10.0, 30.0])
+
     def test_error_message_includes_label(self) -> None:
         """Test that error message includes the provided label."""
         from balance.utils.input_validation import _coerce_to_numeric_and_validate

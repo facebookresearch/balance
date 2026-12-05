@@ -124,6 +124,30 @@
   and percentiles) are computed from the remaining rows, so results change
   when such rows exist, including with upper-only trimming.
 
+- **Numerical change:** **Outcome bootstrap refits keep each outcome's model
+  type.** A continuous outcome whose bootstrap draw contains only 0s and 1s is
+  still fit with regression; such draws used to be skipped, which biased the
+  interval. Refits keep explicit calibration and ensemble learners, and
+  `learner_from_model()` now unwraps only `CalibratedClassifierCV` (for a
+  random forest it used to return a single tree). Nullable binary labels and
+  missing nullable AIPW outcomes also work with pandas older than 2.2.
+
+- **Outcome diagnostics pair weights with outcomes by row position.**
+  Weights with duplicate index labels no longer shift against the outcomes,
+  and weights with different labels no longer raise an error. Normalization
+  works when finite weights are too large to add up directly.
+  `weights_impact_on_outcome_ss()` now raises an error when either set of
+  weights has no positive weight, instead of returning missing results. The
+  constant-weight AIPW warning now describes the unweighted residual
+  correction.
+
+- **Numerical change:** **Paired outcome tests give the same answer in any
+  outcome units.** Rescaling an outcome (for example, from dollars to cents)
+  no longer changes the paired t statistic or p-value; very small outcomes
+  used to give `NaN`, and very large ones infinite intervals. Two sets of
+  weights that differ only by a constant factor still report no difference.
+  A missing (`NaN`) confidence level raises an error.
+
 - **Distribution diagnostics handle covariates named `prop` or `dataset`.**
   `relative_frequency_table()` names the category column `category` when the
   covariate is called `prop` (it used to fail), and categorical plots of a

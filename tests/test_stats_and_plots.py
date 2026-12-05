@@ -1005,6 +1005,248 @@ class TestImpactOfWeightsOnOutcome(
         ):
             weights_impact_on_outcome_ss([1.0, 2.0], [1.0], [1.0, 1.0])
 
+    def test_weights_impact_matches_outcomes_and_weights_by_position(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        outcome = pd.Series([1.0, pd.NA, 3.0, 4.0], index=[5, 5, 8, 8], dtype="Float64")
+        baseline = pd.Series(
+            [1.0, 2.0, pd.NA, 1.0], index=[3, 1, 2, 0], dtype="Float64"
+        )
+        alternative = np.array([1.0, 1.0, 1.0, 2.0])
+
+        result = weights_impact_on_outcome_ss(outcome, baseline, alternative)
+
+        self.assertEqual(result["n"], 2)
+        self.assertAlmostEqual(result["mean_yw0"], 2.5)
+        self.assertAlmostEqual(result["mean_yw1"], 3.0)
+
+    def test_weights_impact_drops_invalid_outcome_with_duplicate_index(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        index = [1, 1, 3]
+        outcome = pd.Series(["1", "bad", "4"], index=index)
+        baseline = pd.Series([1.0, 10.0, 1.0], index=index)
+        alternative = pd.Series([1.0, 50.0, 2.0], index=index)
+
+        result = weights_impact_on_outcome_ss(outcome, baseline, alternative)
+
+        self.assertEqual(result["n"], 2)
+        self.assertAlmostEqual(result["mean_yw0"], 2.5)
+        self.assertAlmostEqual(result["mean_yw1"], 3.0)
+
+    def test_weights_impact_requires_positive_retained_weights(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        with self.assertRaisesRegex(ValueError, "positive weight.*retained"):
+            weights_impact_on_outcome_ss(
+                [np.nan, 1.0, 2.0], [1.0, 1.0, 1.0], [1.0, 0.0, 0.0]
+            )
+
+    def test_weights_impact_normalizes_large_finite_weights(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss(
+            [1.0, 2.0, 3.0], [1e308, 1e308, 1e308], [1e308, 5e307, 1e308]
+        )
+
+        self.assertAlmostEqual(result["mean_yw0"], 2.0)
+        self.assertAlmostEqual(result["mean_yw1"], 2.0)
+
+    def test_weights_impact_preserves_subnormal_weights_after_dropping_rows(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        smallest_weight = np.nextafter(0.0, 1.0)
+        outcome = pd.Series([0.0, pd.NA, 1e308, 7.0], dtype="Float64")
+        result = weights_impact_on_outcome_ss(
+            outcome, [2.0, 1e308, smallest_weight, np.nan], [2.0, 3.0, 0.0, 1.0]
+        )
+
+        expected_mean = smallest_weight * 1e308 / 2.0
+        self.assertEqual(result["n"], 2)
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat", "p_value"]],
+            [expected_mean, 0.0, -expected_mean, -1.0, 0.5],
+            atol=0,
+        )
+
+    def test_weights_impact_preserves_small_weights_when_the_raw_sum_overflows(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        largest_weight = 1.2e308
+        smallest_weight = np.nextafter(0.0, 1.0)
+        small_weight = (largest_weight * (2.0 / 3.0)) * smallest_weight
+        result = weights_impact_on_outcome_ss(
+            [0.0, 0.0, 1e308], [largest_weight, largest_weight, small_weight], [1, 1, 0]
+        )
+
+        expected_mean = smallest_weight * 1e308 / 3.0
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat"]],
+            [expected_mean, 0.0, -expected_mean, -1.0],
+            atol=0,
+        )
+
+    def test_weights_impact_normalizes_weights_with_subnormal_mean(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        smallest_weight = np.nextafter(0.0, 1.0)
+        result = weights_impact_on_outcome_ss(
+            [10, 20, 30], [smallest_weight, 0, 0], [0, smallest_weight, smallest_weight]
+        )
+
+        np.testing.assert_allclose(
+            result[["mean_yw0", "mean_yw1", "mean_diff", "t_stat", "p_value"]],
+            [10.0, 25.0, 15.0, 3 / np.sqrt(21), 1 - np.sqrt(3 / 17)],
+        )
+
+    def test_weights_impact_keeps_t_test_for_small_outcome_units(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        for scale in (1e-10, np.nextafter(0.0, 1.0)):
+            with self.subTest(scale=scale):
+                result = weights_impact_on_outcome_ss(
+                    np.array([1, 2, 3, 4]) * scale, [1, 1, 1, 1], [1, 2, 1, 2]
+                )
+                np.testing.assert_allclose(
+                    result[["t_stat", "p_value"]],
+                    [0.3216337604513383, 0.7688373103144641],
+                )
+
+        result = weights_impact_on_outcome_ss(
+            [1e-10, 2e-10, 3e-10, 4e-10], [1, 1, 1, 1], [1, 2, 1, 2]
+        )
+        # Paired differences in units of 1e-10 are [-1, 2, -3, 4] / 3.
+        expected_difference = 1e-10 / 6
+        margin = 3.1824463052837086 * np.sqrt(29 / 108) * 1e-10
+        np.testing.assert_allclose(
+            result[["mean_diff", "diff_ci_lower", "diff_ci_upper"]],
+            [
+                expected_difference,
+                expected_difference - margin,
+                expected_difference + margin,
+            ],
+            atol=0,
+        )
+
+    def test_weights_impact_keeps_means_finite_for_large_outcomes(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss([1e308, 1e308], [1, 1], [1, 1])
+
+        np.testing.assert_array_equal(result[["mean_yw0", "mean_yw1"]], [1e308, 1e308])
+        np.testing.assert_array_equal(
+            result[["mean_diff", "diff_ci_lower", "diff_ci_upper"]], [0.0, 0.0, 0.0]
+        )
+
+    def test_weights_impact_keeps_small_differences_with_a_large_outcome(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss([1e300, 1, 2], [1, 1, 1], [1, 0.5, 1.5])
+
+        # The paired differences are 0, -0.5, and 1.
+        np.testing.assert_allclose(
+            result[["mean_diff", "t_stat", "p_value"]],
+            [1 / 6, 1 / np.sqrt(7), 1 - 1 / np.sqrt(15)],
+        )
+
+    def test_weights_impact_keeps_small_mean_after_large_differences_cancel(
+        self,
+    ) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        alternative = np.array([1.5, 0.5, 1.5, 0.5])
+        for exponent in (400, 900):
+            large = 2.0**exponent
+            outcomes = np.array([large, large, 2.0**-400, 0.0])
+            for order in ([0, 1, 2, 3], [0, 2, 1, 3]):
+                with self.subTest(exponent=exponent, order=order):
+                    result = weights_impact_on_outcome_ss(
+                        outcomes[order], np.ones(4), alternative[order]
+                    )
+
+                    # The two large terms cancel, leaving 2**-401 divided by 4.
+                    self.assertEqual(result["mean_diff"], 2.0**-403)
+
+    def test_weights_impact_keeps_a_subnormal_t_statistic(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        large = 2.0**900
+        result = weights_impact_on_outcome_ss(
+            [large, large, 2.0**-173, 0.0],
+            [1.0] * 4,
+            [1.5, 0.5, 1.5, 0.5],
+            conf_level=1e-17,
+        )
+
+        self.assertEqual(result["mean_diff"], 2.0**-176)
+        self.assertEqual(result["t_stat"], np.nextafter(0.0, 1.0))
+        self.assertLessEqual(result["diff_ci_lower"], result["mean_diff"])
+        self.assertGreaterEqual(result["diff_ci_upper"], result["mean_diff"])
+
+    def test_weights_impact_preserves_small_outcomes_with_positive_weight(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss([1e308, 1e-100], [0, 1], [0, 1])
+
+        np.testing.assert_array_equal(
+            result[["mean_yw0", "mean_yw1"]], [1e-100, 1e-100]
+        )
+
+    def test_weights_impact_treats_proportional_weights_as_unchanged(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        outcome = np.random.default_rng(0).normal(10, 2, 1000)
+        result = weights_impact_on_outcome_ss(
+            outcome, np.ones(1000), np.full(1000, 0.1)
+        )
+
+        self.assertTrue(result[["t_stat", "p_value"]].isna().all())
+        self.assertEqual(result["diff_ci_lower"], result["diff_ci_upper"])
+
+    def test_weights_impact_collapses_interval_for_constant_difference(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss([1, -1], [1, 1], [1.5, 0.5])
+
+        np.testing.assert_array_equal(
+            result[["mean_diff", "diff_ci_lower", "diff_ci_upper"]], [0.5, 0.5, 0.5]
+        )
+        self.assertTrue(result[["t_stat", "p_value"]].isna().all())
+
     def test_weights_impact_on_outcome_ss_invalid_method(self) -> None:
         from balance.stats_and_plots.impact_of_weights_on_outcome import (
             weights_impact_on_outcome_ss,
@@ -1020,15 +1262,25 @@ class TestImpactOfWeightsOnOutcome(
             weights_impact_on_outcome_ss,
         )
 
-        with self.assertRaisesRegex(ValueError, "conf_level must be between 0 and 1."):
-            weights_impact_on_outcome_ss(
-                [1.0, 2.0], [1.0, 1.0], [1.0, 1.0], conf_level=1.0
-            )
+        for confidence in (0.0, 1.0, float("nan")):
+            with self.subTest(confidence=confidence):
+                with self.assertRaisesRegex(
+                    ValueError, "conf_level must be between 0 and 1."
+                ):
+                    weights_impact_on_outcome_ss(
+                        [1.0, 2.0], [1.0, 1.0], [1.0, 1.0], conf_level=confidence
+                    )
 
-        with self.assertRaisesRegex(ValueError, "conf_level must be between 0 and 1."):
-            weights_impact_on_outcome_ss(
-                [1.0, 2.0], [1.0, 1.0], [1.0, 1.0], conf_level=0.0
-            )
+    def test_weights_impact_finite_interval_for_confidence_close_to_one(self) -> None:
+        from balance.stats_and_plots.impact_of_weights_on_outcome import (
+            weights_impact_on_outcome_ss,
+        )
+
+        result = weights_impact_on_outcome_ss(
+            [1, 2, 3, 4], [1, 1, 1, 1], [1, 2, 1, 2], conf_level=np.nextafter(1.0, 0.0)
+        )
+
+        self.assertTrue(np.isfinite(result[["diff_ci_lower", "diff_ci_upper"]]).all())
 
     def test_weights_impact_on_outcome_ss_requires_finite_values(self) -> None:
         from balance.stats_and_plots.impact_of_weights_on_outcome import (
