@@ -260,8 +260,9 @@ def _target_frame_and_weights_from_margins(
             are variable names, inner keys are category labels, and inner values
             are non-negative target weights. All variables must sum to the same
             positive total.
-        max_length: Maximum number of synthetic target rows to realize. Larger
-            values preserve small positive categories more faithfully.
+        max_length: Maximum number of synthetic target rows, including
+            zero-weight rows representing explicit zero-total categories.
+            Larger values preserve small positive categories more faithfully.
 
     Returns:
         A tuple ``(target_df, target_weights)`` suitable for passing through the
@@ -285,27 +286,39 @@ def _target_frame_and_weights_from_margins(
         target_margins, value_label="marginal total"
     )
     totals = list(margin_totals.values())
-    if any(total <= 0 for total in totals):
-        raise ValueError("target_margins must contain positive marginal totals.")
-    if not np.allclose(totals, totals[0]):
+    if any(not math.isfinite(total) or total <= 0 for total in totals):
+        raise ValueError(
+            "target_margins must contain positive marginal totals that are finite."
+        )
+    if not np.allclose(totals, totals[0], atol=0.0):
         raise ValueError(
             "All target_margins variables must have the same total weight."
         )
 
-    target_dict_from_marginals = _realize_dicts_of_proportions(
-        target_margins, max_length=max_length, _skip_validation=True
+    zero_categories = {
+        variable: [category for category, total in categories.items() if total == 0]
+        for variable, categories in target_margins.items()
+    }
+    zero_rows = max(map(len, zero_categories.values()))
+    max_positive_rows = max_length - zero_rows
+    if max_positive_rows < 1:
+        raise ValueError(
+            "target_margins_max_length must leave at least one row for positive "
+            "target weight after retaining explicit zero-total categories."
+        )
+
+    positive_categories_by_row = _realize_dicts_of_proportions(
+        target_margins, max_length=max_positive_rows, _skip_validation=True
     )
-    target_df = pd.DataFrame.from_dict(target_dict_from_marginals)
+    target_categories = {}
     for variable, categories in target_margins.items():
+        positive = positive_categories_by_row[variable]
         positive_categories = {
             _stable_value_key(category)
             for category, total in categories.items()
             if float(total) > 0
         }
-        realized_categories = {
-            _stable_value_key(category)
-            for category in target_dict_from_marginals[variable]
-        }
+        realized_categories = {_stable_value_key(category) for category in positive}
         missing_categories = positive_categories - realized_categories
         if missing_categories:
             raise ValueError(
@@ -313,8 +326,16 @@ def _target_frame_and_weights_from_margins(
                 f"variable '{variable}': {missing_categories}. Increase "
                 "target_margins_max_length to preserve small positive categories."
             )
+        # Zero-weight rows retain explicit levels without changing marginal mass.
+        zero = zero_categories[variable]
+        target_categories[variable] = (
+            positive + zero + [positive[0]] * (zero_rows - len(zero))
+        )
+
+    positive_rows = len(next(iter(positive_categories_by_row.values())))
+    target_df = pd.DataFrame(target_categories)
     target_weights = pd.Series(
-        np.repeat(totals[0] / target_df.shape[0], target_df.shape[0]),
+        [totals[0] / positive_rows] * positive_rows + [0.0] * zero_rows,
         index=target_df.index,
     )
     return target_df, target_weights
@@ -376,7 +397,7 @@ def rake(
     convergence_rate: float = 0.0005,
     rate_tolerance: float = 1e-8,
     weight_trimming_mean_ratio: Union[float, int, None] = None,
-    weight_trimming_percentile: Union[float, None] = None,
+    weight_trimming_percentile: float | tuple[float, float] | None = None,
     keep_sum_of_weights: bool = True,
     *args: Any,
     store_fit_metadata: bool = False,
@@ -406,8 +427,8 @@ def rake(
                        Pass ``target_df=None`` and ``target_weights=None``;
                        the margins are realized into a synthetic target frame.
     target_margins_max_length --- (int, optional, keyword-only) maximum number
-                                  of synthetic target rows used when
-                                  target_margins is provided.
+                                  of synthetic target rows, including zero-weight
+                                  rows retaining explicit zero-total categories.
     variables ---  (list of strings) list of variables to include in the model.
                    If None all joint variables of sample_df and target_df are used.
     transformations --- (dict) what transformations to apply to data before fitting the model.
@@ -428,7 +449,7 @@ def rake(
     weight_trimming_mean_ratio --- (float, int, optional) upper bound for weights expressed as a
                                    multiple of the mean weight. Delegated to
                                    :func:`balance.adjustment.trim_weights`.
-    weight_trimming_percentile --- (float, optional) percentile limit(s) for winsorisation.
+    weight_trimming_percentile --- (float or (lower, upper) tuple, optional) percentile limit(s) for winsorisation.
                                    Delegated to :func:`balance.adjustment.trim_weights`.
     keep_sum_of_weights --- (bool, optional) preserve the sum of weights during trimming before
                             rescaling to the target total. Defaults to True.
@@ -737,7 +758,7 @@ def rake(
 
     # Look up each sample row's cell without merging, so the sample index is kept.
     sample_cells = pd.MultiIndex.from_frame(sample_df[alphabetized_variables])
-    cell_fit = pd.Series(m_fit.flatten(), index=index).reindex(sample_cells)
+    cell_fit = pd.Series(m_fit.flatten(), index=index).reindex(sample_cells).to_numpy()
     cell_sample_total = grouped_sample_full.reindex(sample_cells).to_numpy(dtype=float)
     design_weights = sample_df["weight"].to_numpy(dtype=float)
     if np.any((cell_sample_total == 0) & (design_weights != 0)):
@@ -751,14 +772,14 @@ def rake(
         where=cell_sample_total != 0,
     )
     raked_weight = pd.Series(
-        cell_fit.to_numpy() * design_share,
+        cell_fit * design_share,
         index=sample_df.index,
         name="rake_weight",
     )
 
     w = balance_adjustment._trim_weights_on_support(
         raked_weight,
-        cell_sample_total != 0,
+        raked_weight.to_numpy() != 0,
         target_sum_weights=target_sum_weights,
         weight_trimming_mean_ratio=weight_trimming_mean_ratio,
         weight_trimming_percentile=weight_trimming_percentile,
@@ -1136,7 +1157,7 @@ def _predict_weights_from_model(
     )
     predicted = balance_adjustment._trim_weights_on_support(
         raw,
-        m_sample_at_cells != 0,
+        raw.to_numpy() != 0,
         target_sum_weights=_rake_target_sum(
             model,
             target_weights,
@@ -1231,18 +1252,17 @@ def _proportional_array_from_dict(
         k: Fraction(v).limit_denominator() for k, v in filtered_dict.items()
     }
 
-    # Find the least common denominator (LCD) of the fractions
+    # Use the exact common denominator when it fits within the row cap.
     lcd = 1
     for fraction in fraction_dict.values():
         lcd *= fraction.denominator // math.gcd(lcd, fraction.denominator)
-
-    # Calculate the scaling factor based on max_length
-    scaling_factor = min(1, max_length / lcd)
+        if lcd >= max_length:
+            lcd = max_length
+            break
 
     result = []
     for key, fraction in fraction_dict.items():
-        # Calculate the count for each key based on its proportion and scaling_factor
-        k_count = round((fraction * lcd).numerator * scaling_factor)
+        k_count = round(fraction * lcd)
         # Extend the result array with the key repeated according to its count
         result.extend([key] * k_count)
 
@@ -1342,6 +1362,8 @@ def _find_lcm_of_array_lengths(arrays: Dict[str, List[Any]]) -> int:
                 # 12
     """
     array_lengths = [len(arr) for arr in arrays.values()]
+    if 0 in array_lengths:
+        return 0
     lcm_length = reduce(lambda x, y: _lcm(x, y), array_lengths)
     return lcm_length
 

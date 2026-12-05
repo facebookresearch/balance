@@ -107,7 +107,7 @@ def poststratify(
     strict_matching: bool = True,
     na_action: str = "add_indicator",
     weight_trimming_mean_ratio: Union[float, int, None] = None,
-    weight_trimming_percentile: Union[float, None] = None,
+    weight_trimming_percentile: float | tuple[float, float] | None = None,
     keep_sum_of_weights: bool = True,
     *args: Any,
     formula: Optional[Union[str, List[str]]] = None,
@@ -141,7 +141,7 @@ def poststratify(
             Defaults to ``"add_indicator"``.
         weight_trimming_mean_ratio (Union[float, int, None], optional): Forwarded to
             :func:`balance.adjustment.trim_weights` to clip weights at a multiple of the mean.
-        weight_trimming_percentile (Union[float, None], optional): Percentile limit(s) for
+        weight_trimming_percentile (float | tuple[float, float] | None, optional): Percentile limit(s) for
             winsorisation, passed to :func:`balance.adjustment.trim_weights`.
         keep_sum_of_weights (bool, optional): Preserve the sum of weights during trimming before
             the final normalisation to the target total. Defaults to True.
@@ -364,7 +364,7 @@ def poststratify(
     target_total = raw_weights.sum()
     w = balance_adjustment._trim_weights_on_support(
         raw_weights,
-        cell_ratios.notna().to_numpy(dtype=bool),
+        raw_weights.ne(0).to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=weight_trimming_mean_ratio,
         weight_trimming_percentile=weight_trimming_percentile,
@@ -658,7 +658,7 @@ def _predict_weights_from_model(
 
     trimmed = balance_adjustment._trim_weights_on_support(
         raw_weights,
-        cell_ratios.notna().to_numpy(dtype=bool),
+        raw_weights.ne(0).to_numpy(dtype=bool),
         target_sum_weights=target_total,
         weight_trimming_mean_ratio=model["weight_trimming_mean_ratio"],
         weight_trimming_percentile=model["weight_trimming_percentile"],

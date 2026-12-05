@@ -20,12 +20,13 @@ import balance.testutil
 import numpy as np
 import pandas as pd
 import pytest
-from balance import util as balance_util
+from balance import BalanceFrame, SampleFrame, util as balance_util
 from balance.sample_class import Sample
 from balance.testutil import _SKLEARN_1_4_AVAILABLE
 from balance.weighting_methods import ipw as balance_ipw
 from balance.weighting_methods.ipw import ipw
 from scipy.sparse import csc_matrix, csr_matrix, issparse
+from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
@@ -94,6 +95,68 @@ class TestIPW(
         self.assertTrue(np.isfinite(dev_sd))
         self.assertGreaterEqual(dev_mean, 0.0)
         self.assertGreaterEqual(dev_sd, 0.0)
+
+    def test_ipw_cv_with_fewer_than_ten_rows(self) -> None:
+        sample = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
+        target = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+
+        result = ipw(
+            sample,
+            pd.Series([1.0, 2.0, 1.0]),
+            target,
+            pd.Series([1.0, 1.0, 1.0]),
+            transformations=None,
+            num_lambdas=3,
+        )
+
+        self.assertTrue(np.isfinite(result["model"]["perf"]["cv_dev_mean"]))
+        self.assertTrue(np.isfinite(result["weight"]).all())
+        self.assertAlmostEqual(result["weight"].sum(), 3.0)
+
+    def test_ipw_uses_strongest_penalty_if_cv_cannot_train_both_classes(self) -> None:
+        sample = pd.DataFrame({"x": [0.0, 1.0]})
+        target = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+        sample_weights = pd.Series([1.0, 0.0])
+        target_weights = pd.Series([1.0, 1.0, 1.0])
+
+        result = ipw(
+            sample, sample_weights, target, target_weights, transformations=None
+        )
+        expected = ipw(
+            sample,
+            sample_weights,
+            target,
+            target_weights,
+            transformations=None,
+            num_lambdas=1,
+        )
+
+        self.assertEqual(result["model"]["lambda"], expected["model"]["lambda"])
+        self.assertNotIn("cv_dev_mean", result["model"]["perf"])
+        pd.testing.assert_series_equal(result["weight"], expected["weight"])
+
+    def test_ipw_cv_includes_minimum_deviance_when_standard_error_is_zero(self) -> None:
+        sample = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+        target = pd.DataFrame({"x": [4.0, 5.0, 6.0]})
+        weights = pd.Series([1.0, 1.0, 1.0])
+
+        with mock.patch.object(
+            balance_ipw, "calc_dev", side_effect=[(2.0, 0.0), (1.0, 0.0)]
+        ) as calc_dev:
+            result = ipw(
+                sample,
+                weights,
+                target,
+                weights,
+                transformations=None,
+                lambda_max=10.0,
+                lambda_min=0.1,
+                num_lambdas=2,
+            )
+
+        self.assertEqual(calc_dev.call_count, 2)
+        self.assertAlmostEqual(result["model"]["lambda"], 0.1)
+        self.assertEqual(result["model"]["perf"]["cv_dev_mean"], 1.0)
 
     def test_ipw_weights_order(self) -> None:
         """Test that IPW assigns correct relative weight ordering.
@@ -1248,7 +1311,9 @@ class TestIPW(
             * np.sum(target_weights_unbalanced)
             / np.sum(expected_class_balanced)
         )
-        self.assertEqual(result_class_balanced, expected_class_balanced)
+        np.testing.assert_allclose(
+            result_class_balanced, expected_class_balanced, rtol=1e-14, atol=0.0
+        )
 
         # Test sample weight scaling
         target_weights_scaled = (1, 2)
@@ -1273,6 +1338,131 @@ class TestIPW(
         )
         # Verify that trimming limits extreme weights
         self.assertTrue(result_trimmed.max() < 0.9)
+
+    def test_ipw_default_model_is_invariant_to_weight_scale(self) -> None:
+        rng = np.random.default_rng(0)
+        sample = pd.DataFrame({"x": rng.normal(size=60)})
+        target = pd.DataFrame({"x": rng.normal(0.5, size=80)})
+        sample_weights = pd.Series(rng.uniform(0.5, 2.0, size=60))
+        target_weights = pd.Series(rng.uniform(0.5, 2.0, size=80))
+        expected = ipw(
+            sample,
+            sample_weights,
+            target,
+            target_weights,
+            transformations=None,
+            num_lambdas=20,
+        )["weight"]
+        # Powers of two keep the scaled inputs exact, so results should match
+        # the unscaled fit to rounding error.
+        for scale in (2.0**-700, 2.0**700):
+            with self.subTest(scale=scale):
+                result = ipw(
+                    sample,
+                    sample_weights * scale,
+                    target,
+                    target_weights * scale,
+                    transformations=None,
+                    num_lambdas=20,
+                )["weight"]
+                pd.testing.assert_series_equal(
+                    result / scale, expected, rtol=1e-12, atol=0.0
+                )
+
+    def test_ipw_normalizes_extreme_finite_weights_in_fit_and_prediction(self) -> None:
+        index = pd.Index([2, 4])
+        target_index = pd.Index([3, 5])
+        for sample_scale, target_scale in (
+            (1e-200, 1e-200),
+            (1e200, 1e200),
+            (1e200, 1e-123),
+            (1e200, 1e-200),
+            (1e-200, 1e200),
+        ):
+            with self.subTest(sample_scale=sample_scale, target_scale=target_scale):
+                expected = pd.Series(
+                    [3 * target_scale, 6 * target_scale], index=index, name="weight"
+                )
+                sample = SampleFrame.from_frame(
+                    pd.DataFrame(
+                        {
+                            "id": ["s1", "s2"],
+                            "x": [0.0, 1.0],
+                            "weight": [sample_scale, 2 * sample_scale],
+                        },
+                        index=index,
+                    ),
+                    id_column="id",
+                    weight_column="weight",
+                )
+                target = SampleFrame.from_frame(
+                    pd.DataFrame(
+                        {
+                            "id": ["t1", "t2"],
+                            "x": [0.0, 1.0],
+                            "weight": expected.to_numpy(),
+                        },
+                        index=target_index,
+                    ),
+                    id_column="id",
+                    weight_column="weight",
+                )
+
+                fitted = BalanceFrame(sample=sample, target=target).fit(
+                    method="ipw", model=DummyClassifier(), transformations=None
+                )
+
+                np.testing.assert_allclose(
+                    fitted.predict_proba(on="sample"), [0.5, 0.5], rtol=1e-12, atol=0.0
+                )
+                pd.testing.assert_series_equal(
+                    balance_util._assert_type(fitted.weight_series),
+                    expected,
+                    rtol=1e-12,
+                    atol=0.0,
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(), expected, rtol=1e-12, atol=0.0
+                )
+
+    def test_weights_from_link_scales_before_raw_weights_overflow_or_underflow(
+        self,
+    ) -> None:
+        for sample_scale, link_offset in ((1e300, -36.0), (1e-310, 36.0)):
+            for trim_ratio in (None, 1.0):
+                with self.subTest(sample_scale=sample_scale, trim_ratio=trim_ratio):
+                    sample = pd.Series(
+                        [sample_scale, 2 * sample_scale, 0.0],
+                        index=[7, 7, 9],
+                        name="survey_weight",
+                    )
+                    link = np.array([link_offset, link_offset + 1.0, link_offset])
+                    relative = np.array([1.0, 2 * np.exp(-1.0), 0.0])
+                    if trim_ratio is not None:
+                        relative = np.minimum(relative, relative.mean() * trim_ratio)
+                    expected = pd.Series(
+                        9 * relative / relative.sum(),
+                        index=sample.index,
+                        name=sample.name,
+                    )
+                    result = balance_ipw.weights_from_link(
+                        link,
+                        False,
+                        sample,
+                        pd.Series([3.0, 6.0]),
+                        weight_trimming_mean_ratio=trim_ratio,
+                    )
+                    pd.testing.assert_series_equal(
+                        result, expected, rtol=2e-13, atol=0.0
+                    )
+
+        # A share smaller than the smallest float can still have a finite
+        # nonzero weight when applied to a large target total.
+        sample = pd.Series([1e300, 1e-110])
+        result = balance_ipw.weights_from_link(
+            np.zeros(2), False, sample, pd.Series([1e300])
+        )
+        pd.testing.assert_series_equal(result, sample, rtol=2e-13, atol=0.0)
 
     def test_ipw_input_validation(self) -> None:
         """Test that IPW properly validates input parameters and raises appropriate errors.

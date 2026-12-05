@@ -77,6 +77,28 @@
   Frequency tables and categorical plots normalize weights whose total is too
   large to add up directly. Results for ordinary inputs are unchanged.
 
+- **Numerical change:** **IPW weights sum to the target total at extreme
+  weight scales.** This holds when weights are tiny or huge, when sample and
+  target weights differ greatly in size, and when a propensity score is
+  extreme. Cross-validation works with fewer than 10 rows and keeps a model
+  that is exactly one standard error from the best one. When too few rows
+  have positive weight for cross-validation, IPW warns and uses the strongest
+  penalty.
+
+- **Raking accepts explicit zero-weight categories in target margins.**
+  Sample rows in a category with a zero target total get weight 0 instead of
+  raising an error. The rows that keep these categories count toward
+  `target_margins_max_length`. Unequal margin totals are rejected even when
+  they are very small, and margins with many fractional categories no longer
+  fail with an overflow error.
+
+- **Numerical change:** **Raking and poststratification trim only rows that
+  carry weight.** Rows with zero design weight, rows in cells with zero target
+  mass, and (with `strict_matching=False`) rows in cells missing from the
+  target stay at zero during fitting and replay. Trimming limits (mean ratio
+  and percentiles) are computed from the remaining rows, so results change
+  when such rows exist, including with upper-only trimming.
+
 - **Distribution diagnostics handle covariates named `prop` or `dataset`.**
   `relative_frequency_table()` names the category column `category` when the
   covariate is called `prop` (it used to fail), and categorical plots of a

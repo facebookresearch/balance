@@ -204,6 +204,32 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
         self.assertAlmostEqual(scaled.sum(), 12.0, delta=EPSILON)
         self.assertEqual(scaled.name, "w")
 
+    def test_trim_weights_preserves_representable_subnormal_output(self) -> None:
+        weights = pd.Series(
+            [1e308, 2e-16, 0.0], index=[11, 5, 23], name="survey_weight"
+        )
+        expected = pd.Series(
+            [2.0, np.nextafter(0.0, 1.0), 0.0], index=weights.index, name=weights.name
+        )
+
+        for keep_sum in (False, True):
+            with self.subTest(keep_sum=keep_sum):
+                scaled = trim_weights(
+                    weights, keep_sum_of_weights=keep_sum, target_sum_weights=2.0
+                )
+                pd.testing.assert_series_equal(scaled, expected, check_exact=True)
+
+    def test_trim_weights_rescales_to_largest_finite_target(self) -> None:
+        largest = np.finfo(np.float64).max
+        weights = pd.Series([2.8490014909433037], index=[42], name="survey_weight")
+
+        scaled = trim_weights(
+            weights, keep_sum_of_weights=False, target_sum_weights=largest
+        )
+
+        expected = pd.Series([largest], index=weights.index, name=weights.name)
+        pd.testing.assert_series_equal(scaled, expected, check_exact=True)
+
     def test_trim_weights_target_sum_zero_raises(self) -> None:
         """Scaling to a target sum fails when trimmed weights sum to zero."""
 

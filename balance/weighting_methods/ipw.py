@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from typing import Any, cast, Dict, List, Tuple, Union
 
 import numpy as np
@@ -21,6 +22,7 @@ from balance.stats_and_plots.weights_stats import design_effect
 from balance.util import _assert_type
 from balance.utils.model_matrix import build_design_matrix
 from scipy.sparse import csc_matrix, csr_matrix, issparse
+from scipy.special import logsumexp
 from sklearn.base import ClassifierMixin, clone
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
@@ -204,6 +206,17 @@ def _convert_to_dense_array(
     return X_matrix
 
 
+def _valid_cv_folds(
+    y: np.ndarray, model_weights: np.ndarray, foldids: np.ndarray
+) -> list[int]:
+    """Select positive-weight folds when each class can be trained and held out."""
+    positive = model_weights > 0
+    for label in (0, 1):
+        if np.unique(foldids[positive & (y == label)]).size < 2:
+            return []
+    return [int(fold) for fold in np.unique(foldids[positive])]
+
+
 def calc_dev(
     X_matrix: csr_matrix,
     y: np.ndarray,
@@ -211,7 +224,7 @@ def calc_dev(
     model_weights: np.ndarray,
     foldids: np.ndarray,
 ) -> Tuple[float, float]:
-    """10 fold cross validation to calculate holdout deviance.
+    """Calculate holdout deviance for the supplied cross-validation folds.
 
     Args:
         X_matrix (csr_matrix): Model matrix,
@@ -221,7 +234,9 @@ def calc_dev(
         foldids (np.ndarray): Vector of cross-validation fold indices.
 
     Returns:
-        float, float: mean and standard deviance of holdout deviance.
+        float, float: Mean and standard error of holdout deviance. If either
+        class lacks positive-weight rows in at least two folds, returns NaN
+        for both because that class cannot be both trained and held out.
 
     Examples:
     .. code-block:: python
@@ -239,9 +254,13 @@ def calc_dev(
         dev_mean > 0
         # True
     """
-    cv_dev = [0.0 for _ in range(10)]
+    valid_folds = _valid_cv_folds(y, model_weights, foldids)
+    n_folds = len(valid_folds)
+    if n_folds < 2:
+        return np.nan, np.nan
 
-    for i in range(10):
+    cv_dev = []
+    for i in valid_folds:
         X_train = X_matrix[foldids != i, :]
         X_test = X_matrix[foldids == i, :]
         y_train = y[foldids != i]
@@ -251,14 +270,14 @@ def calc_dev(
         # pyre-ignore[16]: ClassifierMixin has fit method at runtime
         model_fit = model.fit(X_train, y_train, sample_weight=model_weights_train)
         pred_test = model_fit.predict_proba(X_test)[:, 1]
-        cv_dev[i] = _compute_deviance(
-            y_test, pred_test, model_weights_test, labels=[0, 1]
+        cv_dev.append(
+            _compute_deviance(y_test, pred_test, model_weights_test, labels=[0, 1])
         )
 
-    logger.debug(
-        f"dev_mean: {np.mean(cv_dev)}, dev_sd: {np.std(cv_dev, ddof=1) / np.sqrt(10)}"
-    )
-    return np.mean(cv_dev), np.std(cv_dev, ddof=1) / np.sqrt(10)
+    dev_mean = float(np.mean(cv_dev))
+    dev_sd = float(np.std(cv_dev, ddof=1) / np.sqrt(n_folds))
+    logger.debug("dev_mean: %s, dev_sd: %s", dev_mean, dev_sd)
+    return dev_mean, dev_sd
 
 
 # TODO: consider add option to normalize weights to sample size
@@ -271,12 +290,13 @@ def weights_from_link(
     weight_trimming_percentile: float | None = None,
     keep_sum_of_weights: bool = True,
 ) -> pd.Series:
-    """Transform link predictions into weights, by exponentiating them, and optionally balancing the classes and trimming
-    the weights, then normalize the weights to have sum equal to the sum of the target weights.
+    """Convert link predictions to weights, trim them, and normalize to the target total.
 
     Args:
         link (Any): link predictions
-        balance_classes (bool): whether balance_classes used
+        balance_classes (bool): Whether the model balanced the classes. Retained
+            for compatibility. The corresponding constant odds factor cancels
+            during normalization to the target total.
         sample_weights (pd.Series): vector of sample weights
         target_weights (pd.Series): vector of sample weights
         weight_trimming_mean_ratio (Union[None, float, int], optional): to be used in :func:`trim_weights`. Defaults to None.
@@ -299,19 +319,46 @@ def weights_from_link(
         # [1.0, 1.0]
     """
     link = link.reshape((link.shape[0],))
-    if balance_classes:
-        odds = np.sum(sample_weights) / np.sum(target_weights)
-        link = link + np.log(odds)
-    weights = sample_weights / np.exp(link)
-    weights = balance_adjustment.trim_weights(
+    target_total = float(target_weights.sum())
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore", under="ignore"):
+        weights = sample_weights / np.exp(link)
+
+    sample_values = sample_weights.to_numpy(dtype=float, na_value=np.nan)
+    positive = sample_values > 0
+    positive_raw = weights.to_numpy(dtype=float, na_value=np.nan)[positive]
+    float_info = np.finfo(float)
+    max_raw = positive_raw.max(initial=0.0)
+    unsafe_raw = (
+        not np.isfinite(max_raw)
+        or max_raw > float_info.max / max(len(weights), 1)
+        or positive_raw.min(initial=np.inf) < float_info.tiny * max(max_raw, 1.0)
+    )
+    if (
+        unsafe_raw
+        and 0 < target_total < np.inf
+        and np.isfinite(sample_values).all()
+        and not (sample_values < 0).any()
+        and np.isfinite(link[positive]).all()
+    ):
+        # Put the raw shares on the requested weight scale before trimming.
+        # The omitted common factor cancels in both clipping and normalization.
+        scores = np.log(sample_values[positive]) - link[positive]
+        with np.errstate(over="ignore", under="ignore"):
+            scores -= scores.max()
+            scores -= logsumexp(scores)
+            scaled_weights = np.zeros_like(sample_values)
+            scaled_weights[positive] = np.exp(scores + np.log(target_total))
+        weights = pd.Series(scaled_weights, index=weights.index, name=weights.name)
+        # Final target normalization supersedes preservation of this sum.
+        keep_sum_of_weights = False
+
+    return balance_adjustment.trim_weights(
         weights,
         weight_trimming_mean_ratio,
         weight_trimming_percentile,
         keep_sum_of_weights=keep_sum_of_weights,
+        target_sum_weights=target_total,
     )
-    # Normalize weights such that the sum will be the sum of the weights of target
-    weights = weights * np.sum(target_weights) / np.sum(weights)
-    return weights
 
 
 # TODO: Update choose_regularization function to be based on mse (instead of grid search)
@@ -551,7 +598,8 @@ def ipw(
             See add_na_indicator function. Defaults to "add_indicator".
         max_de (Optional[float], optional): upper bound for the design effect of the computed weights.
             Used for choosing the model regularization and trimming.
-            If set to None, then it uses 'lambda_1se'. Defaults to 1.5.
+            If set to None (the default), uses 'lambda_1se' when cross-validation
+            has enough usable folds, or the strongest candidate penalty otherwise.
         formula (Union[str, List[str], None], optional): The formula according to which build the model.
             In case of list of formula, the model matrix will be built in steps and
             concatenated together. Defaults to None.
@@ -918,13 +966,25 @@ def ipw(
             "sample or target are empty from unknown reason"
         )
 
+    model_target_weights = target_weights
     if balance_classes:
-        odds = np.sum(sample_weights) / np.sum(target_weights)
-    else:
-        odds = 1
-    logger.debug(f"odds for balancing classes: {odds}")
-
-    model_weights = np.concatenate((sample_weights, target_weights * odds))
+        model_target_weights = balance_adjustment.trim_weights(
+            target_weights,
+            keep_sum_of_weights=False,
+            target_sum_weights=float(sample_weights.sum()),
+        )
+    model_weights = np.concatenate((sample_weights, model_target_weights))
+    if custom_model is None:
+        # The default penalty is scaled by the weight total, so fitting on a
+        # unit weight scale leaves the solution unchanged. Rescale only weights
+        # whose squares could overflow or underflow, so ordinary fits (and the
+        # stored model's `C`) stay exactly as before.
+        max_model_weight = float(np.max(model_weights))
+        if np.isfinite(max_model_weight) and (
+            max_model_weight >= 2.0**256 or 0 < max_model_weight <= 2.0**-256
+        ):
+            # Scale by a power of two so the rescaling itself is exact.
+            model_weights = np.ldexp(model_weights, -math.frexp(max_model_weight)[1])
 
     logger.debug(f"X_matrix shape: {X_matrix.shape}")
     logger.debug(f"y input shape: {y.shape}")
@@ -934,6 +994,8 @@ def ipw(
 
     foldids = np.resize(range(10), y.shape[0])
     rng.shuffle(foldids)
+    cv_requested = max_de is None and num_lambdas > 1 and custom_model is None
+    use_cv = cv_requested and len(_valid_cv_folds(y, model_weights, foldids)) >= 2
     logger.debug(
         f"foldid frequency table {pd.crosstab(index=foldids, columns='count')}"
     )
@@ -975,6 +1037,11 @@ def ipw(
         X_matrix = csr_matrix(X_matrix)
 
         lambdas = np.logspace(np.log10(lambda_max), np.log10(lambda_min), num_lambdas)
+        if cv_requested and not use_cv:
+            logger.warning(
+                "Too few usable CV folds for lambda_1se; fitting with lambda_max."
+            )
+            lambdas = lambdas[:1]
 
         # Using L2 regression since L1 is too slow. Observed "lbfgs" was the most computationally efficient solver.
         # NOTE: default uses "penalty": "l2", for sklearn < 1.18
@@ -1029,7 +1096,7 @@ def ipw(
                 logger.debug(
                     f"iter {i}: lambda: {lambdas[i]}, dev: {dev[i]}, prop_dev: {prop_dev[i]}"
                 )
-            elif num_lambdas > 1:
+            elif use_cv:
                 dev_mean, dev_sd = calc_dev(X_matrix, y, lr, model_weights, foldids)
                 logger.debug(
                     f"iter {i}: lambda: {lambdas[i]}, cv_dev: {dev_mean}, dev_diff: {dev_mean - dev[i]}, prop_dev: {prop_dev[i]}"
@@ -1115,7 +1182,7 @@ def ipw(
         best_s_index = regularisation_perf["best"]["s_index"]
         weight_trimming_mean_ratio = regularisation_perf["best"]["trim"]
         weight_trimming_percentile = None
-    elif num_lambdas > 1 and custom_model is None:  # using_default_logistic
+    elif use_cv:
         # Cross-validation procedure
         logger.info("Starting model selection")
 
@@ -1127,12 +1194,8 @@ def ipw(
         # 'the most regularized model such that the cross-validated error is within one standard error of the minimum.'
         best_s_index = np.argmax(
             [
-                (
-                    l
-                    if (loss is not np.nan) and (loss < min_dev_mean + min_dev_sd)
-                    else 0
-                )
-                for loss, l in zip(cv_dev_mean, lambdas)
+                penalty if loss <= min_dev_mean + min_dev_sd else 0
+                for loss, penalty in zip(cv_dev_mean, lambdas)
             ]
         )
 
@@ -1181,9 +1244,7 @@ def ipw(
     performance["null_deviance"] = null_dev
     performance["deviance"] = dev[best_s_index]
     performance["prop_dev_explained"] = prop_dev[best_s_index]
-    if (
-        max_de is None and num_lambdas > 1 and custom_model is None
-    ):  # using_default_logistic
+    if use_cv:
         performance["cv_dev_mean"] = cv_dev_mean[best_s_index]
         performance["lambda_min"] = lambdas[min_s_index]
         performance["min_cv_dev_mean"] = cv_dev_mean[min_s_index]

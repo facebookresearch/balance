@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import Any
 
 import pandas as pd
 from balance import BalanceFrame, SampleFrame
@@ -14,6 +15,80 @@ from balance.util import _assert_type
 
 
 class WeightingZeroSupportTrimmingTest(unittest.TestCase):
+    def test_lower_trimming_preserves_zero_target_support_in_fit_and_replay(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1", "s2"],
+                "a": ["a", "a", "b"],
+                "b": ["x", "y", "x"],
+                "weight": [1.0, 1.0, 1.0],
+            },
+            index=pd.Index([10, 10, 20]),
+        )
+        target = sample.assign(id=["t0", "t1", "t2"], weight=[1.0, 1.0, 0.0])
+        expected = pd.Series([1.0, 1.0, 0.0], index=sample.index, name="weight")
+        cases: list[tuple[str, pd.DataFrame, dict[str, Any]]] = [
+            ("rake", target, {}),
+            ("poststratify", target.iloc[:2], {"strict_matching": False}),
+        ]
+        for method, target_df, options in cases:
+            with self.subTest(method=method):
+                sample_frame = SampleFrame.from_frame(sample)
+                target_frame = SampleFrame.from_frame(target_df)
+                fitted = BalanceFrame(sample=sample_frame, target=target_frame).fit(
+                    method=method,
+                    transformations=None,
+                    weight_trimming_percentile=(0.1, 0.0),
+                    **options,
+                )
+                pd.testing.assert_series_equal(
+                    _assert_type(fitted.weight_series), expected
+                )
+                pd.testing.assert_series_equal(fitted.predict_weights(), expected)
+                holdout = SampleFrame.from_frame(
+                    sample.iloc[::-1].assign(id=["h0", "h1", "h2"])
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(
+                        data=BalanceFrame(sample=holdout, target=target_frame)
+                    ),
+                    expected.iloc[::-1],
+                )
+
+    def test_lower_trimming_keeps_zero_design_weight_rows_at_zero(self) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1", "s2", "s3", "s4", "s5"],
+                "a": ["a", "a", "a", "b", "b", "b"],
+                "b": ["x", "y", "x", "y", "x", "y"],
+                "weight": [0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            }
+        )
+        target = pd.DataFrame(
+            {
+                "id": ["t0", "t1", "t2", "t3"],
+                "a": ["a", "a", "b", "b"],
+                "b": ["x", "y", "x", "y"],
+                "weight": [1.0, 1.0, 1.0, 1.0],
+            }
+        )
+        for method in ("rake", "poststratify"):
+            with self.subTest(method=method):
+                fitted = BalanceFrame(
+                    sample=SampleFrame.from_frame(sample),
+                    target=SampleFrame.from_frame(target),
+                ).fit(
+                    method=method,
+                    transformations=None,
+                    weight_trimming_percentile=(0.2, 0.0),
+                )
+                weights = _assert_type(fitted.weight_series)
+                self.assertEqual(weights.iloc[0], 0.0)
+                self.assertAlmostEqual(weights.sum(), 4.0)
+                self.assertEqual(fitted.predict_weights().iloc[0], 0.0)
+
     def test_trim_excludes_zero_sample_mass_cells_in_fit_and_replay(self) -> None:
         sample = pd.DataFrame(
             {
