@@ -12,6 +12,8 @@ from __future__ import (
     unicode_literals,
 )
 
+import warnings
+
 import balance
 import balance.testutil
 import numpy as np
@@ -388,6 +390,24 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
                 )
                 self.assertEqual(int(fitted_source["key"].iloc[0]), large)
                 self.assertEqual(fitted_target["key"].iloc[0], float(large))
+
+    def test_apply_transformations_preserves_ordered_interval_categories(self) -> None:
+        bins = [0.0, 0.3, 0.6, 1.0]
+        source = pd.DataFrame(
+            {"key": pd.cut([0.8, np.nan, 0.1], bins)}, index=[4, 1, 4]
+        )
+        target = pd.DataFrame(
+            {"key": pd.cut([0.4, 0.1, np.nan], bins)}, index=[4, 2, 4]
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            fitted_source, fitted_target = apply_transformations(
+                (source, target), {"key": lambda values: values}
+            )
+
+        pd.testing.assert_frame_equal(fitted_source, source)
+        pd.testing.assert_frame_equal(fitted_target, target)
 
     def test_default_transformations_preserve_large_integers_below_bin_count(
         self,

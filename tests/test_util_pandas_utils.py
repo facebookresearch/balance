@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import warnings
 from copy import deepcopy
+from typing import Callable
+from unittest.mock import patch
 
 import balance.testutil
 import numpy as np
@@ -377,6 +379,31 @@ class TestUtil(
         result = _safe_groupby_apply(df, "group", len)
         expected = pd.Series([2, 2, 1], index=pd.Index(["A", "B", "C"], name="group"))
         pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_filters_both_pandas_warning_categories(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
+
+        for category in (DeprecationWarning, FutureWarning):
+
+            def apply(aggregate: Callable[[pd.DataFrame], float]) -> pd.Series:
+                warnings.warn(
+                    "DataFrameGroupBy.apply operated on the grouping columns. "
+                    "This behavior is deprecated.",
+                    category,
+                    stacklevel=2,
+                )
+                return pd.Series([aggregate(frame)], index=expected.index)
+
+            with (
+                self.subTest(category=category.__name__),
+                patch.object(frame, "groupby") as groupby,
+                warnings.catch_warnings(),
+            ):
+                groupby.return_value.apply.side_effect = apply
+                warnings.simplefilter("error")
+                result = _safe_groupby_apply(frame, "group", lambda x: x["value"].sum())
+                pd.testing.assert_series_equal(result, expected)
 
     def test_safe_groupby_apply_preserves_callback_warnings(self) -> None:
         frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})

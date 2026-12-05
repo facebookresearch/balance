@@ -28,6 +28,7 @@ from balance.utils.input_validation import (
     choose_variables,
 )
 from balance.utils.pandas_utils import (
+    _concat_rows,
     _make_df_column_names_unique,
     _sorted_unique_categories,
 )
@@ -590,7 +591,7 @@ def _concat_frames(
         return sample_df.copy()
     if sample_df.empty:
         return target_df.copy()
-    return pd.concat((sample_df, target_df))
+    return _concat_rows((sample_df, target_df))
 
 
 def _prepare_input_model_matrix(

@@ -16,7 +16,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from balance import util as balance_util
-from balance.utils.pandas_utils import _integer_values_lose_precision
+from balance.utils.pandas_utils import _concat_rows, _integer_values_lose_precision
 from balance.weighting_methods import (
     adjust_null as balance_adjust_null,
     cbps as balance_cbps,
@@ -548,7 +548,7 @@ def default_transformations(
 
 def _concat_for_transformations(dfs: Tuple[pd.DataFrame, ...]) -> pd.DataFrame:
     """Combine frames by position, boxing integer columns only when promotion is lossy."""
-    combined = pd.concat(dfs, ignore_index=True)
+    combined = _concat_rows(dfs, ignore_index=True)
     if not combined.columns.is_unique:
         return combined
     for column, dtype in combined.dtypes.items():

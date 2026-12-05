@@ -440,6 +440,30 @@ def _safe_fillna_and_infer(
     return result
 
 
+def _concat_rows(
+    frames: tuple[pd.DataFrame, ...], *, ignore_index: bool = False
+) -> pd.DataFrame:
+    """Concatenate rows without a spurious pandas interval hashing warning."""
+    if len(frames) < 2 or not any(
+        isinstance(dtype, pd.CategoricalDtype)
+        and isinstance(dtype.categories, pd.IntervalIndex)
+        for frame in frames
+        for dtype in frame.dtypes
+    ):
+        return pd.concat(frames, ignore_index=ignore_index)
+
+    # pandas 2.3 can warn while falling back to string hashing to compare
+    # interval category dtypes. The comparison still preserves the categories.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"^invalid value encountered in cast$",
+            category=RuntimeWarning,
+            module=r"^pandas\.core\.util\.hashing$",
+        )
+        return pd.concat(frames, ignore_index=ignore_index)
+
+
 def _safe_groupby_apply(
     data: pd.DataFrame,
     groupby_cols: str | list[str],
@@ -455,13 +479,15 @@ def _safe_groupby_apply(
     Returns:
         Result of groupby apply operation
     """
-    # Pandas 2.2 warns that the default for group columns changes in 3.0.
+    # Pandas releases categorize this grouping-column warning differently.
+    # Keep each release's grouping behavior and handle both warning categories.
     with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=r"DataFrameGroupBy\.apply operated on the grouping columns\.",
-            category=DeprecationWarning,
-        )
+        for category in (DeprecationWarning, FutureWarning):
+            warnings.filterwarnings(
+                "ignore",
+                message=r"DataFrameGroupBy\.apply operated on the grouping columns\.",
+                category=category,
+            )
         return cast(pd.Series, data.groupby(groupby_cols).apply(apply_func))
 
 

@@ -18,6 +18,11 @@
 
 ## Bug Fixes
 
+- **CLI batch diagnostics work on pandas 2.3.** Weighted comparisons handle
+  both warning categories pandas uses for the grouping-column deprecation.
+  Transformations and model matrices also preserve interval categoricals when
+  concatenating input frames on pandas 2.3.
+
 - **The CLI rejects a shared destination for weights and diagnostics.** It
   checks both paths before writing either file, including when different names
   refer to the same file.
