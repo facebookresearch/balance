@@ -105,8 +105,16 @@
     <span class="n">ratios</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Match row keys while preserving the original row positions and scalar types."""</span>
+    <span class="c1"># pandas 2.x warns when it infers an index type (such as intervals) from</span>
+    <span class="c1"># object keys.</span>
     <span class="n">levels</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="n">_exact_cell_index</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">variable</span><span class="p">],</span> <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+        <span class="n">_exact_cell_index</span><span class="p">(</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span>
+                <span class="n">sample</span><span class="p">[</span><span class="n">variable</span><span class="p">],</span>
+                <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span> <span class="k">if</span> <span class="n">sample</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span><span class="o">.</span><span class="n">dtype</span> <span class="o">==</span> <span class="nb">object</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+                <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">)</span>
         <span class="k">for</span> <span class="n">variable</span> <span class="ow">in</span> <span class="n">variables</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">variables</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>

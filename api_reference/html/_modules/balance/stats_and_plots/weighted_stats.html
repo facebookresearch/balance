@@ -198,23 +198,53 @@
         <span class="k">return</span> <span class="n">math</span><span class="o">.</span><span class="n">inf</span> <span class="k">if</span> <span class="n">result</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">inf</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_promote_values_for_arithmetic</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Hold real columns in at least double precision for vectorized moments.</span>
+
+<span class="sd">    Subtracting a float64 mean from a float32 column can keep float32</span>
+<span class="sd">    residuals (NumPy 1.x does for NumPy columns, and pandas does for nullable</span>
+<span class="sd">    ``Float32`` columns), and their squares overflow above about 1.8e19.</span>
+<span class="sd">    """</span>
+    <span class="n">narrow</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">i</span>
+        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">dtypes</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_complex_dtype</span><span class="p">(</span><span class="n">dtype</span><span class="p">)</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_float_dtype</span><span class="p">(</span><span class="n">dtype</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">dtype</span><span class="p">,</span> <span class="s2">"itemsize"</span><span class="p">,</span> <span class="mi">8</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">8</span>
+        <span class="p">)</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">narrow</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">values</span>
+    <span class="n">promoted</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">narrow</span><span class="p">:</span>
+        <span class="n">column</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="n">i</span><span class="p">]</span>
+        <span class="n">nullable</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_extension_array_dtype</span><span class="p">(</span><span class="n">column</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+        <span class="n">promoted</span><span class="o">.</span><span class="n">isetitem</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">column</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">"Float64"</span> <span class="k">if</span> <span class="n">nullable</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">promoted</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_weighted_moment</span><span class="p">(</span>
     <span class="n">values</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">moment</span><span class="p">:</span> <span class="n">_Moment</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Compute a weighted moment using the positive observed mass of each column."""</span>
     <span class="n">arithmetic_weights</span> <span class="o">=</span> <span class="n">_promote_weights_for_arithmetic</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>
+    <span class="n">arithmetic_values</span> <span class="o">=</span> <span class="n">_promote_values_for_arithmetic</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
     <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
         <span class="n">observed_weights</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span>
         <span class="n">totals</span> <span class="o">=</span> <span class="n">observed_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
-        <span class="n">means</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">totals</span>
+        <span class="n">means</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">arithmetic_values</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">totals</span>
+        <span class="p">)</span>
         <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance"</span><span class="p">:</span>
             <span class="n">correction</span> <span class="o">=</span> <span class="n">totals</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">observed_weights</span><span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
             <span class="n">weighted_squares</span> <span class="o">=</span> <span class="p">(</span>
-                <span class="p">(</span><span class="n">values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span><span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span>
+                <span class="p">(</span><span class="n">arithmetic_values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span>
+                <span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+                <span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span>
             <span class="p">)</span>
             <span class="n">result</span> <span class="o">=</span> <span class="p">(</span><span class="n">totals</span> <span class="o">/</span> <span class="n">correction</span><span class="p">)</span> <span class="o">*</span> <span class="n">weighted_squares</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
         <span class="k">elif</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance_of_mean"</span><span class="p">:</span>
-            <span class="n">weighted_residuals</span> <span class="o">=</span> <span class="p">(</span><span class="n">values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span>
+            <span class="n">weighted_residuals</span> <span class="o">=</span> <span class="p">(</span><span class="n">arithmetic_values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span>
                 <span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span>
             <span class="p">)</span>
             <span class="n">result</span> <span class="o">=</span> <span class="n">weighted_residuals</span><span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">totals</span><span class="o">**</span><span class="mi">2</span>

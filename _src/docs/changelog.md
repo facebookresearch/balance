@@ -110,7 +110,9 @@ hide_title: true
   Variances also stay accurate when one weight is far larger than the rest.
   The variance of a single observation is now always missing, never `inf`.
   Frequency tables and categorical plots normalize weights whose total is too
-  large to add up directly. Results for ordinary inputs are unchanged.
+  large to add up directly. Variances of `float32` columns, including pandas'
+  nullable `Float32`, no longer overflow under NumPy 1.x or 2.x. Results for
+  ordinary inputs are unchanged.
 
 - **Numerical change:** **IPW weights sum to the target total at extreme
   weight scales.** This holds when weights are tiny or huge, when sample and
