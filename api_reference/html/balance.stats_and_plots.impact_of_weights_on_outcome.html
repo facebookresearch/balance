@@ -135,9 +135,8 @@ outcome       2.0     4.667      2.667         -4.922         10.256   1.512    
 <dt class="sig sig-object py" id="balance.stats_and_plots.impact_of_weights_on_outcome.weights_impact_on_outcome_ss">
 <span class="sig-prename descclassname"><span class="pre">balance.stats_and_plots.impact_of_weights_on_outcome.</span></span><span class="sig-name descname"><span class="pre">weights_impact_on_outcome_ss</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">y</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">ndarray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w0</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">ndarray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w1</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">ndarray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">method</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'t_test'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conf_level</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.95</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Series</span></span></span><a class="reference internal" href="_modules/balance/stats_and_plots/impact_of_weights_on_outcome.html#weights_impact_on_outcome_ss"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.stats_and_plots.impact_of_weights_on_outcome.weights_impact_on_outcome_ss" title="Link to this definition">¶</a></dt>
 <dd><p>Evaluate whether weighting changes the outcome by testing y*w0 vs y*w1.</p>
-<p>Note: Weights are normalized to have mean 1 before computing the weighted
-products. In the balance package, weights are typically normalized to sum
-to the sample size, so this additional normalization ensures comparability.</p>
+<p>Outcome and weight vectors are paired by position. Weights are normalized
+to mean 1 across the retained observations before computing weighted products.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -145,7 +144,8 @@ to the sample size, so this additional normalization ensures comparability.</p>
 <li><p><strong>w0</strong> – Baseline weights.</p></li>
 <li><p><strong>w1</strong> – Alternative weights.</p></li>
 <li><p><strong>method</strong> – Statistical test to use (“t_test”).</p></li>
-<li><p><strong>conf_level</strong> – Confidence level for the mean difference interval.</p></li>
+<li><p><strong>conf_level</strong> – Confidence level for the mean difference interval, strictly
+between 0 and 1.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -175,12 +175,12 @@ method=”t_test”,</p>
 print(result.round(3).to_string())</p>
 </div></blockquote>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>mean_yw0         2.500
-mean_yw1         4.000
-mean_diff        1.500
-diff_ci_lower   -1.547
-diff_ci_upper    4.547
-t_stat           1.567
-p_value          0.215
+mean_yw1         2.667
+mean_diff        0.167
+diff_ci_lower   -1.482
+diff_ci_upper    1.816
+t_stat           0.322
+p_value          0.769
 n                4.000
 </pre></div>
 </div>

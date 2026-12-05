@@ -78,6 +78,116 @@ hide_title: true
 - **Model matrices, rare-level lumping, and CLI batching work on pandas 1.5.**
   Single-column batches preserve their original key values.
 
+- **Model matrices accept a categorical column that already has an unused
+  `_NA` level.** `model_matrix()`, `covars().model_matrix()`, and IPW without
+  transformations previously failed with "new categories must not include old
+  categories". Missing entries now use the existing `_NA` level and are marked
+  in the indicator column.
+
+- **`keep_only_some_rows_columns()` applies a row expression once to each
+  sample.** An expression that depends on the index or on other rows (such as
+  `index >= 1` or `x > x.mean()`) could be applied twice and remove extra
+  rows. Filtered frames now keep their original row labels instead of
+  renumbering rows from 0, so cached IPW predictions stay paired with the
+  correct respondents.
+
+- **Transferred IPW models score new rows that reuse training index labels.**
+  After `set_fitted_model()`, `predict_proba()` and `design_matrix()` could
+  return the training rows' values when the new rows had the same labels (for
+  example, both indexed from 0). They now return values for the new rows.
+  `set_fitted_model(inplace=True)` also keeps the target's design weights when
+  the responder and target are the same SampleFrame.
+
+- **Failed weight changes leave the sample unchanged.** When `set_weights()`
+  rejects new weights, the existing weights stay exactly as they were (large
+  integer weights used to be converted to floats and change). A failed
+  `trim()` no longer leaves a `weight_pre_adjust` column behind.
+
+- **Numerical change:** **Weighted means, variances, and Kish design effects
+  no longer overflow.** Large integer values or weights used to wrap around
+  silently and give wrong results, such as a negative mean or a design effect
+  below 1; very large or very small floating-point inputs gave `inf` or `NaN`.
+  Variances also stay accurate when one weight is far larger than the rest.
+  The variance of a single observation is now always missing, never `inf`.
+  Frequency tables and categorical plots normalize weights whose total is too
+  large to add up directly. Results for ordinary inputs are unchanged.
+
+- **Numerical change:** **IPW weights sum to the target total at extreme
+  weight scales.** This holds when weights are tiny or huge, when sample and
+  target weights differ greatly in size, and when a propensity score is
+  extreme. Cross-validation works with fewer than 10 rows and keeps a model
+  that is exactly one standard error from the best one. When too few rows
+  have positive weight for cross-validation, IPW warns and uses the strongest
+  penalty.
+
+- **Raking accepts explicit zero-weight categories in target margins.**
+  Sample rows in a category with a zero target total get weight 0 instead of
+  raising an error. The rows that keep these categories count toward
+  `target_margins_max_length`. Unequal margin totals are rejected even when
+  they are very small, and margins with many fractional categories no longer
+  fail with an overflow error.
+
+- **Numerical change:** **Raking and poststratification trim only rows that
+  carry weight.** Rows with zero design weight, rows in cells with zero target
+  mass, and (with `strict_matching=False`) rows in cells missing from the
+  target stay at zero during fitting and replay. Trimming limits (mean ratio
+  and percentiles) are computed from the remaining rows, so results change
+  when such rows exist, including with upper-only trimming.
+
+- **Numerical change:** **Outcome bootstrap refits keep each outcome's model
+  type.** A continuous outcome whose bootstrap draw contains only 0s and 1s is
+  still fit with regression; such draws used to be skipped, which biased the
+  interval. Refits keep explicit calibration and ensemble learners, and
+  `learner_from_model()` now unwraps only `CalibratedClassifierCV` (for a
+  random forest it used to return a single tree). Nullable binary labels and
+  missing nullable AIPW outcomes also work with pandas older than 2.2.
+
+- **Outcome diagnostics pair weights with outcomes by row position.**
+  Weights with duplicate index labels no longer shift against the outcomes,
+  and weights with different labels no longer raise an error. Normalization
+  works when finite weights are too large to add up directly.
+  `weights_impact_on_outcome_ss()` now raises an error when either set of
+  weights has no positive weight, instead of returning missing results. The
+  constant-weight AIPW warning now describes the unweighted residual
+  correction.
+
+- **Numerical change:** **Paired outcome tests give the same answer in any
+  outcome units.** Rescaling an outcome (for example, from dollars to cents)
+  no longer changes the paired t statistic or p-value; very small outcomes
+  used to give `NaN`, and very large ones infinite intervals. Two sets of
+  weights that differ only by a constant factor still report no difference.
+  A missing (`NaN`) confidence level raises an error.
+
+- **Distribution diagnostics handle covariates named `prop` or `dataset`.**
+  `relative_frequency_table()` names the category column `category` when the
+  covariate is called `prop` (it used to fail), and categorical plots of a
+  covariate called `dataset` show its categories instead of one bar. ASCII
+  plots no longer fail when a dataset's weights are all zero. `ks()` raises an
+  error for missing, infinite, or overflowing weights on observed values
+  instead of returning `NaN`. `asmd()`, `kld()`, `emd()`, `cvmd()`, and `ks()`
+  return `NaN` when there are no covariates to compare, instead of failing.
+
+- **`auto_spread()` checks duplicate keys with missing values.** A column
+  whose missing values repeat for one ID is no longer chosen as the key, so
+  pivoting no longer fails with "Index contains duplicate entries".
+
+- **The CLI writes CSV headers when no rows are returned.** The weights file
+  keeps the input (or `--keep_columns`) header instead of being empty, and
+  empty batched diagnostics keep their batch-key columns. When the CLI is
+  called from Python with a categorical batch column, categories without rows
+  are skipped.
+
+- **The CLI checks `--keep_row_column` and `--covariate_columns_for_diagnostics`
+  before weighting.** A missing `--keep_row_column` reports "not in input
+  columns" instead of a `KeyError`. Diagnostic columns outside
+  `--covariate_columns` are ignored with a warning; if none remain, the CLI
+  raises an error instead of failing after weighting.
+
+- **Numerical change:** **Failed CLI weighting writes missing weights.** With
+  `--succeed_on_weighting_failure`, rows whose weighting failed get blank
+  weights, as the flag's help says; they used to be written as 1. In batched
+  runs, successful batches keep their adjusted weights.
+
 - **Simulated data, IPW, and CBPS preserve the caller's NumPy random state.**
   Simulated data still use the original seeds, and IPW uses a local random
   generator for fold assignment and unset sklearn estimator seeds.
@@ -129,6 +239,10 @@ hide_title: true
 
 - **Package builds use SPDX license metadata** and include both license files.
 - **Documentation builds restore the original source pages** on success or failure.
+  Concurrent builds in the same checkout are rejected before modifying pages,
+  and the error explains how to recover after a build was killed. Missing
+  Markdown sources are reported before the build begins. If restoration
+  fails, the original pages remain available in the backup.
 
 ## Tests
 

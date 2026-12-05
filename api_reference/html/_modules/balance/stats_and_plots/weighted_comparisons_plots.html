@@ -72,7 +72,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">plotly.offline</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">offline</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">seaborn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sns</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">relative_frequency_table</span><span class="p">,</span>
+    <span class="n">_relative_frequencies</span><span class="p">,</span>
     <span class="n">weighted_quantile</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -345,10 +345,11 @@
         <span class="n">_w</span> <span class="o">=</span> <span class="n">i</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">weighted</span><span class="p">:</span>
             <span class="n">a_series</span><span class="p">,</span> <span class="n">_w</span> <span class="o">=</span> <span class="n">rm_mutual_nas</span><span class="p">(</span><span class="n">a_series</span><span class="p">,</span> <span class="n">_w</span><span class="p">)</span>
-            <span class="n">a_series</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">column</span>  <span class="c1"># rm_mutual_nas removes name, so we set it back</span>
 
-        <span class="n">df_plot_data</span> <span class="o">=</span> <span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">a_series</span><span class="p">,</span> <span class="n">w</span><span class="o">=</span><span class="n">_w</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="n">df_plot_data</span><span class="p">[</span><span class="s2">"dataset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">names</span><span class="p">[</span><span class="n">ii</span><span class="p">]</span>  <span class="c1"># a recycled column for barplot's hue.</span>
+        <span class="n">df_plot_data</span> <span class="o">=</span> <span class="n">_relative_frequencies</span><span class="p">(</span>
+            <span class="n">a_series</span><span class="p">,</span> <span class="n">_w</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
+        <span class="n">df_plot_data</span><span class="p">[</span><span class="s2">"dataset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">names</span><span class="p">[</span><span class="n">ii</span><span class="p">]</span>
 
         <span class="n">plot_data</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">df_plot_data</span><span class="p">)</span>
 
@@ -357,7 +358,7 @@
         <span class="n">title</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"barplot of covar '</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">'"</span>
 
     <span class="n">ax</span> <span class="o">=</span> <span class="n">sns</span><span class="o">.</span><span class="n">barplot</span><span class="p">(</span>
-        <span class="n">x</span><span class="o">=</span><span class="n">column</span><span class="p">,</span>
+        <span class="n">x</span><span class="o">=</span><span class="s2">"category"</span><span class="p">,</span>
         <span class="n">y</span><span class="o">=</span><span class="s2">"prop"</span><span class="p">,</span>
         <span class="n">hue</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span>
         <span class="n">data</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">plot_data</span><span class="p">),</span>
@@ -366,6 +367,7 @@
         <span class="n">saturation</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
         <span class="n">alpha</span><span class="o">=</span><span class="mf">0.6</span><span class="p">,</span>
     <span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">ylim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">ax</span><span class="o">.</span><span class="n">set_ylim</span><span class="p">(</span><span class="n">ylim</span><span class="p">)</span>
@@ -690,21 +692,15 @@
     <span class="n">target_weights</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="n">dfs</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
 
-    <span class="n">target_props</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">column</span><span class="p">,</span> <span class="n">target_weights</span><span class="p">)</span>
-        <span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">column</span><span class="p">)[</span><span class="s2">"prop"</span><span class="p">]</span>
-        <span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"prop_target"</span><span class="p">)</span>
+    <span class="n">target_props</span> <span class="o">=</span> <span class="n">_relative_frequencies</span><span class="p">(</span><span class="n">target</span><span class="p">[</span><span class="n">column</span><span class="p">],</span> <span class="n">target_weights</span><span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span>
+        <span class="s2">"prop_target"</span>
     <span class="p">)</span>
 
     <span class="k">for</span> <span class="n">ii</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">dfs</span><span class="p">):</span>
         <span class="n">d</span> <span class="o">=</span> <span class="n">i</span><span class="p">[</span><span class="s2">"df"</span><span class="p">]</span>
         <span class="n">_w</span> <span class="o">=</span> <span class="n">i</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span>
 
-        <span class="n">sample_props</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">column</span><span class="p">,</span> <span class="n">_w</span><span class="p">)</span>
-            <span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">column</span><span class="p">)[</span><span class="s2">"prop"</span><span class="p">]</span>
-            <span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"prop_sample"</span><span class="p">)</span>
-        <span class="p">)</span>
+        <span class="n">sample_props</span> <span class="o">=</span> <span class="n">_relative_frequencies</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="n">column</span><span class="p">],</span> <span class="n">_w</span><span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"prop_sample"</span><span class="p">)</span>
         <span class="n">categories</span> <span class="o">=</span> <span class="n">sample_props</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">target_props</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
         <span class="n">sample_points</span> <span class="o">=</span> <span class="n">sample_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">categories</span><span class="p">,</span> <span class="n">fill_value</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
         <span class="n">target_points</span> <span class="o">=</span> <span class="n">target_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">categories</span><span class="p">,</span> <span class="n">fill_value</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
@@ -1291,20 +1287,13 @@
             <span class="c1"># Cast once at the start of the loop for type safety</span>
             <span class="n">sample_name</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">SampleName</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
 
-            <span class="n">df_plot_data</span> <span class="o">=</span> <span class="n">relative_frequency_table</span><span class="p">(</span>
-                <span class="n">dict_of_dfs</span><span class="p">[</span><span class="n">name</span><span class="p">],</span>
-                <span class="n">variable</span><span class="p">,</span>
-                <span class="p">(</span>
-                    <span class="n">dict_of_dfs</span><span class="p">[</span><span class="n">name</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]</span>
-                    <span class="k">if</span> <span class="s2">"weight"</span> <span class="ow">in</span> <span class="n">dict_of_dfs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">columns</span>
-                    <span class="k">else</span> <span class="kc">None</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="n">plotted_categories</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">df_plot_data</span><span class="p">[</span><span class="n">variable</span><span class="p">])</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="n">dict_of_dfs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+            <span class="n">proportions</span> <span class="o">=</span> <span class="n">_relative_frequencies</span><span class="p">(</span><span class="n">frame</span><span class="p">[</span><span class="n">variable</span><span class="p">],</span> <span class="n">frame</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight"</span><span class="p">))</span>
+            <span class="n">plotted_categories</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">proportions</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">to_series</span><span class="p">())</span>
 
             <span class="n">variable_specific_dict_of_plots</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">go</span><span class="o">.</span><span class="n">Bar</span><span class="p">(</span>
-                <span class="n">x</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">df_plot_data</span><span class="p">[</span><span class="n">variable</span><span class="p">]),</span>
-                <span class="n">y</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">df_plot_data</span><span class="p">[</span><span class="s2">"prop"</span><span class="p">]),</span>
+                <span class="n">x</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">proportions</span><span class="o">.</span><span class="n">index</span><span class="p">),</span>
+                <span class="n">y</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">proportions</span><span class="p">),</span>
                 <span class="n">marker</span><span class="o">=</span><span class="p">{</span>
                     <span class="s2">"color"</span><span class="p">:</span> <span class="n">_plotly_marker_color</span><span class="p">(</span>
                         <span class="n">sample_name</span><span class="p">,</span> <span class="n">only_self_and_target</span><span class="p">,</span> <span class="s2">"color"</span>

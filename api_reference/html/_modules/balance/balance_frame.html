@@ -215,6 +215,16 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="o">=</span> <span class="n">responder</span><span class="o">.</span><span class="n">_outcome_model</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_df_dtypes</span> <span class="o">=</span> <span class="n">responder</span><span class="o">.</span><span class="n">_df_dtypes</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_detach_responder_from_target</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Copy a responder frame that is also the target before mutating it."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="ow">is</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">responder</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="o">=</span> <span class="n">responder</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_sync_sampleframe_state_from_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy_adjustment_history_from</span><span class="p">(</span>
         <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">deep</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
@@ -1518,6 +1528,8 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">bf</span><span class="o">.</span><span class="n">is_adjusted</span> <span class="ow">and</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">:</span>
             <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">)</span>
 
+        <span class="n">bf</span><span class="o">.</span><span class="n">_detach_responder_from_target</span><span class="p">()</span>
+
         <span class="c1"># Apply computed weights</span>
         <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span>
             <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">predicted</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">),</span>
@@ -1558,7 +1570,14 @@
             <span class="p">),</span>
         <span class="p">):</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">persist_replay</span><span class="p">:</span>
-                <span class="k">break</span>
+                <span class="c1"># Different holdout rows can reuse the training index labels.</span>
+                <span class="c1"># Replace any fit-time artifacts that would appear fresh for them.</span>
+                <span class="n">stored_index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_index"</span><span class="p">,</span> <span class="n">input_index</span><span class="p">))</span>
+                <span class="k">if</span> <span class="nb">any</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_is_artifact_stale</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">),</span> <span class="n">stored_index</span><span class="p">,</span> <span class="n">input_index</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="sa">f</span><span class="s2">"model_matrix_</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_probability"</span><span class="p">)</span>
+                <span class="p">):</span>
+                    <span class="k">continue</span>
             <span class="n">probability</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">prob</span>
                 <span class="k">if</span> <span class="n">side</span> <span class="o">==</span> <span class="s2">"sample"</span>
@@ -3877,8 +3896,8 @@
 <span class="sd">        responder weights produced by :meth:`adjust`. The adjusted responder</span>
 <span class="sd">        weights and target weights must have matching totals (within a relative</span>
 <span class="sd">        tolerance of ``1e-6``), ensuring that both terms use weights on the</span>
-<span class="sd">        same target-population scale. The default retains the existing</span>
-<span class="sd">        constant-weight warning.</span>
+<span class="sd">        same target-population scale. The default warns when the responder</span>
+<span class="sd">        weights are constant, giving an unweighted residual correction.</span>
 
 <span class="sd">        Pass ``n_folds=5`` to refit outcome learners on training folds and use</span>
 <span class="sd">        held-out responder errors plus fold-averaged target predictions. The</span>
@@ -3973,8 +3992,8 @@
         <span class="k">if</span> <span class="n">n_folds</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_weight</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">sample_weight</span><span class="o">.</span><span class="n">nunique</span><span class="p">()</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-                    <span class="s2">"aipw(): adjusted responder weights are constant; the AIPW "</span>
-                    <span class="s2">"estimate reduces to the outcome-model estimate mu_OM."</span>
+                    <span class="s2">"aipw(): adjusted responder weights are constant. "</span>
+                    <span class="s2">"The residual correction is an unweighted mean."</span>
                 <span class="p">)</span>
             <span class="n">estimates</span> <span class="o">=</span> <span class="n">aipw_point_estimate</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df_covars</span><span class="p">,</span>
@@ -4424,7 +4443,8 @@
 <span class="sd">        Args:</span>
 <span class="sd">            rows_to_keep: A boolean expression string evaluated via</span>
 <span class="sd">                ``pd.DataFrame.eval`` to select rows. Applied to each</span>
-<span class="sd">                SampleFrame's underlying DataFrame. For example:</span>
+<span class="sd">                SampleFrame's underlying DataFrame, preserving its index</span>
+<span class="sd">                labels. For example:</span>
 <span class="sd">                ``'x &gt; 10'`` or ``'gender == "Female"'``.</span>
 <span class="sd">                Defaults to None (all rows kept).</span>
 <span class="sd">            columns_to_keep: Covariate column names to retain. Special</span>
@@ -4454,39 +4474,18 @@
 
         <span class="n">new_bf</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">has_target</span><span class="p">():</span>
-            <span class="c1"># With target: filter all SampleFrames</span>
-            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="o">=</span> <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">has_target</span><span class="p">()</span>
+            <span class="ow">and</span> <span class="n">columns_to_keep</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="ow">and</span> <span class="ow">not</span> <span class="nb">set</span><span class="p">(</span><span class="n">columns_to_keep</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="nb">set</span><span class="p">(</span><span class="n">new_bf</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Note that not all columns_to_keep are in Sample. "</span>
+                <span class="s2">"Only those that exist are removed"</span>
             <span class="p">)</span>
-            <span class="k">if</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_target</span> <span class="o">=</span> <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span>
-                    <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span>
-                <span class="p">)</span>
-            <span class="k">if</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span>
-                    <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span>
-                <span class="p">)</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># No target: filter the responder SampleFrame</span>
-            <span class="k">if</span> <span class="n">columns_to_keep</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">columns_to_keep</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="nb">set</span><span class="p">(</span><span class="n">new_bf</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">)):</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-                        <span class="s2">"Note that not all columns_to_keep are in Sample. "</span>
-                        <span class="s2">"Only those that exist are removed"</span>
-                    <span class="p">)</span>
-            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="o">=</span> <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span>
-            <span class="p">)</span>
-            <span class="k">if</span> <span class="p">(</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-                <span class="ow">and</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span>
-            <span class="p">):</span>
-                <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span>
-                    <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span>
-                <span class="p">)</span>
 
-        <span class="c1"># Also filter linked BF/Sample objects in _links</span>
+        <span class="c1"># Links can share a SampleFrame with this frame. Filter the linked copies</span>
+        <span class="c1"># before changing the shared frames so they see the original data.</span>
         <span class="k">if</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_links</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">new_bf</span><span class="o">.</span><span class="n">_links</span><span class="o">.</span><span class="n">items</span><span class="p">()):</span>
                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">BalanceFrame</span><span class="p">):</span>
@@ -4501,6 +4500,18 @@
                             <span class="n">k</span><span class="p">,</span>
                             <span class="n">exc</span><span class="p">,</span>
                         <span class="p">)</span>
+
+        <span class="n">filtered_frames</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">target_link</span> <span class="o">=</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_links</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"target"</span><span class="p">)</span> <span class="k">if</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_links</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="p">(</span>
+            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">,</span>
+            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">,</span>
+            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">,</span>
+            <span class="kc">None</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target_link</span><span class="p">,</span> <span class="n">BalanceFrame</span><span class="p">)</span> <span class="k">else</span> <span class="n">target_link</span><span class="p">,</span>
+        <span class="p">):</span>
+            <span class="k">if</span> <span class="n">frame</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">id</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">filtered_frames</span><span class="p">:</span>
+                <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span><span class="p">)</span>
+                <span class="n">filtered_frames</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="nb">id</span><span class="p">(</span><span class="n">frame</span><span class="p">))</span>
 
         <span class="c1"># A row filter drops responders, so a stored outcome model's</span>
         <span class="c1"># training_sample_index no longer matches the retained rows: invalidate</span>
@@ -4559,7 +4570,7 @@
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">mask</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">eval</span><span class="p">(</span><span class="n">rows_to_keep</span><span class="p">)</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"(rows_filtered/total_rows) = (</span><span class="si">{</span><span class="n">mask</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">mask</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
-                <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
             <span class="k">except</span> <span class="n">pd</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">UndefinedVariableError</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"couldn't filter SampleFrame using </span><span class="si">{</span><span class="n">rows_to_keep</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
@@ -4749,6 +4760,7 @@
 <span class="sd">            else a new instance).</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">inplace</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_detach_responder_from_target</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">trim</span><span class="p">(</span>
                 <span class="n">ratio</span><span class="o">=</span><span class="n">ratio</span><span class="p">,</span>
                 <span class="n">percentile</span><span class="o">=</span><span class="n">percentile</span><span class="p">,</span>

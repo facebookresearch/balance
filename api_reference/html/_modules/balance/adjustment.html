@@ -45,6 +45,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">functools</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -156,6 +158,30 @@
     <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
         <span class="c1"># Older NumPy versions (&lt;1.22) use the ``interpolation`` kwarg.</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">array_data</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">method</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_rescale_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Apply a ratio without rounding away small weights before the final scale."""</span>
+    <span class="n">scale</span> <span class="o">=</span> <span class="n">target</span> <span class="o">/</span> <span class="n">source</span>
+    <span class="k">if</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span>
+        <span class="n">target</span> <span class="o">==</span> <span class="mf">0.0</span>
+        <span class="ow">or</span> <span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">min</span> <span class="ow">and</span> <span class="nb">abs</span><span class="p">(</span><span class="n">target</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">max</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">return</span> <span class="n">weights</span> <span class="o">*</span> <span class="n">scale</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">source</span><span class="p">)</span> <span class="ow">and</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">target</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">weights</span> <span class="o">/</span> <span class="n">source</span><span class="p">)</span> <span class="o">*</span> <span class="n">target</span>
+
+    <span class="c1"># Combine exponents before rounding the result, including at the limits</span>
+    <span class="c1"># of float64. Each nonzero mantissa is between 0.5 and 1 in magnitude.</span>
+    <span class="n">source_mantissa</span><span class="p">,</span> <span class="n">source_exponent</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+    <span class="n">target_mantissa</span><span class="p">,</span> <span class="n">target_exponent</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+    <span class="n">mantissas</span><span class="p">,</span> <span class="n">exponents</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">))</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">scaled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">mantissas</span> <span class="o">/</span> <span class="n">source_mantissa</span><span class="p">)</span> <span class="o">*</span> <span class="n">target_mantissa</span><span class="p">,</span>
+            <span class="n">exponents</span> <span class="o">+</span> <span class="p">(</span><span class="n">target_exponent</span> <span class="o">-</span> <span class="n">source_exponent</span><span class="p">),</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">scaled</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="trim_weights">
@@ -378,7 +404,7 @@
                     <span class="s2">"Trimming removed all weight mass; cannot preserve the original sum."</span>
                 <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">trimmed_mean</span> <span class="o">*</span> <span class="n">original_mean</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">_rescale_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">trimmed_mean</span><span class="p">,</span> <span class="n">original_mean</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">target_sum_weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">target_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">target_sum_weights</span><span class="p">)</span>
@@ -386,13 +412,7 @@
         <span class="n">current_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">current_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot normalise weights because their sum is zero."</span><span class="p">)</span>
-        <span class="n">scale</span> <span class="o">=</span> <span class="n">target_total</span> <span class="o">/</span> <span class="n">current_total</span>
-        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="n">scale</span> <span class="o">!=</span> <span class="mf">0.0</span> <span class="ow">or</span> <span class="n">target_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">):</span>
-            <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
-            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">*</span> <span class="n">scale</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># Normalize first if the scale itself overflows or underflows.</span>
-            <span class="n">weights</span> <span class="o">=</span> <span class="p">(</span><span class="n">weights</span> <span class="o">/</span> <span class="n">current_total</span><span class="p">)</span> <span class="o">*</span> <span class="n">target_total</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">_rescale_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">current_total</span><span class="p">,</span> <span class="n">target_total</span><span class="p">)</span>
 
     <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">original_name</span><span class="p">)</span>
@@ -405,7 +425,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_trim_weights_on_support</span><span class="p">(</span>
     <span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">supported</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Any</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Trim and normalize weights within the fitted cells that have sample mass."""</span>
+<span class="w">    </span><span class="sd">"""Trim and normalize only the ``supported`` weights; the rest stay at 0."""</span>
     <span class="k">if</span> <span class="n">supported</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
         <span class="k">return</span> <span class="n">trim_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">supported</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>

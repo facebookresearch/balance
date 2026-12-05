@@ -176,7 +176,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        series (pd.Series): Input series to convert to numeric.</span>
-<span class="sd">        weights (np.ndarray): Weights aligned to the series.</span>
+<span class="sd">        weights (np.ndarray): Weights aligned to the series by position.</span>
 <span class="sd">        label (str): Label for error messages.</span>
 
 <span class="sd">    Returns:</span>
@@ -202,13 +202,13 @@
 <span class="sd">            w.tolist()</span>
 <span class="sd">            # [1.0, 1.0, 2.0]</span>
 <span class="sd">    """</span>
-    <span class="n">numeric_series</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_numeric</span><span class="p">(</span><span class="n">series</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"coerce"</span><span class="p">)</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">numeric_series</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+    <span class="n">numeric_series</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_numeric</span><span class="p">(</span><span class="n">series</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"coerce"</span><span class="p">)</span>
+    <span class="n">valid</span> <span class="o">=</span> <span class="n">numeric_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">valid</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> must contain at least one valid numeric value after conversion."</span>
         <span class="p">)</span>
-    <span class="n">numeric_weights</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="n">series</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">numeric_series</span><span class="o">.</span><span class="n">index</span><span class="p">)]</span>
-    <span class="k">return</span> <span class="n">numeric_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="n">numeric_weights</span>
+    <span class="k">return</span> <span class="n">numeric_series</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">valid</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="n">weights</span><span class="p">[</span><span class="n">valid</span><span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_is_discrete_series</span><span class="p">(</span><span class="n">series</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>

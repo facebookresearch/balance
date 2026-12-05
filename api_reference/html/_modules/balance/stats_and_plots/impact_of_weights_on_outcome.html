@@ -43,10 +43,14 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fractions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fraction</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">TYPE_CHECKING</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_mean</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weights_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">_check_weights_are_valid</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_assert_type</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.input_validation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_coerce_to_numeric_and_validate</span>
@@ -54,6 +58,33 @@
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">balance.sample_class</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sample</span>
+
+<span class="c1"># Normalized weights that agree to this relative tolerance are the same weighting.</span>
+<span class="n">_SAME_WEIGHTING_RTOL</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-12</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_normalize_finite_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Normalize nonnegative weights to mean 1 without rounding twice."""</span>
+    <span class="n">maximum</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">maximum</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"Both weight vectors must contain a positive weight among retained observations."</span>
+        <span class="p">)</span>
+
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">mean</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">mean</span><span class="p">)</span> <span class="ow">and</span> <span class="n">mean</span> <span class="o">&gt;=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">tiny</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">mean</span>
+
+        <span class="n">scaled_weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">maximum</span>
+        <span class="n">scaled_mean</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">scaled_weights</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isinf</span><span class="p">(</span><span class="n">mean</span><span class="p">):</span>
+            <span class="c1"># Recover the finite mean from the scaled sum, then divide the</span>
+            <span class="c1"># original weights so subnormal results are rounded only once.</span>
+            <span class="k">return</span> <span class="n">weights</span> <span class="o">/</span> <span class="p">(</span><span class="n">maximum</span> <span class="o">*</span> <span class="n">scaled_mean</span><span class="p">)</span>
+
+        <span class="c1"># A subnormal mean can lose significant digits or round to zero.</span>
+        <span class="k">return</span> <span class="n">scaled_weights</span> <span class="o">/</span> <span class="n">scaled_mean</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_prepare_outcome_and_weights</span><span class="p">(</span>
@@ -63,8 +94,8 @@
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Validate and prepare outcome and weight arrays for comparison.</span>
 
-<span class="sd">    This function validates inputs, filters to observations with finite values,</span>
-<span class="sd">    and normalizes weights so that each weight vector has mean 1.</span>
+<span class="sd">    This function pairs inputs by row position, filters to observations with</span>
+<span class="sd">    finite values, and normalizes weights so that each weight vector has mean 1.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        y: Outcome values.</span>
@@ -76,7 +107,8 @@
 <span class="sd">        and weights normalized to mean 1.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: If arrays have different lengths or no finite values.</span>
+<span class="sd">        ValueError: If arrays have different lengths or no finite values, or</span>
+<span class="sd">            either weight vector has no positive values among retained rows.</span>
 <span class="sd">    """</span>
     <span class="n">y_series</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
     <span class="n">w0_series</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">w0</span><span class="p">)</span>
@@ -90,20 +122,25 @@
             <span class="s2">"Outcome and weights must have the same number of observations."</span>
         <span class="p">)</span>
 
-    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">w0_series</span><span class="p">)</span>
-    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">w1_series</span><span class="p">)</span>
+    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">w0_series</span><span class="p">,</span> <span class="n">require_positive</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">w1_series</span><span class="p">,</span> <span class="n">require_positive</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
-    <span class="n">not_null_mask</span> <span class="o">=</span> <span class="n">y_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">w0_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">w1_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span>
-    <span class="n">y_series</span> <span class="o">=</span> <span class="n">y_series</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
-    <span class="n">w0_series</span> <span class="o">=</span> <span class="n">w0_series</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
-    <span class="n">w1_series</span> <span class="o">=</span> <span class="n">w1_series</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
+    <span class="n">not_null_mask</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">y_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+        <span class="o">&amp;</span> <span class="n">w0_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+        <span class="o">&amp;</span> <span class="n">w1_series</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="n">y_series</span> <span class="o">=</span> <span class="n">y_series</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
+    <span class="n">w0_series</span> <span class="o">=</span> <span class="n">w0_series</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
+    <span class="n">w1_series</span> <span class="o">=</span> <span class="n">w1_series</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">not_null_mask</span><span class="p">]</span>
 
     <span class="n">y_numeric</span><span class="p">,</span> <span class="n">w0_values</span> <span class="o">=</span> <span class="n">_coerce_to_numeric_and_validate</span><span class="p">(</span>
-        <span class="n">y_series</span><span class="p">,</span> <span class="n">w0_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="s2">"outcome"</span>
+        <span class="n">y_series</span><span class="p">,</span> <span class="n">w0_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="s2">"outcome"</span>
     <span class="p">)</span>
     <span class="n">_</span><span class="p">,</span> <span class="n">w1_values</span> <span class="o">=</span> <span class="n">_coerce_to_numeric_and_validate</span><span class="p">(</span>
-        <span class="n">y_series</span><span class="p">,</span> <span class="n">w1_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="s2">"outcome"</span>
+        <span class="n">y_series</span><span class="p">,</span> <span class="n">w1_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="s2">"outcome"</span>
     <span class="p">)</span>
+    <span class="n">y_numeric</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y_numeric</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 
     <span class="n">finite_mask</span> <span class="o">=</span> <span class="p">(</span>
         <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">w0_values</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">w1_values</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">y_numeric</span><span class="p">)</span>
@@ -111,11 +148,181 @@
     <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">finite_mask</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Outcome and weights must contain at least one finite value."</span><span class="p">)</span>
 
-    <span class="n">w0_finite</span> <span class="o">=</span> <span class="n">w0_values</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">]</span>
-    <span class="n">w1_finite</span> <span class="o">=</span> <span class="n">w1_values</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">]</span>
-    <span class="n">w0_normalized</span> <span class="o">=</span> <span class="n">w0_finite</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">w0_finite</span><span class="p">)</span>
-    <span class="n">w1_normalized</span> <span class="o">=</span> <span class="n">w1_finite</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">w1_finite</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">y_numeric</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">],</span> <span class="n">w0_normalized</span><span class="p">,</span> <span class="n">w1_normalized</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">y_numeric</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">],</span>
+        <span class="n">_normalize_finite_weights</span><span class="p">(</span><span class="n">w0_values</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">]),</span>
+        <span class="n">_normalize_finite_weights</span><span class="p">(</span><span class="n">w1_values</span><span class="p">[</span><span class="n">finite_mask</span><span class="p">]),</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exact_paired_mean</span><span class="p">(</span>
+    <span class="n">outcomes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">alternative</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Fraction</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Average paired products before rounding or applying a common scale."""</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span>
+        <span class="p">(</span>
+            <span class="n">Fraction</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">outcome</span><span class="p">))</span>
+            <span class="o">*</span> <span class="p">(</span><span class="n">Fraction</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">after</span><span class="p">))</span> <span class="o">-</span> <span class="n">Fraction</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">before</span><span class="p">)))</span>
+            <span class="k">for</span> <span class="n">outcome</span><span class="p">,</span> <span class="n">before</span><span class="p">,</span> <span class="n">after</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">outcomes</span><span class="p">,</span> <span class="n">baseline</span><span class="p">,</span> <span class="n">alternative</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">outcome</span> <span class="o">!=</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">before</span> <span class="o">!=</span> <span class="n">after</span>
+        <span class="p">),</span>
+        <span class="n">Fraction</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
+    <span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">outcomes</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_two_sum</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return ``a + b`` and its exact rounding error (Knuth's TwoSum)."""</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span>
+    <span class="n">b_virtual</span> <span class="o">=</span> <span class="n">total</span> <span class="o">-</span> <span class="n">a</span>
+    <span class="k">return</span> <span class="n">total</span><span class="p">,</span> <span class="p">(</span><span class="n">a</span> <span class="o">-</span> <span class="p">(</span><span class="n">total</span> <span class="o">-</span> <span class="n">b_virtual</span><span class="p">))</span> <span class="o">+</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="n">b_virtual</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_two_product</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return ``a * b`` and its exact error for ``|a|, |b| &lt; 1`` (Dekker)."""</span>
+    <span class="n">product</span> <span class="o">=</span> <span class="n">a</span> <span class="o">*</span> <span class="n">b</span>
+    <span class="n">a_high</span> <span class="o">=</span> <span class="n">a</span> <span class="o">*</span> <span class="mf">134217729.0</span> <span class="o">-</span> <span class="p">(</span><span class="n">a</span> <span class="o">*</span> <span class="mf">134217729.0</span> <span class="o">-</span> <span class="n">a</span><span class="p">)</span>
+    <span class="n">b_high</span> <span class="o">=</span> <span class="n">b</span> <span class="o">*</span> <span class="mf">134217729.0</span> <span class="o">-</span> <span class="p">(</span><span class="n">b</span> <span class="o">*</span> <span class="mf">134217729.0</span> <span class="o">-</span> <span class="n">b</span><span class="p">)</span>
+    <span class="n">a_low</span><span class="p">,</span> <span class="n">b_low</span> <span class="o">=</span> <span class="n">a</span> <span class="o">-</span> <span class="n">a_high</span><span class="p">,</span> <span class="n">b</span> <span class="o">-</span> <span class="n">b_high</span>
+    <span class="n">error</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="p">(</span><span class="n">a_high</span> <span class="o">*</span> <span class="n">b_high</span> <span class="o">-</span> <span class="n">product</span><span class="p">)</span> <span class="o">+</span> <span class="n">a_high</span> <span class="o">*</span> <span class="n">b_low</span> <span class="o">+</span> <span class="n">a_low</span> <span class="o">*</span> <span class="n">b_high</span>
+    <span class="p">)</span> <span class="o">+</span> <span class="n">a_low</span> <span class="o">*</span> <span class="n">b_low</span>
+    <span class="k">return</span> <span class="n">product</span><span class="p">,</span> <span class="n">error</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exact_scaled_total</span><span class="p">(</span>
+    <span class="n">outcomes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">baseline</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">alternative</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">common_exponent</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Correctly rounded ``sum(y * (w1 - w0)) / 2**common_exponent``, vectorized.</span>
+
+<span class="sd">    Returns ``None`` when a scaled error term would underflow.</span>
+<span class="sd">    """</span>
+    <span class="n">difference</span><span class="p">,</span> <span class="n">difference_error</span> <span class="o">=</span> <span class="n">_two_sum</span><span class="p">(</span><span class="n">alternative</span><span class="p">,</span> <span class="o">-</span><span class="n">baseline</span><span class="p">)</span>
+    <span class="n">outcome_fraction</span><span class="p">,</span> <span class="n">outcome_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">outcomes</span><span class="p">)</span>
+    <span class="n">terms</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="p">(</span><span class="n">difference</span><span class="p">,</span> <span class="n">difference_error</span><span class="p">):</span>
+        <span class="n">part_fraction</span><span class="p">,</span> <span class="n">part_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">part</span><span class="p">)</span>
+        <span class="n">shift</span> <span class="o">=</span> <span class="n">outcome_exponent</span> <span class="o">+</span> <span class="n">part_exponent</span> <span class="o">-</span> <span class="n">common_exponent</span>
+        <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">_two_product</span><span class="p">(</span><span class="n">outcome_fraction</span><span class="p">,</span> <span class="n">part_fraction</span><span class="p">):</span>
+            <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+                <span class="n">scaled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">term</span><span class="p">,</span> <span class="n">shift</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">((</span><span class="n">term</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">scaled</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">min</span><span class="p">)):</span>
+                <span class="k">return</span> <span class="kc">None</span>
+            <span class="n">terms</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">scaled</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">math</span><span class="o">.</span><span class="n">fsum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">terms</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_scaled_paired_differences</span><span class="p">(</span>
+    <span class="n">outcomes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">alternative</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return ``y * (w1 - w0) / 2**e`` for one common binary exponent ``e``.</span>
+
+<span class="sd">    Combining the binary exponents before forming the paired differences keeps</span>
+<span class="sd">    the products and their variance within float64 at very large or small</span>
+<span class="sd">    scales. Also returns which differences are nonzero before scaling, and</span>
+<span class="sd">    ``e``.</span>
+<span class="sd">    """</span>
+    <span class="n">outcome_fraction</span><span class="p">,</span> <span class="n">outcome_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">outcomes</span><span class="p">)</span>
+    <span class="n">weight_fraction</span><span class="p">,</span> <span class="n">weight_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">alternative</span> <span class="o">-</span> <span class="n">baseline</span><span class="p">)</span>
+    <span class="n">diff</span> <span class="o">=</span> <span class="n">outcome_fraction</span> <span class="o">*</span> <span class="n">weight_fraction</span>
+    <span class="n">diff_exponents</span> <span class="o">=</span> <span class="n">outcome_exponent</span> <span class="o">+</span> <span class="n">weight_exponent</span>
+    <span class="n">nonzero</span> <span class="o">=</span> <span class="n">diff</span> <span class="o">!=</span> <span class="mi">0</span>
+    <span class="n">nonzero_exponents</span> <span class="o">=</span> <span class="n">diff_exponents</span><span class="p">[</span><span class="n">nonzero</span><span class="p">]</span>
+    <span class="n">common_exponent</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">nonzero_exponents</span><span class="o">.</span><span class="n">max</span><span class="p">())</span> <span class="k">if</span> <span class="n">nonzero_exponents</span><span class="o">.</span><span class="n">size</span> <span class="k">else</span> <span class="mi">0</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">diff</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">diff</span><span class="p">,</span> <span class="n">diff_exponents</span> <span class="o">-</span> <span class="n">common_exponent</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">diff</span><span class="p">,</span> <span class="n">nonzero</span><span class="p">,</span> <span class="n">common_exponent</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_scaled_paired_mean</span><span class="p">(</span>
+    <span class="n">diff</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">nonzero</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">common_exponent</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">outcomes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">baseline</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">alternative</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="n">Fraction</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Fraction</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Mean of the scaled paired differences, summed exactly when they cancel.</span>
+
+<span class="sd">    Returns the scaled mean, plus the exact unscaled and scaled means when the</span>
+<span class="sd">    exact sum was needed (otherwise ``None``).</span>
+<span class="sd">    """</span>
+    <span class="n">n_obs</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">diff</span><span class="p">)</span>
+    <span class="n">scaled_total</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">fsum</span><span class="p">(</span><span class="n">diff</span><span class="p">)</span>
+    <span class="n">scaled_mean</span> <span class="o">=</span> <span class="n">scaled_total</span> <span class="o">/</span> <span class="n">n_obs</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">nonzero</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">scaled_mean</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span>
+    <span class="c1"># Cancellation can expose terms lost in the common scale or in the rounded</span>
+    <span class="c1"># products. In those cases sum the original binary64 inputs exactly.</span>
+    <span class="n">cancels</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">scaled_total</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">n_obs</span> <span class="o">*</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">epsilon</span>
+    <span class="n">exact_total</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">cancels</span><span class="p">:</span>
+        <span class="n">exact_total</span> <span class="o">=</span> <span class="n">_exact_scaled_total</span><span class="p">(</span>
+            <span class="n">outcomes</span><span class="p">,</span> <span class="n">baseline</span><span class="p">,</span> <span class="n">alternative</span><span class="p">,</span> <span class="n">common_exponent</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">exact_total</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">scaled_mean</span> <span class="o">=</span> <span class="n">exact_total</span> <span class="o">/</span> <span class="n">n_obs</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">diff</span><span class="p">[</span><span class="n">nonzero</span><span class="p">])</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">min</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span>
+        <span class="n">cancels</span>
+        <span class="ow">and</span> <span class="p">(</span>
+            <span class="n">exact_total</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="ow">or</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">scaled_mean</span><span class="p">,</span> <span class="n">common_exponent</span><span class="p">))</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">min</span>
+        <span class="p">)</span>
+    <span class="p">):</span>
+        <span class="n">exact_mean</span> <span class="o">=</span> <span class="n">_exact_paired_mean</span><span class="p">(</span><span class="n">outcomes</span><span class="p">,</span> <span class="n">baseline</span><span class="p">,</span> <span class="n">alternative</span><span class="p">)</span>
+        <span class="n">exact_scaled_mean</span> <span class="o">=</span> <span class="n">exact_mean</span> <span class="o">/</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span> <span class="o">**</span> <span class="n">common_exponent</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">exact_scaled_mean</span><span class="p">),</span> <span class="n">exact_mean</span><span class="p">,</span> <span class="n">exact_scaled_mean</span>
+    <span class="k">return</span> <span class="n">scaled_mean</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_same_weighting</span><span class="p">(</span>
+    <span class="n">outcomes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">alternative</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether two normalized weightings differ only by rounding.</span>
+
+<span class="sd">    Each weight vector is normalized separately, so proportional weightings</span>
+<span class="sd">    (e.g. w1 = 3 * w0) still differ by a few units in the last place. Do not</span>
+<span class="sd">    t-test that rounding noise as if it were a weighting effect.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span>
+            <span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">alternative</span> <span class="o">-</span> <span class="n">baseline</span><span class="p">)</span>
+                <span class="o">&lt;=</span> <span class="n">_SAME_WEIGHTING_RTOL</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">baseline</span><span class="p">,</span> <span class="n">alternative</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="o">|</span> <span class="p">(</span><span class="n">outcomes</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_paired_t_test</span><span class="p">(</span>
+    <span class="n">diff</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+    <span class="n">scaled_mean</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">exact_scaled_mean</span><span class="p">:</span> <span class="n">Fraction</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">same_weighting</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">conf_level</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return the t statistic, p-value and interval of the scaled differences."""</span>
+    <span class="n">n_obs</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">diff</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">n_obs</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+    <span class="c1"># Subtracting the first difference makes exactly constant differences all zero.</span>
+    <span class="n">diff_std</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">diff</span> <span class="o">-</span> <span class="n">diff</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">diff_std</span> <span class="o">==</span> <span class="mf">0.0</span> <span class="ow">or</span> <span class="n">same_weighting</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">scaled_mean</span><span class="p">,</span> <span class="n">scaled_mean</span>
+    <span class="n">standard_error</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">diff_std</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">n_obs</span><span class="p">))</span>
+    <span class="n">t_stat</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="nb">float</span><span class="p">(</span><span class="n">exact_scaled_mean</span> <span class="o">/</span> <span class="n">Fraction</span><span class="p">(</span><span class="n">standard_error</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">exact_scaled_mean</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="k">else</span> <span class="n">scaled_mean</span> <span class="o">/</span> <span class="n">standard_error</span>
+    <span class="p">)</span>
+    <span class="n">p_value</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">stats</span><span class="o">.</span><span class="n">t</span><span class="o">.</span><span class="n">sf</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">t_stat</span><span class="p">),</span> <span class="n">n_obs</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="c1"># The tail probability can round to 0.5, where isf may be slightly negative.</span>
+    <span class="n">t_crit</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">t</span><span class="o">.</span><span class="n">isf</span><span class="p">((</span><span class="mi">1</span> <span class="o">-</span> <span class="n">conf_level</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">df</span><span class="o">=</span><span class="n">n_obs</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">margin</span> <span class="o">=</span> <span class="n">t_crit</span> <span class="o">*</span> <span class="n">standard_error</span>
+    <span class="k">return</span> <span class="n">t_stat</span><span class="p">,</span> <span class="n">p_value</span><span class="p">,</span> <span class="n">scaled_mean</span> <span class="o">-</span> <span class="n">margin</span><span class="p">,</span> <span class="n">scaled_mean</span> <span class="o">+</span> <span class="n">margin</span>
 
 
 <div class="viewcode-block" id="weights_impact_on_outcome_ss">
@@ -130,16 +337,16 @@
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Evaluate whether weighting changes the outcome by testing y*w0 vs y*w1.</span>
 
-<span class="sd">    Note: Weights are normalized to have mean 1 before computing the weighted</span>
-<span class="sd">    products. In the balance package, weights are typically normalized to sum</span>
-<span class="sd">    to the sample size, so this additional normalization ensures comparability.</span>
+<span class="sd">    Outcome and weight vectors are paired by position. Weights are normalized</span>
+<span class="sd">    to mean 1 across the retained observations before computing weighted products.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        y: Outcome values.</span>
 <span class="sd">        w0: Baseline weights.</span>
 <span class="sd">        w1: Alternative weights.</span>
 <span class="sd">        method: Statistical test to use ("t_test").</span>
-<span class="sd">        conf_level: Confidence level for the mean difference interval.</span>
+<span class="sd">        conf_level: Confidence level for the mean difference interval, strictly</span>
+<span class="sd">            between 0 and 1.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        pd.Series: Summary statistics for the weighted outcome comparison.</span>
@@ -164,43 +371,49 @@
 <span class="sd">    .. code-block:: text</span>
 
 <span class="sd">        mean_yw0         2.500</span>
-<span class="sd">        mean_yw1         4.000</span>
-<span class="sd">        mean_diff        1.500</span>
-<span class="sd">        diff_ci_lower   -1.547</span>
-<span class="sd">        diff_ci_upper    4.547</span>
-<span class="sd">        t_stat           1.567</span>
-<span class="sd">        p_value          0.215</span>
+<span class="sd">        mean_yw1         2.667</span>
+<span class="sd">        mean_diff        0.167</span>
+<span class="sd">        diff_ci_lower   -1.482</span>
+<span class="sd">        diff_ci_upper    1.816</span>
+<span class="sd">        t_stat           0.322</span>
+<span class="sd">        p_value          0.769</span>
 <span class="sd">        n                4.000</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">method</span> <span class="o">!=</span> <span class="s2">"t_test"</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unsupported method: </span><span class="si">{</span><span class="n">method</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">conf_level</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">conf_level</span> <span class="o">&gt;=</span> <span class="mi">1</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">conf_level</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"conf_level must be between 0 and 1."</span><span class="p">)</span>
 
     <span class="n">y_values</span><span class="p">,</span> <span class="n">w0_values</span><span class="p">,</span> <span class="n">w1_values</span> <span class="o">=</span> <span class="n">_prepare_outcome_and_weights</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">w0</span><span class="p">,</span> <span class="n">w1</span><span class="p">)</span>
 
-    <span class="n">yw0</span> <span class="o">=</span> <span class="n">y_values</span> <span class="o">*</span> <span class="n">w0_values</span>
-    <span class="n">yw1</span> <span class="o">=</span> <span class="n">y_values</span> <span class="o">*</span> <span class="n">w1_values</span>
-    <span class="n">diff</span> <span class="o">=</span> <span class="n">yw1</span> <span class="o">-</span> <span class="n">yw0</span>
-    <span class="n">n_obs</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">diff</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-    <span class="n">diff_std</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">diff</span><span class="p">,</span> <span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span> <span class="k">if</span> <span class="n">n_obs</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="mf">0.0</span>
+    <span class="n">mean_yw0</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weighted_mean</span><span class="p">(</span><span class="n">y_values</span><span class="p">,</span> <span class="n">w0_values</span><span class="p">)</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+    <span class="n">mean_yw1</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weighted_mean</span><span class="p">(</span><span class="n">y_values</span><span class="p">,</span> <span class="n">w1_values</span><span class="p">)</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 
-    <span class="n">mean_yw0</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">yw0</span><span class="p">))</span>
-    <span class="n">mean_yw1</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">yw1</span><span class="p">))</span>
-    <span class="n">mean_diff</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">diff</span><span class="p">))</span>
+    <span class="n">diff</span><span class="p">,</span> <span class="n">nonzero</span><span class="p">,</span> <span class="n">common_exponent</span> <span class="o">=</span> <span class="n">_scaled_paired_differences</span><span class="p">(</span>
+        <span class="n">y_values</span><span class="p">,</span> <span class="n">w0_values</span><span class="p">,</span> <span class="n">w1_values</span>
+    <span class="p">)</span>
+    <span class="n">scaled_mean</span><span class="p">,</span> <span class="n">exact_mean</span><span class="p">,</span> <span class="n">exact_scaled_mean</span> <span class="o">=</span> <span class="n">_scaled_paired_mean</span><span class="p">(</span>
+        <span class="n">diff</span><span class="p">,</span> <span class="n">nonzero</span><span class="p">,</span> <span class="n">common_exponent</span><span class="p">,</span> <span class="n">y_values</span><span class="p">,</span> <span class="n">w0_values</span><span class="p">,</span> <span class="n">w1_values</span>
+    <span class="p">)</span>
+    <span class="n">t_stat</span><span class="p">,</span> <span class="n">p_value</span><span class="p">,</span> <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">_paired_t_test</span><span class="p">(</span>
+        <span class="n">diff</span><span class="p">,</span>
+        <span class="n">scaled_mean</span><span class="p">,</span>
+        <span class="n">exact_scaled_mean</span><span class="p">,</span>
+        <span class="n">_is_same_weighting</span><span class="p">(</span><span class="n">y_values</span><span class="p">,</span> <span class="n">w0_values</span><span class="p">,</span> <span class="n">w1_values</span><span class="p">),</span>
+        <span class="n">conf_level</span><span class="p">,</span>
+    <span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">n_obs</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="n">t_stat</span><span class="p">,</span> <span class="n">p_value</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-        <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-    <span class="k">elif</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">diff_std</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">):</span>
-        <span class="n">t_stat</span><span class="p">,</span> <span class="n">p_value</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-        <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">mean_diff</span><span class="p">,</span> <span class="n">mean_diff</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">t_stat</span><span class="p">,</span> <span class="n">p_value</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">ttest_rel</span><span class="p">(</span><span class="n">yw1</span><span class="p">,</span> <span class="n">yw0</span><span class="p">,</span> <span class="n">nan_policy</span><span class="o">=</span><span class="s2">"omit"</span><span class="p">)</span>
-        <span class="n">t_crit</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">t</span><span class="o">.</span><span class="n">ppf</span><span class="p">((</span><span class="mi">1</span> <span class="o">+</span> <span class="n">conf_level</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">df</span><span class="o">=</span><span class="n">n_obs</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-        <span class="n">margin</span> <span class="o">=</span> <span class="n">t_crit</span> <span class="o">*</span> <span class="n">diff_std</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">n_obs</span><span class="p">)</span>
-        <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">mean_diff</span> <span class="o">-</span> <span class="n">margin</span><span class="p">,</span> <span class="n">mean_diff</span> <span class="o">+</span> <span class="n">margin</span>
-
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">mean_diff</span><span class="p">,</span> <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">scaled_mean</span><span class="p">,</span> <span class="n">ci_lower</span><span class="p">,</span> <span class="n">ci_upper</span><span class="p">],</span> <span class="n">common_exponent</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">exact_mean</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">mean_diff</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">exact_mean</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
+            <span class="n">mean_diff</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">inf</span> <span class="k">if</span> <span class="n">exact_mean</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">inf</span>
+        <span class="k">if</span> <span class="n">ci_lower</span> <span class="o">==</span> <span class="n">ci_upper</span><span class="p">:</span>
+            <span class="n">ci_lower</span> <span class="o">=</span> <span class="n">ci_upper</span> <span class="o">=</span> <span class="n">mean_diff</span>
     <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
         <span class="p">{</span>
             <span class="s2">"mean_yw0"</span><span class="p">:</span> <span class="n">mean_yw0</span><span class="p">,</span>
@@ -210,7 +423,7 @@
             <span class="s2">"diff_ci_upper"</span><span class="p">:</span> <span class="n">ci_upper</span><span class="p">,</span>
             <span class="s2">"t_stat"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">t_stat</span><span class="p">)</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">t_stat</span><span class="p">)</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
             <span class="s2">"p_value"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">p_value</span><span class="p">)</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">p_value</span><span class="p">)</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
-            <span class="s2">"n"</span><span class="p">:</span> <span class="n">n_obs</span><span class="p">,</span>
+            <span class="s2">"n"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">diff</span><span class="p">),</span>
         <span class="p">}</span>
     <span class="p">)</span></div>
 

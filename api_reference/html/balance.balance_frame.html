@@ -263,8 +263,8 @@ correct. Companion to the other estimate accessors:
 responder weights produced by <a class="reference internal" href="#balance.balance_frame.BalanceFrame.adjust" title="balance.balance_frame.BalanceFrame.adjust"><code class="xref py py-meth docutils literal notranslate"><span class="pre">adjust()</span></code></a>. The adjusted responder
 weights and target weights must have matching totals (within a relative
 tolerance of <code class="docutils literal notranslate"><span class="pre">1e-6</span></code>), ensuring that both terms use weights on the
-same target-population scale. The default retains the existing
-constant-weight warning.</p>
+same target-population scale. The default warns when the responder
+weights are constant, giving an unweighted residual correction.</p>
 <p>Pass <code class="docutils literal notranslate"><span class="pre">n_folds=5</span></code> to refit outcome learners on training folds and use
 held-out responder errors plus fold-averaged target predictions. The
 original variable selection, outcome-fit weighting and shared feature
@@ -904,7 +904,8 @@ The original BalanceFrame is unchanged (immutable pattern).</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>rows_to_keep</strong> – A boolean expression string evaluated via
 <code class="docutils literal notranslate"><span class="pre">pd.DataFrame.eval</span></code> to select rows. Applied to each
-SampleFrame’s underlying DataFrame. For example:
+SampleFrame’s underlying DataFrame, preserving its index
+labels. For example:
 <code class="docutils literal notranslate"><span class="pre">'x</span> <span class="pre">&gt;</span> <span class="pre">10'</span></code> or <code class="docutils literal notranslate"><span class="pre">'gender</span> <span class="pre">==</span> <span class="pre">&quot;Female&quot;'</span></code>.
 Defaults to None (all rows kept).</p></li>
 <li><p><strong>columns_to_keep</strong> – Covariate column names to retain. Special

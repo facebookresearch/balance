@@ -297,8 +297,9 @@
 <span class="sd">            are variable names, inner keys are category labels, and inner values</span>
 <span class="sd">            are non-negative target weights. All variables must sum to the same</span>
 <span class="sd">            positive total.</span>
-<span class="sd">        max_length: Maximum number of synthetic target rows to realize. Larger</span>
-<span class="sd">            values preserve small positive categories more faithfully.</span>
+<span class="sd">        max_length: Maximum number of synthetic target rows, including</span>
+<span class="sd">            zero-weight rows representing explicit zero-total categories.</span>
+<span class="sd">            Larger values preserve small positive categories more faithfully.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A tuple ``(target_df, target_weights)`` suitable for passing through the</span>
@@ -322,27 +323,39 @@
         <span class="n">target_margins</span><span class="p">,</span> <span class="n">value_label</span><span class="o">=</span><span class="s2">"marginal total"</span>
     <span class="p">)</span>
     <span class="n">totals</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">margin_totals</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
-    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">total</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">total</span> <span class="ow">in</span> <span class="n">totals</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"target_margins must contain positive marginal totals."</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">totals</span><span class="p">,</span> <span class="n">totals</span><span class="p">[</span><span class="mi">0</span><span class="p">]):</span>
+    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="ow">not</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">total</span><span class="p">)</span> <span class="ow">or</span> <span class="n">total</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">total</span> <span class="ow">in</span> <span class="n">totals</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"target_margins must contain positive marginal totals that are finite."</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">totals</span><span class="p">,</span> <span class="n">totals</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">atol</span><span class="o">=</span><span class="mf">0.0</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">"All target_margins variables must have the same total weight."</span>
         <span class="p">)</span>
 
-    <span class="n">target_dict_from_marginals</span> <span class="o">=</span> <span class="n">_realize_dicts_of_proportions</span><span class="p">(</span>
-        <span class="n">target_margins</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="n">max_length</span><span class="p">,</span> <span class="n">_skip_validation</span><span class="o">=</span><span class="kc">True</span>
+    <span class="n">zero_categories</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="n">variable</span><span class="p">:</span> <span class="p">[</span><span class="n">category</span> <span class="k">for</span> <span class="n">category</span><span class="p">,</span> <span class="n">total</span> <span class="ow">in</span> <span class="n">categories</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">total</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">variable</span><span class="p">,</span> <span class="n">categories</span> <span class="ow">in</span> <span class="n">target_margins</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+    <span class="p">}</span>
+    <span class="n">zero_rows</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">zero_categories</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span>
+    <span class="n">max_positive_rows</span> <span class="o">=</span> <span class="n">max_length</span> <span class="o">-</span> <span class="n">zero_rows</span>
+    <span class="k">if</span> <span class="n">max_positive_rows</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"target_margins_max_length must leave at least one row for positive "</span>
+            <span class="s2">"target weight after retaining explicit zero-total categories."</span>
+        <span class="p">)</span>
+
+    <span class="n">positive_categories_by_row</span> <span class="o">=</span> <span class="n">_realize_dicts_of_proportions</span><span class="p">(</span>
+        <span class="n">target_margins</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="n">max_positive_rows</span><span class="p">,</span> <span class="n">_skip_validation</span><span class="o">=</span><span class="kc">True</span>
     <span class="p">)</span>
-    <span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">target_dict_from_marginals</span><span class="p">)</span>
+    <span class="n">target_categories</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">variable</span><span class="p">,</span> <span class="n">categories</span> <span class="ow">in</span> <span class="n">target_margins</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">positive</span> <span class="o">=</span> <span class="n">positive_categories_by_row</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
         <span class="n">positive_categories</span> <span class="o">=</span> <span class="p">{</span>
             <span class="n">_stable_value_key</span><span class="p">(</span><span class="n">category</span><span class="p">)</span>
             <span class="k">for</span> <span class="n">category</span><span class="p">,</span> <span class="n">total</span> <span class="ow">in</span> <span class="n">categories</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
             <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">total</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
         <span class="p">}</span>
-        <span class="n">realized_categories</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="n">_stable_value_key</span><span class="p">(</span><span class="n">category</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">category</span> <span class="ow">in</span> <span class="n">target_dict_from_marginals</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
-        <span class="p">}</span>
+        <span class="n">realized_categories</span> <span class="o">=</span> <span class="p">{</span><span class="n">_stable_value_key</span><span class="p">(</span><span class="n">category</span><span class="p">)</span> <span class="k">for</span> <span class="n">category</span> <span class="ow">in</span> <span class="n">positive</span><span class="p">}</span>
         <span class="n">missing_categories</span> <span class="o">=</span> <span class="n">positive_categories</span> <span class="o">-</span> <span class="n">realized_categories</span>
         <span class="k">if</span> <span class="n">missing_categories</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -350,8 +363,16 @@
                 <span class="sa">f</span><span class="s2">"variable '</span><span class="si">{</span><span class="n">variable</span><span class="si">}</span><span class="s2">': </span><span class="si">{</span><span class="n">missing_categories</span><span class="si">}</span><span class="s2">. Increase "</span>
                 <span class="s2">"target_margins_max_length to preserve small positive categories."</span>
             <span class="p">)</span>
+        <span class="c1"># Zero-weight rows retain explicit levels without changing marginal mass.</span>
+        <span class="n">zero</span> <span class="o">=</span> <span class="n">zero_categories</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+        <span class="n">target_categories</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">positive</span> <span class="o">+</span> <span class="n">zero</span> <span class="o">+</span> <span class="p">[</span><span class="n">positive</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="o">*</span> <span class="p">(</span><span class="n">zero_rows</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">zero</span><span class="p">))</span>
+        <span class="p">)</span>
+
+    <span class="n">positive_rows</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">positive_categories_by_row</span><span class="o">.</span><span class="n">values</span><span class="p">())))</span>
+    <span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">target_categories</span><span class="p">)</span>
     <span class="n">target_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="n">totals</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">/</span> <span class="n">target_df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">target_df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+        <span class="p">[</span><span class="n">totals</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">/</span> <span class="n">positive_rows</span><span class="p">]</span> <span class="o">*</span> <span class="n">positive_rows</span> <span class="o">+</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">]</span> <span class="o">*</span> <span class="n">zero_rows</span><span class="p">,</span>
         <span class="n">index</span><span class="o">=</span><span class="n">target_df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="k">return</span> <span class="n">target_df</span><span class="p">,</span> <span class="n">target_weights</span>
@@ -415,7 +436,7 @@
     <span class="n">convergence_rate</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0005</span><span class="p">,</span>
     <span class="n">rate_tolerance</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-8</span><span class="p">,</span>
     <span class="n">weight_trimming_mean_ratio</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">keep_sum_of_weights</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">store_fit_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
@@ -445,8 +466,8 @@
 <span class="sd">                       Pass ``target_df=None`` and ``target_weights=None``;</span>
 <span class="sd">                       the margins are realized into a synthetic target frame.</span>
 <span class="sd">    target_margins_max_length --- (int, optional, keyword-only) maximum number</span>
-<span class="sd">                                  of synthetic target rows used when</span>
-<span class="sd">                                  target_margins is provided.</span>
+<span class="sd">                                  of synthetic target rows, including zero-weight</span>
+<span class="sd">                                  rows retaining explicit zero-total categories.</span>
 <span class="sd">    variables ---  (list of strings) list of variables to include in the model.</span>
 <span class="sd">                   If None all joint variables of sample_df and target_df are used.</span>
 <span class="sd">    transformations --- (dict) what transformations to apply to data before fitting the model.</span>
@@ -467,7 +488,7 @@
 <span class="sd">    weight_trimming_mean_ratio --- (float, int, optional) upper bound for weights expressed as a</span>
 <span class="sd">                                   multiple of the mean weight. Delegated to</span>
 <span class="sd">                                   :func:`balance.adjustment.trim_weights`.</span>
-<span class="sd">    weight_trimming_percentile --- (float, optional) percentile limit(s) for winsorisation.</span>
+<span class="sd">    weight_trimming_percentile --- (float or (lower, upper) tuple, optional) percentile limit(s) for winsorisation.</span>
 <span class="sd">                                   Delegated to :func:`balance.adjustment.trim_weights`.</span>
 <span class="sd">    keep_sum_of_weights --- (bool, optional) preserve the sum of weights during trimming before</span>
 <span class="sd">                            rescaling to the target total. Defaults to True.</span>
@@ -776,7 +797,7 @@
 
     <span class="c1"># Look up each sample row's cell without merging, so the sample index is kept.</span>
     <span class="n">sample_cells</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span><span class="n">sample_df</span><span class="p">[</span><span class="n">alphabetized_variables</span><span class="p">])</span>
-    <span class="n">cell_fit</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">m_fit</span><span class="o">.</span><span class="n">flatten</span><span class="p">(),</span> <span class="n">index</span><span class="o">=</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span>
+    <span class="n">cell_fit</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">m_fit</span><span class="o">.</span><span class="n">flatten</span><span class="p">(),</span> <span class="n">index</span><span class="o">=</span><span class="n">index</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
     <span class="n">cell_sample_total</span> <span class="o">=</span> <span class="n">grouped_sample_full</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">sample_cells</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="n">design_weights</span> <span class="o">=</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">((</span><span class="n">cell_sample_total</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">design_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)):</span>
@@ -790,14 +811,14 @@
         <span class="n">where</span><span class="o">=</span><span class="n">cell_sample_total</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">raked_weight</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span>
-        <span class="n">cell_fit</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">*</span> <span class="n">design_share</span><span class="p">,</span>
+        <span class="n">cell_fit</span> <span class="o">*</span> <span class="n">design_share</span><span class="p">,</span>
         <span class="n">index</span><span class="o">=</span><span class="n">sample_df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
         <span class="n">name</span><span class="o">=</span><span class="s2">"rake_weight"</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raked_weight</span><span class="p">,</span>
-        <span class="n">cell_sample_total</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="n">raked_weight</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_sum_weights</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
@@ -1176,7 +1197,7 @@
     <span class="p">)</span>
     <span class="n">predicted</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw</span><span class="p">,</span>
-        <span class="n">m_sample_at_cells</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="n">raw</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">_rake_target_sum</span><span class="p">(</span>
             <span class="n">model</span><span class="p">,</span>
             <span class="n">target_weights</span><span class="p">,</span>
@@ -1271,18 +1292,17 @@
         <span class="n">k</span><span class="p">:</span> <span class="n">Fraction</span><span class="p">(</span><span class="n">v</span><span class="p">)</span><span class="o">.</span><span class="n">limit_denominator</span><span class="p">()</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">filtered_dict</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
     <span class="p">}</span>
 
-    <span class="c1"># Find the least common denominator (LCD) of the fractions</span>
+    <span class="c1"># Use the exact common denominator when it fits within the row cap.</span>
     <span class="n">lcd</span> <span class="o">=</span> <span class="mi">1</span>
     <span class="k">for</span> <span class="n">fraction</span> <span class="ow">in</span> <span class="n">fraction_dict</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
         <span class="n">lcd</span> <span class="o">*=</span> <span class="n">fraction</span><span class="o">.</span><span class="n">denominator</span> <span class="o">//</span> <span class="n">math</span><span class="o">.</span><span class="n">gcd</span><span class="p">(</span><span class="n">lcd</span><span class="p">,</span> <span class="n">fraction</span><span class="o">.</span><span class="n">denominator</span><span class="p">)</span>
-
-    <span class="c1"># Calculate the scaling factor based on max_length</span>
-    <span class="n">scaling_factor</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span> <span class="o">/</span> <span class="n">lcd</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">lcd</span> <span class="o">&gt;=</span> <span class="n">max_length</span><span class="p">:</span>
+            <span class="n">lcd</span> <span class="o">=</span> <span class="n">max_length</span>
+            <span class="k">break</span>
 
     <span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">fraction</span> <span class="ow">in</span> <span class="n">fraction_dict</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="c1"># Calculate the count for each key based on its proportion and scaling_factor</span>
-        <span class="n">k_count</span> <span class="o">=</span> <span class="nb">round</span><span class="p">((</span><span class="n">fraction</span> <span class="o">*</span> <span class="n">lcd</span><span class="p">)</span><span class="o">.</span><span class="n">numerator</span> <span class="o">*</span> <span class="n">scaling_factor</span><span class="p">)</span>
+        <span class="n">k_count</span> <span class="o">=</span> <span class="nb">round</span><span class="p">(</span><span class="n">fraction</span> <span class="o">*</span> <span class="n">lcd</span><span class="p">)</span>
         <span class="c1"># Extend the result array with the key repeated according to its count</span>
         <span class="n">result</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">key</span><span class="p">]</span> <span class="o">*</span> <span class="n">k_count</span><span class="p">)</span>
 
@@ -1382,6 +1402,8 @@
 <span class="sd">                # 12</span>
 <span class="sd">    """</span>
     <span class="n">array_lengths</span> <span class="o">=</span> <span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span> <span class="k">for</span> <span class="n">arr</span> <span class="ow">in</span> <span class="n">arrays</span><span class="o">.</span><span class="n">values</span><span class="p">()]</span>
+    <span class="k">if</span> <span class="mi">0</span> <span class="ow">in</span> <span class="n">array_lengths</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mi">0</span>
     <span class="n">lcm_length</span> <span class="o">=</span> <span class="n">reduce</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">:</span> <span class="n">_lcm</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="n">array_lengths</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">lcm_length</span>
 

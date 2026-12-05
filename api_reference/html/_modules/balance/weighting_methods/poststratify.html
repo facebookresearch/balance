@@ -146,7 +146,7 @@
     <span class="n">strict_matching</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"add_indicator"</span><span class="p">,</span>
     <span class="n">weight_trimming_mean_ratio</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">keep_sum_of_weights</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">formula</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -180,7 +180,7 @@
 <span class="sd">            Defaults to ``"add_indicator"``.</span>
 <span class="sd">        weight_trimming_mean_ratio (Union[float, int, None], optional): Forwarded to</span>
 <span class="sd">            :func:`balance.adjustment.trim_weights` to clip weights at a multiple of the mean.</span>
-<span class="sd">        weight_trimming_percentile (Union[float, None], optional): Percentile limit(s) for</span>
+<span class="sd">        weight_trimming_percentile (float | tuple[float, float] | None, optional): Percentile limit(s) for</span>
 <span class="sd">            winsorisation, passed to :func:`balance.adjustment.trim_weights`.</span>
 <span class="sd">        keep_sum_of_weights (bool, optional): Preserve the sum of weights during trimming before</span>
 <span class="sd">            the final normalisation to the target total. Defaults to True.</span>
@@ -403,7 +403,7 @@
     <span class="n">target_total</span> <span class="o">=</span> <span class="n">raw_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
     <span class="n">w</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw_weights</span><span class="p">,</span>
-        <span class="n">cell_ratios</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
+        <span class="n">raw_weights</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
@@ -698,7 +698,7 @@
 
     <span class="n">trimmed</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_weights_on_support</span><span class="p">(</span>
         <span class="n">raw_weights</span><span class="p">,</span>
-        <span class="n">cell_ratios</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
+        <span class="n">raw_weights</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">model</span><span class="p">[</span><span class="s2">"weight_trimming_mean_ratio"</span><span class="p">],</span>
         <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">model</span><span class="p">[</span><span class="s2">"weight_trimming_percentile"</span><span class="p">],</span>

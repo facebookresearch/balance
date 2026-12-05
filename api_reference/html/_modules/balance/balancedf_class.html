@@ -2592,7 +2592,7 @@
 
 <span class="sd">                    mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n</span>
 <span class="sd">            outcome</span>
-<span class="sd">            outcome       2.5       4.0        1.5         -1.547          4.547   1.567    0.215  4.0</span>
+<span class="sd">            outcome       2.5     2.667      0.167         -1.482          1.816   0.322    0.769  4.0</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">w1</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -3148,28 +3148,6 @@
             <span class="p">)</span>
         <span class="k">return</span> <span class="n">sample</span>
 
-    <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_fit_kwargs_from_model</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">"""Build the ``fit_outcome_model`` kwargs that reproduce a stored model.</span>
-
-<span class="sd">        Reconstructs the learner from the stored fitted estimators (via</span>
-<span class="sd">        :func:`~balance.outcome_models.outcome_model.learner_from_model`, which</span>
-<span class="sd">        clones them so ``"auto"`` and pluggable learners alike are reproduced),</span>
-<span class="sd">        and forwards the stored preprocessing configuration so every bootstrap</span>
-<span class="sd">        refit matches the full-sample fit.  Note the fit-*weighting* is driven by</span>
-<span class="sd">        whether ``sample_weight`` is passed to the engine (from the stored</span>
-<span class="sd">        ``fit_weight``), not by these kwargs.</span>
-<span class="sd">        """</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">balance.outcome_models.outcome_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">learner_from_model</span>
-
-        <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">"model"</span><span class="p">:</span> <span class="n">learner_from_model</span><span class="p">(</span><span class="n">model</span><span class="p">),</span>
-            <span class="s2">"formula"</span><span class="p">:</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"formula"</span><span class="p">),</span>
-            <span class="s2">"na_action"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"na_action"</span><span class="p">,</span> <span class="s2">"add_indicator"</span><span class="p">)),</span>
-            <span class="s2">"use_model_matrix"</span><span class="p">:</span> <span class="nb">bool</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"use_model_matrix"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)),</span>
-            <span class="s2">"calibrate"</span><span class="p">:</span> <span class="nb">bool</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"calibrated"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)),</span>
-        <span class="p">}</span>
-
 <div class="viewcode-block" id="BalanceDFOutcomesHat.mean_with_ci">
 <a class="viewcode-back" href="../../balance.balancedf_class.html#balance.balancedf_class.BalanceDFOutcomesHat.mean_with_ci">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">mean_with_ci</span><span class="p">(</span>
@@ -3254,7 +3232,10 @@
                 <span class="n">round_ndigits</span><span class="o">=</span><span class="n">round_ndigits</span><span class="p">,</span> <span class="n">on_linked_samples</span><span class="o">=</span><span class="n">on_linked_samples</span>
             <span class="p">)</span>
 
-        <span class="kn">from</span><span class="w"> </span><span class="nn">balance.outcome_models.outcome_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">bootstrap_outcome_estimate</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">balance.outcome_models.outcome_model</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">_fit_kwargs_from_model</span><span class="p">,</span>
+            <span class="n">bootstrap_outcome_estimate</span><span class="p">,</span>
+        <span class="p">)</span>
 
         <span class="n">bf</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_require_fitted_balanceframe_with_target</span><span class="p">()</span>
         <span class="n">model</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">outcome_model</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span>
@@ -3280,7 +3261,7 @@
             <span class="n">sample_weight</span><span class="p">,</span>
             <span class="n">target</span><span class="o">.</span><span class="n">df_covars</span><span class="p">,</span>
             <span class="n">target_weight</span><span class="p">,</span>
-            <span class="n">fit_kwargs</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_fit_kwargs_from_model</span><span class="p">(</span><span class="n">model</span><span class="p">),</span>
+            <span class="n">fit_kwargs</span><span class="o">=</span><span class="n">_fit_kwargs_from_model</span><span class="p">(</span><span class="n">model</span><span class="p">),</span>
             <span class="n">fitted_model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
             <span class="n">n_bootstrap</span><span class="o">=</span><span class="n">n_bootstrap</span><span class="p">,</span>
             <span class="n">random_seed</span><span class="o">=</span><span class="n">random_seed</span><span class="p">,</span>

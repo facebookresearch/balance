@@ -45,6 +45,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">copy</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -58,6 +59,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_assert_type</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.model_matrix</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_design_matrix</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">scipy.sparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">csc_matrix</span><span class="p">,</span> <span class="n">csr_matrix</span><span class="p">,</span> <span class="n">issparse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">scipy.special</span><span class="w"> </span><span class="kn">import</span> <span class="n">logsumexp</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassifierMixin</span><span class="p">,</span> <span class="n">clone</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.linear_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">LogisticRegression</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.metrics</span><span class="w"> </span><span class="kn">import</span> <span class="n">log_loss</span>
@@ -247,6 +249,17 @@
     <span class="k">return</span> <span class="n">X_matrix</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_valid_cv_folds</span><span class="p">(</span>
+    <span class="n">y</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">model_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">foldids</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Select positive-weight folds when each class can be trained and held out."""</span>
+    <span class="n">positive</span> <span class="o">=</span> <span class="n">model_weights</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">label</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">foldids</span><span class="p">[</span><span class="n">positive</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="n">label</span><span class="p">)])</span><span class="o">.</span><span class="n">size</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+    <span class="k">return</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">fold</span><span class="p">)</span> <span class="k">for</span> <span class="n">fold</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">foldids</span><span class="p">[</span><span class="n">positive</span><span class="p">])]</span>
+
+
 <div class="viewcode-block" id="calc_dev">
 <a class="viewcode-back" href="../../../balance.weighting_methods.ipw.html#balance.weighting_methods.ipw.calc_dev">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">calc_dev</span><span class="p">(</span>
@@ -256,7 +269,7 @@
     <span class="n">model_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">foldids</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""10 fold cross validation to calculate holdout deviance.</span>
+<span class="w">    </span><span class="sd">"""Calculate holdout deviance for the supplied cross-validation folds.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        X_matrix (csr_matrix): Model matrix,</span>
@@ -266,7 +279,9 @@
 <span class="sd">        foldids (np.ndarray): Vector of cross-validation fold indices.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        float, float: mean and standard deviance of holdout deviance.</span>
+<span class="sd">        float, float: Mean and standard error of holdout deviance. If either</span>
+<span class="sd">        class lacks positive-weight rows in at least two folds, returns NaN</span>
+<span class="sd">        for both because that class cannot be both trained and held out.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">    .. code-block:: python</span>
@@ -284,9 +299,13 @@
 <span class="sd">        dev_mean &gt; 0</span>
 <span class="sd">        # True</span>
 <span class="sd">    """</span>
-    <span class="n">cv_dev</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.0</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="p">)]</span>
+    <span class="n">valid_folds</span> <span class="o">=</span> <span class="n">_valid_cv_folds</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">model_weights</span><span class="p">,</span> <span class="n">foldids</span><span class="p">)</span>
+    <span class="n">n_folds</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">valid_folds</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">n_folds</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
 
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="p">):</span>
+    <span class="n">cv_dev</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">valid_folds</span><span class="p">:</span>
         <span class="n">X_train</span> <span class="o">=</span> <span class="n">X_matrix</span><span class="p">[</span><span class="n">foldids</span> <span class="o">!=</span> <span class="n">i</span><span class="p">,</span> <span class="p">:]</span>
         <span class="n">X_test</span> <span class="o">=</span> <span class="n">X_matrix</span><span class="p">[</span><span class="n">foldids</span> <span class="o">==</span> <span class="n">i</span><span class="p">,</span> <span class="p">:]</span>
         <span class="n">y_train</span> <span class="o">=</span> <span class="n">y</span><span class="p">[</span><span class="n">foldids</span> <span class="o">!=</span> <span class="n">i</span><span class="p">]</span>
@@ -296,14 +315,14 @@
         <span class="c1"># pyre-ignore[16]: ClassifierMixin has fit method at runtime</span>
         <span class="n">model_fit</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">sample_weight</span><span class="o">=</span><span class="n">model_weights_train</span><span class="p">)</span>
         <span class="n">pred_test</span> <span class="o">=</span> <span class="n">model_fit</span><span class="o">.</span><span class="n">predict_proba</span><span class="p">(</span><span class="n">X_test</span><span class="p">)[:,</span> <span class="mi">1</span><span class="p">]</span>
-        <span class="n">cv_dev</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">_compute_deviance</span><span class="p">(</span>
-            <span class="n">y_test</span><span class="p">,</span> <span class="n">pred_test</span><span class="p">,</span> <span class="n">model_weights_test</span><span class="p">,</span> <span class="n">labels</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+        <span class="n">cv_dev</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">_compute_deviance</span><span class="p">(</span><span class="n">y_test</span><span class="p">,</span> <span class="n">pred_test</span><span class="p">,</span> <span class="n">model_weights_test</span><span class="p">,</span> <span class="n">labels</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
         <span class="p">)</span>
 
-    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
-        <span class="sa">f</span><span class="s2">"dev_mean: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">)</span><span class="si">}</span><span class="s2">, dev_sd: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">,</span><span class="w"> </span><span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">,</span> <span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span></div>
+    <span class="n">dev_mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">))</span>
+    <span class="n">dev_sd</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">cv_dev</span><span class="p">,</span> <span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">n_folds</span><span class="p">))</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"dev_mean: </span><span class="si">%s</span><span class="s2">, dev_sd: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">dev_mean</span><span class="p">,</span> <span class="n">dev_sd</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">dev_mean</span><span class="p">,</span> <span class="n">dev_sd</span></div>
 
 
 
@@ -319,12 +338,13 @@
     <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">keep_sum_of_weights</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Transform link predictions into weights, by exponentiating them, and optionally balancing the classes and trimming</span>
-<span class="sd">    the weights, then normalize the weights to have sum equal to the sum of the target weights.</span>
+<span class="w">    </span><span class="sd">"""Convert link predictions to weights, trim them, and normalize to the target total.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        link (Any): link predictions</span>
-<span class="sd">        balance_classes (bool): whether balance_classes used</span>
+<span class="sd">        balance_classes (bool): Whether the model balanced the classes. Retained</span>
+<span class="sd">            for compatibility. The corresponding constant odds factor cancels</span>
+<span class="sd">            during normalization to the target total.</span>
 <span class="sd">        sample_weights (pd.Series): vector of sample weights</span>
 <span class="sd">        target_weights (pd.Series): vector of sample weights</span>
 <span class="sd">        weight_trimming_mean_ratio (Union[None, float, int], optional): to be used in :func:`trim_weights`. Defaults to None.</span>
@@ -347,19 +367,46 @@
 <span class="sd">        # [1.0, 1.0]</span>
 <span class="sd">    """</span>
     <span class="n">link</span> <span class="o">=</span> <span class="n">link</span><span class="o">.</span><span class="n">reshape</span><span class="p">((</span><span class="n">link</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],))</span>
-    <span class="k">if</span> <span class="n">balance_classes</span><span class="p">:</span>
-        <span class="n">odds</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">sample_weights</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">target_weights</span><span class="p">)</span>
-        <span class="n">link</span> <span class="o">=</span> <span class="n">link</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">odds</span><span class="p">)</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">sample_weights</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">link</span><span class="p">)</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">target_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">target_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">sample_weights</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">link</span><span class="p">)</span>
+
+    <span class="n">sample_values</span> <span class="o">=</span> <span class="n">sample_weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">na_value</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+    <span class="n">positive</span> <span class="o">=</span> <span class="n">sample_values</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="n">positive_raw</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">na_value</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)[</span><span class="n">positive</span><span class="p">]</span>
+    <span class="n">float_info</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">max_raw</span> <span class="o">=</span> <span class="n">positive_raw</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">unsafe_raw</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">max_raw</span><span class="p">)</span>
+        <span class="ow">or</span> <span class="n">max_raw</span> <span class="o">&gt;</span> <span class="n">float_info</span><span class="o">.</span><span class="n">max</span> <span class="o">/</span> <span class="nb">max</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="ow">or</span> <span class="n">positive_raw</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">float_info</span><span class="o">.</span><span class="n">tiny</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="n">max_raw</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">unsafe_raw</span>
+        <span class="ow">and</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">target_total</span> <span class="o">&lt;</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+        <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span><span class="n">sample_values</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()</span>
+        <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">link</span><span class="p">[</span><span class="n">positive</span><span class="p">])</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="p">):</span>
+        <span class="c1"># Put the raw shares on the requested weight scale before trimming.</span>
+        <span class="c1"># The omitted common factor cancels in both clipping and normalization.</span>
+        <span class="n">scores</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">sample_values</span><span class="p">[</span><span class="n">positive</span><span class="p">])</span> <span class="o">-</span> <span class="n">link</span><span class="p">[</span><span class="n">positive</span><span class="p">]</span>
+        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+            <span class="n">scores</span> <span class="o">-=</span> <span class="n">scores</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+            <span class="n">scores</span> <span class="o">-=</span> <span class="n">logsumexp</span><span class="p">(</span><span class="n">scores</span><span class="p">)</span>
+            <span class="n">scaled_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span>
+            <span class="n">scaled_weights</span><span class="p">[</span><span class="n">positive</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">scores</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">target_total</span><span class="p">))</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">scaled_weights</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+        <span class="c1"># Final target normalization supersedes preservation of this sum.</span>
+        <span class="n">keep_sum_of_weights</span> <span class="o">=</span> <span class="kc">False</span>
+
+    <span class="k">return</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
         <span class="n">weights</span><span class="p">,</span>
         <span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
         <span class="n">weight_trimming_percentile</span><span class="p">,</span>
         <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="n">keep_sum_of_weights</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="c1"># Normalize weights such that the sum will be the sum of the weights of target</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">target_weights</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">weights</span></div>
+        <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
+    <span class="p">)</span></div>
 
 
 
@@ -605,7 +652,8 @@
 <span class="sd">            See add_na_indicator function. Defaults to "add_indicator".</span>
 <span class="sd">        max_de (Optional[float], optional): upper bound for the design effect of the computed weights.</span>
 <span class="sd">            Used for choosing the model regularization and trimming.</span>
-<span class="sd">            If set to None, then it uses 'lambda_1se'. Defaults to 1.5.</span>
+<span class="sd">            If set to None (the default), uses 'lambda_1se' when cross-validation</span>
+<span class="sd">            has enough usable folds, or the strongest candidate penalty otherwise.</span>
 <span class="sd">        formula (Union[str, List[str], None], optional): The formula according to which build the model.</span>
 <span class="sd">            In case of list of formula, the model matrix will be built in steps and</span>
 <span class="sd">            concatenated together. Defaults to None.</span>
@@ -972,13 +1020,25 @@
             <span class="s2">"sample or target are empty from unknown reason"</span>
         <span class="p">)</span>
 
+    <span class="n">model_target_weights</span> <span class="o">=</span> <span class="n">target_weights</span>
     <span class="k">if</span> <span class="n">balance_classes</span><span class="p">:</span>
-        <span class="n">odds</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">sample_weights</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">target_weights</span><span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">odds</span> <span class="o">=</span> <span class="mi">1</span>
-    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"odds for balancing classes: </span><span class="si">{</span><span class="n">odds</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-    <span class="n">model_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">((</span><span class="n">sample_weights</span><span class="p">,</span> <span class="n">target_weights</span> <span class="o">*</span> <span class="n">odds</span><span class="p">))</span>
+        <span class="n">model_target_weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+            <span class="n">target_weights</span><span class="p">,</span>
+            <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+            <span class="n">target_sum_weights</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">sample_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span>
+        <span class="p">)</span>
+    <span class="n">model_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">((</span><span class="n">sample_weights</span><span class="p">,</span> <span class="n">model_target_weights</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">custom_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># The default penalty is scaled by the weight total, so fitting on a</span>
+        <span class="c1"># unit weight scale leaves the solution unchanged. Rescale only weights</span>
+        <span class="c1"># whose squares could overflow or underflow, so ordinary fits (and the</span>
+        <span class="c1"># stored model's `C`) stay exactly as before.</span>
+        <span class="n">max_model_weight</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">model_weights</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">max_model_weight</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span>
+            <span class="n">max_model_weight</span> <span class="o">&gt;=</span> <span class="mf">2.0</span><span class="o">**</span><span class="mi">256</span> <span class="ow">or</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">max_model_weight</span> <span class="o">&lt;=</span> <span class="mf">2.0</span><span class="o">**-</span><span class="mi">256</span>
+        <span class="p">):</span>
+            <span class="c1"># Scale by a power of two so the rescaling itself is exact.</span>
+            <span class="n">model_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">model_weights</span><span class="p">,</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">max_model_weight</span><span class="p">)[</span><span class="mi">1</span><span class="p">])</span>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"X_matrix shape: </span><span class="si">{</span><span class="n">X_matrix</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"y input shape: </span><span class="si">{</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -988,6 +1048,8 @@
 
     <span class="n">foldids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="p">),</span> <span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
     <span class="n">rng</span><span class="o">.</span><span class="n">shuffle</span><span class="p">(</span><span class="n">foldids</span><span class="p">)</span>
+    <span class="n">cv_requested</span> <span class="o">=</span> <span class="n">max_de</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">num_lambdas</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">custom_model</span> <span class="ow">is</span> <span class="kc">None</span>
+    <span class="n">use_cv</span> <span class="o">=</span> <span class="n">cv_requested</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">_valid_cv_folds</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">model_weights</span><span class="p">,</span> <span class="n">foldids</span><span class="p">))</span> <span class="o">&gt;=</span> <span class="mi">2</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
         <span class="sa">f</span><span class="s2">"foldid frequency table </span><span class="si">{</span><span class="n">pd</span><span class="o">.</span><span class="n">crosstab</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">foldids</span><span class="p">,</span><span class="w"> </span><span class="n">columns</span><span class="o">=</span><span class="s1">'count'</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
     <span class="p">)</span>
@@ -1029,6 +1091,11 @@
         <span class="n">X_matrix</span> <span class="o">=</span> <span class="n">csr_matrix</span><span class="p">(</span><span class="n">X_matrix</span><span class="p">)</span>
 
         <span class="n">lambdas</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">logspace</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">log10</span><span class="p">(</span><span class="n">lambda_max</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">log10</span><span class="p">(</span><span class="n">lambda_min</span><span class="p">),</span> <span class="n">num_lambdas</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">cv_requested</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">use_cv</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Too few usable CV folds for lambda_1se; fitting with lambda_max."</span>
+            <span class="p">)</span>
+            <span class="n">lambdas</span> <span class="o">=</span> <span class="n">lambdas</span><span class="p">[:</span><span class="mi">1</span><span class="p">]</span>
 
         <span class="c1"># Using L2 regression since L1 is too slow. Observed "lbfgs" was the most computationally efficient solver.</span>
         <span class="c1"># NOTE: default uses "penalty": "l2", for sklearn &lt; 1.18</span>
@@ -1083,7 +1150,7 @@
                 <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"iter </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">: lambda: </span><span class="si">{</span><span class="n">lambdas</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">, dev: </span><span class="si">{</span><span class="n">dev</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">, prop_dev: </span><span class="si">{</span><span class="n">prop_dev</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
                 <span class="p">)</span>
-            <span class="k">elif</span> <span class="n">num_lambdas</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">elif</span> <span class="n">use_cv</span><span class="p">:</span>
                 <span class="n">dev_mean</span><span class="p">,</span> <span class="n">dev_sd</span> <span class="o">=</span> <span class="n">calc_dev</span><span class="p">(</span><span class="n">X_matrix</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">lr</span><span class="p">,</span> <span class="n">model_weights</span><span class="p">,</span> <span class="n">foldids</span><span class="p">)</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"iter </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">: lambda: </span><span class="si">{</span><span class="n">lambdas</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">, cv_dev: </span><span class="si">{</span><span class="n">dev_mean</span><span class="si">}</span><span class="s2">, dev_diff: </span><span class="si">{</span><span class="n">dev_mean</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">dev</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">, prop_dev: </span><span class="si">{</span><span class="n">prop_dev</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
@@ -1169,7 +1236,7 @@
         <span class="n">best_s_index</span> <span class="o">=</span> <span class="n">regularisation_perf</span><span class="p">[</span><span class="s2">"best"</span><span class="p">][</span><span class="s2">"s_index"</span><span class="p">]</span>
         <span class="n">weight_trimming_mean_ratio</span> <span class="o">=</span> <span class="n">regularisation_perf</span><span class="p">[</span><span class="s2">"best"</span><span class="p">][</span><span class="s2">"trim"</span><span class="p">]</span>
         <span class="n">weight_trimming_percentile</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">elif</span> <span class="n">num_lambdas</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">custom_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># using_default_logistic</span>
+    <span class="k">elif</span> <span class="n">use_cv</span><span class="p">:</span>
         <span class="c1"># Cross-validation procedure</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Starting model selection"</span><span class="p">)</span>
 
@@ -1181,12 +1248,8 @@
         <span class="c1"># 'the most regularized model such that the cross-validated error is within one standard error of the minimum.'</span>
         <span class="n">best_s_index</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span>
             <span class="p">[</span>
-                <span class="p">(</span>
-                    <span class="n">l</span>
-                    <span class="k">if</span> <span class="p">(</span><span class="n">loss</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="n">loss</span> <span class="o">&lt;</span> <span class="n">min_dev_mean</span> <span class="o">+</span> <span class="n">min_dev_sd</span><span class="p">)</span>
-                    <span class="k">else</span> <span class="mi">0</span>
-                <span class="p">)</span>
-                <span class="k">for</span> <span class="n">loss</span><span class="p">,</span> <span class="n">l</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">cv_dev_mean</span><span class="p">,</span> <span class="n">lambdas</span><span class="p">)</span>
+                <span class="n">penalty</span> <span class="k">if</span> <span class="n">loss</span> <span class="o">&lt;=</span> <span class="n">min_dev_mean</span> <span class="o">+</span> <span class="n">min_dev_sd</span> <span class="k">else</span> <span class="mi">0</span>
+                <span class="k">for</span> <span class="n">loss</span><span class="p">,</span> <span class="n">penalty</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">cv_dev_mean</span><span class="p">,</span> <span class="n">lambdas</span><span class="p">)</span>
             <span class="p">]</span>
         <span class="p">)</span>
 
@@ -1235,9 +1298,7 @@
     <span class="n">performance</span><span class="p">[</span><span class="s2">"null_deviance"</span><span class="p">]</span> <span class="o">=</span> <span class="n">null_dev</span>
     <span class="n">performance</span><span class="p">[</span><span class="s2">"deviance"</span><span class="p">]</span> <span class="o">=</span> <span class="n">dev</span><span class="p">[</span><span class="n">best_s_index</span><span class="p">]</span>
     <span class="n">performance</span><span class="p">[</span><span class="s2">"prop_dev_explained"</span><span class="p">]</span> <span class="o">=</span> <span class="n">prop_dev</span><span class="p">[</span><span class="n">best_s_index</span><span class="p">]</span>
-    <span class="k">if</span> <span class="p">(</span>
-        <span class="n">max_de</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">num_lambdas</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">custom_model</span> <span class="ow">is</span> <span class="kc">None</span>
-    <span class="p">):</span>  <span class="c1"># using_default_logistic</span>
+    <span class="k">if</span> <span class="n">use_cv</span><span class="p">:</span>
         <span class="n">performance</span><span class="p">[</span><span class="s2">"cv_dev_mean"</span><span class="p">]</span> <span class="o">=</span> <span class="n">cv_dev_mean</span><span class="p">[</span><span class="n">best_s_index</span><span class="p">]</span>
         <span class="n">performance</span><span class="p">[</span><span class="s2">"lambda_min"</span><span class="p">]</span> <span class="o">=</span> <span class="n">lambdas</span><span class="p">[</span><span class="n">min_s_index</span><span class="p">]</span>
         <span class="n">performance</span><span class="p">[</span><span class="s2">"min_cv_dev_mean"</span><span class="p">]</span> <span class="o">=</span> <span class="n">cv_dev_mean</span><span class="p">[</span><span class="n">min_s_index</span><span class="p">]</span>
