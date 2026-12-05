@@ -68,8 +68,16 @@ def _lookup_cell_ratios(
     ratios: pd.Series, sample: pd.DataFrame, variables: list[str]
 ) -> pd.Series:
     """Match row keys while preserving the original row positions and scalar types."""
+    # pandas 2.x warns when it infers an index type (such as intervals) from
+    # object keys.
     levels = [
-        _exact_cell_index(pd.Index(sample[variable], tupleize_cols=False))
+        _exact_cell_index(
+            pd.Index(
+                sample[variable],
+                dtype=object if sample[variable].dtype == object else None,
+                tupleize_cols=False,
+            )
+        )
         for variable in variables
     ]
     if len(variables) == 1:

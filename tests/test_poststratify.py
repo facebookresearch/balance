@@ -12,6 +12,8 @@ from __future__ import (
     unicode_literals,
 )
 
+import warnings
+
 import balance.testutil
 import numpy as np
 import pandas as pd
@@ -31,6 +33,27 @@ def _astype_str(s: pd.Series) -> pd.Series:
 class Testpoststratify(
     balance.testutil.BalanceTestCase,
 ):
+    def test_poststratify_binned_cells_do_not_warn(self) -> None:
+        # Default transformations bin the numeric covariate `a` into pandas
+        # intervals, which pandas 2.x would infer as an IntervalIndex with a
+        # FutureWarning when looking up each row's cell.
+        sample = pd.DataFrame(
+            {
+                "a": (0, 0, 0, 0, 1, 1, 0, 1),
+                "c": ("a", "a", "a", "a", "a", "a", "b", "b"),
+            },
+        )
+        target = pd.DataFrame({"a": (0, 1, 0, 1), "c": ("a", "a", "b", "b")})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            result = poststratify(
+                sample_df=sample,
+                sample_weights=pd.Series([1] * 8),
+                target_df=target,
+                target_weights=pd.Series([4, 2, 2, 8]),
+            )["weight"]
+        self.assertEqual(result.tolist(), [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 8.0])
+
     def test_poststratify(self) -> None:
         s = pd.DataFrame(
             {

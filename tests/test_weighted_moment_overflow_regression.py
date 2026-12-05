@@ -165,6 +165,18 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
         self.assertEqual(weighted_var(values, weights).iloc[0], float(2**137))
         self.assertEqual(var_of_weighted_mean(values, weights).iloc[0], float(2**135))
 
+    def test_nullable_float32_values_square_residuals_in_double_precision(
+        self,
+    ) -> None:
+        # Squares of float32 residuals overflow above about 1.8e19.
+        values = pd.DataFrame(
+            {"x": pd.array([2**68, None, 3 * 2**68], dtype="Float32")}
+        )
+        weights = [1.0, 1.0, 1.0]
+        self.assertEqual(weighted_mean(values, weights).iloc[0], float(2**69))
+        self.assertEqual(weighted_var(values, weights).iloc[0], float(2**137))
+        self.assertEqual(var_of_weighted_mean(values, weights).iloc[0], float(2**135))
+
     def test_frequency_table_can_normalize_overflowing_group_totals(self) -> None:
         values = pd.Series(["a", "a", "b"])
         result = relative_frequency_table(values, w=pd.Series([1e308] * 3))

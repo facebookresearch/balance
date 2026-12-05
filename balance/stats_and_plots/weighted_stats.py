@@ -161,23 +161,53 @@ def _exact_weighted_moment(
         return math.inf if result > 0 else -math.inf
 
 
+def _promote_values_for_arithmetic(values: pd.DataFrame) -> pd.DataFrame:
+    """Hold real columns in at least double precision for vectorized moments.
+
+    Subtracting a float64 mean from a float32 column can keep float32
+    residuals (NumPy 1.x does for NumPy columns, and pandas does for nullable
+    ``Float32`` columns), and their squares overflow above about 1.8e19.
+    """
+    narrow = [
+        i
+        for i, dtype in enumerate(values.dtypes)
+        if not pd.api.types.is_complex_dtype(dtype)
+        and not (
+            pd.api.types.is_float_dtype(dtype) and getattr(dtype, "itemsize", 8) >= 8
+        )
+    ]
+    if not narrow:
+        return values
+    promoted = values.copy()
+    for i in narrow:
+        column = values.iloc[:, i]
+        nullable = pd.api.types.is_extension_array_dtype(column.dtype)
+        promoted.isetitem(i, column.astype("Float64" if nullable else np.float64))
+    return promoted
+
+
 def _weighted_moment(
     values: pd.DataFrame, weights: pd.Series, moment: _Moment
 ) -> pd.Series:
     """Compute a weighted moment using the positive observed mass of each column."""
     arithmetic_weights = _promote_weights_for_arithmetic(weights)
+    arithmetic_values = _promote_values_for_arithmetic(values)
     with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
         observed_weights = values.notna().multiply(arithmetic_weights, axis="index")
         totals = observed_weights.sum()
-        means = values.multiply(arithmetic_weights, axis="index").sum() / totals
+        means = (
+            arithmetic_values.multiply(arithmetic_weights, axis="index").sum() / totals
+        )
         if moment == "variance":
             correction = totals**2 - observed_weights.pow(2).sum()
             weighted_squares = (
-                (values - means).pow(2).multiply(arithmetic_weights, axis="index")
+                (arithmetic_values - means)
+                .pow(2)
+                .multiply(arithmetic_weights, axis="index")
             )
             result = (totals / correction) * weighted_squares.sum()
         elif moment == "variance_of_mean":
-            weighted_residuals = (values - means).multiply(
+            weighted_residuals = (arithmetic_values - means).multiply(
                 arithmetic_weights, axis="index"
             )
             result = weighted_residuals.pow(2).sum() / totals**2
