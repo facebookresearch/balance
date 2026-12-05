@@ -46,40 +46,78 @@ while getopts 'hno' flag; do
   esac
 done
 
-docs_dir="$(pwd)/website/docs/docs"
+website_dir="$(pwd)/website"
+docs_dir="$website_dir/docs/docs"
 synced_docs=(overview.md contributing.md changelog.md)
-docs_backup="$(mktemp -d)"
+source_docs=(README.md CONTRIBUTING.md CHANGELOG.md)
+docs_lock="$website_dir/.balance-docs-build.lock"
+docs_backup=""
+backup_complete=false
+lock_acquired=false
 
 restore_docs() {
   local status=$?
+  local restore_failed=false
   trap - EXIT
-  for page in "${synced_docs[@]}"; do
-    if [[ -f "$docs_backup/$page" ]]; then
-      cp -p -- "$docs_backup/$page" "$docs_dir/$page" || status=1
-    fi
-  done
-  rm -r -- "$docs_backup" || status=1
+  # A second interrupt must not stop the restore halfway.
+  trap '' HUP INT QUIT PIPE TERM
+  set +e
+  if [[ $backup_complete == true ]]; then
+    for page in "${synced_docs[@]}"; do
+      cp -p -- "$docs_backup/$page" "$docs_dir/$page" || restore_failed=true
+    done
+  fi
+  if [[ $restore_failed == true ]]; then
+    printf 'Could not restore all documentation pages. Backup retained at %s\n' "$docs_backup" >&2
+    printf 'Restore the original pages, then remove the documentation build lock at %s\n' "$docs_lock" >&2
+    exit 1
+  fi
+  if [[ -n "$docs_backup" ]]; then
+    rm -r -- "$docs_backup" || status=1
+  fi
+  if [[ $lock_acquired == true ]]; then
+    rmdir -- "$docs_lock" || status=1
+  fi
   exit "$status"
 }
 
-trap 'rm -r -- "$docs_backup"' EXIT
+# sed's read command silently skips missing source files, so check them before
+# updating the website pages.
+for source_doc in "${source_docs[@]}"; do
+  if [[ ! -f "$source_doc" || ! -r "$source_doc" ]]; then
+    printf 'Could not read documentation source %s\n' "$source_doc" >&2
+    exit 1
+  fi
+done
+
+# Hold the lock until the original pages are restored so another build cannot
+# back up generated content or share Docusaurus output during this build.
+for sig in 1 2 3 13 15; do eval "trap 'exit $((sig + 128))' $sig"; done
+trap restore_docs EXIT
+if ! mkdir -- "$docs_lock"; then
+  echo "Could not acquire the documentation build lock at $docs_lock." >&2
+  echo "If no other build is running, restore website/docs/docs (for example with git checkout) and remove that directory." >&2
+  exit 1
+fi
+lock_acquired=true
+docs_backup="$(mktemp -d)"
+if [[ "$docs_backup" != /* ]]; then
+  docs_backup="$(pwd)/$docs_backup"
+fi
 for page in "${synced_docs[@]}"; do
   cp -p -- "$docs_dir/$page" "$docs_backup/$page"
 done
-trap restore_docs EXIT
+backup_complete=true
 
 echo "--------------------------------------------"
 echo "Pre-process Docusaurus docs"
 echo "--------------------------------------------"
-# For idempotency/safety, remove any content between the autogen delimiters
-cleanup_doc "website/docs/docs/overview.md"
-cleanup_doc "website/docs/docs/contributing.md"
-cleanup_doc "website/docs/docs/changelog.md"
-
-# Copy the contents of README.md -> website/docs/docs/overview.md
-autosync_doc "README.md" "website/docs/docs/overview.md"
-autosync_doc "CONTRIBUTING.md" "website/docs/docs/contributing.md"
-autosync_doc "CHANGELOG.md" "website/docs/docs/changelog.md"
+# Replace the content between the autogen delimiters on each page.
+for index in "${!synced_docs[@]}"; do
+  page="$docs_dir/${synced_docs[$index]}"
+  cleanup_doc "$page"
+  autosync_doc "${source_docs[$index]}" "$page"
+done
 
 if [[ $ONLY_DOCUSAURUS == false ]]; then
   echo "-----------------------------------"

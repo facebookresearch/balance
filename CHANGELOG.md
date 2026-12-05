@@ -229,6 +229,10 @@
 
 - **Package builds use SPDX license metadata** and include both license files.
 - **Documentation builds restore the original source pages** on success or failure.
+  Concurrent builds in the same checkout are rejected before modifying pages,
+  and the error explains how to recover after a build was killed. Missing
+  Markdown sources are reported before the build begins. If restoration
+  fails, the original pages remain available in the backup.
 
 ## Tests
 
