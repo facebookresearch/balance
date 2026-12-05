@@ -12,6 +12,7 @@ from functools import reduce
 from typing import (
     Any,
     Callable,
+    Iterable,
     List,
     Optional,
     overload,
@@ -365,35 +366,37 @@ def _is_arraylike(o: Any) -> bool:
 
 def rm_mutual_nas(*args: Any) -> List[Any]:
     """
-    Remove entries in a position which is na or infinite in any of the arguments.
+    Remove matched entries when any of them is missing or infinite.
 
-    Ignores args which are None.
-
-    Can accept multiple array-like arguments or a single array-like argument. Handles pandas and numpy arrays.
+    When all participating inputs are pandas Series, match by index label.
+    When any input is an unlabeled array or sequence, match by row position.
+    Series retain their original labels and order. None values pass through.
 
     Raises:
         ValueError: If any argument is not array-like. (see: :func:`_is_arraylike`)
         ValueError: If arguments include arrays of different lengths.
 
     Returns:
-        List: A list containing the original input arrays, after removing elements that have a missing or infinite value in the same position as any of the other arrays.
+        A filtered array-like for one input, or a list of filtered inputs.
     """
     if any(not (a is None or _is_arraylike(a)) for a in args):
         raise ValueError("All arguments must be arraylike")
-    # create a set of lengths of all arrays, and see if there are is more than
-    # one array length: (we shouldn't, since we expect all arrays to have the same length)
-    if len({len(a) for a in args if a is not None}) > 1:
+    arrays = [arg for arg in args if arg is not None]
+    if not arrays:
+        return args[0] if len(args) == 1 else list(args)
+    if len({len(arg) for arg in arrays}) > 1:
         raise ValueError("All arrays must be of same length")
 
-    missing_mask = reduce(
-        lambda x, y: x | y,
-        [
-            _process_series_for_missing_mask(pd.Series(x, dtype="object"))
-            for x in args
-            if x is not None
-        ],
-    )
-    nonmissing_mask = ~missing_mask
+    masks = [
+        _process_series_for_missing_mask(pd.Series(arg, dtype="object"))
+        for arg in arrays
+    ]
+    if all(isinstance(arg, pd.Series) for arg in arrays):
+        nonmissing_mask = ~reduce(lambda left, right: left | right, masks)
+    else:
+        nonmissing_mask = ~np.logical_or.reduce(
+            [mask.to_numpy(dtype=bool) for mask in masks]
+        )
 
     def _return_type_creation_function(x: Any) -> Callable | Any:
         # The numpy.ndarray constructor doesn't take the same arguments as np.array
@@ -407,27 +410,17 @@ def rm_mutual_nas(*args: Any) -> List[Any]:
         else:
             return type(x)
 
-    #  Need to convert each argument to a type that can be indexed and then
-    #  convert back
-    original_types = [_return_type_creation_function(x) for x in args]
-    r = [pd.Series(x)[nonmissing_mask].tolist() if x is not None else x for x in args]
-
-    # Reapply the index for pd.Series
-    r = [
-        (
-            pd.Series(data, index=pd.Series(orig_data)[nonmissing_mask].index)
-            if isinstance(orig_data, pd.Series)
-            else data
-        )
-        for data, orig_data in zip(r, args)
-    ]
-
-    # reproduce the type of each array in the result
-    r = [(t(x) if x is not None else x) for t, x in zip(original_types, r)]
-    if len(args) == 1:
-        r = r[0]
+    result = []
+    for arg in args:
+        if arg is None:
+            result.append(None)
+        elif isinstance(arg, pd.Series):
+            result.append(arg[nonmissing_mask])
+        else:
+            values = pd.Series(arg)[nonmissing_mask].tolist()
+            result.append(_return_type_creation_function(arg)(values))
     # pyrefly: ignore [bad-return]
-    return r
+    return result[0] if len(args) == 1 else result
 
 
 # TODO: (p2) create choose_variables_df that only works with pd.DataFrames as input, and wrap it with something that deals with Sample.
@@ -437,27 +430,23 @@ def choose_variables(
     variables: List[str] | set[str] | None = None,
     df_for_var_order: int = 0,
 ) -> List[str]:
-    """
-     Returns a list of joint (intersection of) variables present in all the input dataframes and also in the `variables` set or list
-     if provided. The order of the returned variables is conditional on the input:
-         - If a `variables` argument is supplied as a list - the order will be based on the order in the variables list.
-         - If a `variables` is not a list (e.g.: set or None), the order is determined by the order of the columns in the dataframes
-             supplied. The dataframe chosen for the order is determined by the `df_for_var_order` argument. 0 means the order from the first df,
-             1 means the order from the second df, etc.
+    """Choose variables shared by all the input frames.
+
+    A list passed as ``variables`` determines the order of the result. For a
+    set or ``None``, use the column order of the frame at ``df_for_var_order``.
 
     Args:
-         *dfs (pd.DataFrame | Any): One or more pandas.DataFrames or balance.Samples.
-         variables (List[str] | set[str] | None): The variables to choose from. If None, returns all joint variables found
-             in the input dataframes. Defaults to None.
-         df_for_var_order (int): Index of the dataframe used to determine the order of the variables in the output list.
-             Defaults to 0. This is used only if the `variables` argument is not a list (e.g.: a set or None).
+        *dfs: One or more pandas DataFrames or balance Samples.
+        variables: Variables to choose from. Defaults to ``None``, which selects
+            all shared variables.
+        df_for_var_order: Zero-based index of the frame that determines the
+            column order when ``variables`` is a set or ``None``. Defaults to 0.
 
-     Raises:
-         ValueError: If one or more requested variables are not present in all dataframes.
+    Raises:
+        ValueError: If any requested variable is missing from an input frame.
 
-     Returns:
-         List[str]: A list of the joint variables present in all dataframes and in the `variables` set or list, ordered
-             based on the input conditions specified.
+    Returns:
+        The shared variable names, restricted to ``variables`` when supplied.
     """
 
     if (variables is not None) and (len(variables) == 0):
@@ -584,20 +573,6 @@ def _values_equal(left: Any, right: Any) -> bool:
     return False
 
 
-def _find_first_equal_fallback_item_index(
-    item: Any, fallback_items: list[tuple[Any, int]]
-) -> Optional[int]:
-    """Return the first fallback index whose value equals item."""
-    return next(
-        (
-            existing_index
-            for existing_item, existing_index in fallback_items
-            if _values_equal(item, existing_item)
-        ),
-        None,
-    )
-
-
 def _is_safe_hashable_lookup_key(item: Any) -> bool:
     """Return whether item can be safely used for dict lookup."""
     if isinstance(item, (np.ndarray, pd.Index, pd.Series, pd.DataFrame)):
@@ -612,51 +587,60 @@ def _is_safe_hashable_lookup_key(item: Any) -> bool:
 
 def _remember_first_item_index(
     first_index_by_hashable_item: dict[Any, int],
-    fallback_items: list[tuple[Any, int]],
+    fallback_items: list[tuple[int, Any]],
     item: Any,
     index: int,
 ) -> None:
     """Store item/index in the fast dict path or the equality-scan fallback."""
     if not _is_safe_hashable_lookup_key(item):
-        fallback_items.append((item, index))
+        fallback_items.append((index, item))
         return
     try:
         first_index_by_hashable_item.setdefault(item, index)
     except (TypeError, ValueError):
-        fallback_items.append((item, index))
+        fallback_items.append((index, item))
 
 
 def _find_first_item_index(
+    a_list: list[Any],
     first_index_by_hashable_item: dict[Any, int],
-    fallback_items: list[tuple[Any, int]],
+    fallback_items: list[tuple[int, Any]],
     item: Any,
 ) -> Optional[int]:
-    """Find item in the fast dict path, falling back to robust equality scans."""
-    try:
-        index = first_index_by_hashable_item.get(item)
-    except (TypeError, ValueError):
-        index = None
-    if index is not None:
-        return index
-    return _find_first_equal_fallback_item_index(item, fallback_items)
+    """Return the earliest equal item across the dictionary and fallback scans."""
+    hashable_index = None
+    candidates: Iterable[tuple[int, Any]] = enumerate(a_list)
+    if _is_safe_hashable_lookup_key(item):
+        try:
+            hashable_index = first_index_by_hashable_item.get(item)
+        except (TypeError, ValueError):
+            pass
+        else:
+            candidates = fallback_items
+    for index, candidate in candidates:
+        if hashable_index is not None and index >= hashable_index:
+            break
+        if _values_equal(item, candidate):
+            return index
+    return hashable_index
 
 
 def find_items_index_in_list(a_list: List[Any], items: List[Any]) -> List[int]:
-    """Finds the index location of a given item in an array.
+    """Find the first index in a_list for each matching item in items.
 
     Helpful references:
         - https://stackoverflow.com/a/48898363
         - https://stackoverflow.com/a/176921
 
     Args:
-        x (List[Any]): a list of items to find their index
-        items (List[Any]): a list of items to search for
+        a_list (List[Any]): Source items to search.
+        items (List[Any]): Items to look up, in the order of the results.
 
     Returns:
-        List[int]: a list of indices of the items in x that appear in the items list.
+        List[int]: First matching indices, omitting items with no match.
     """
     first_index_by_hashable_item: dict[Any, int] = {}
-    fallback_items: list[tuple[Any, int]] = []
+    fallback_items: list[tuple[int, Any]] = []
     for index, item in enumerate(a_list):
         _remember_first_item_index(
             first_index_by_hashable_item, fallback_items, item, index
@@ -665,7 +649,7 @@ def find_items_index_in_list(a_list: List[Any], items: List[Any]) -> List[int]:
     indices: list[int] = []
     for item in items:
         index = _find_first_item_index(
-            first_index_by_hashable_item, fallback_items, item
+            a_list, first_index_by_hashable_item, fallback_items, item
         )
         if index is not None:
             indices.append(index)

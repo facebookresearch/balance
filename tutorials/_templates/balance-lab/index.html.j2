@@ -1,0 +1,23 @@
+{% extends 'lab/index.html.j2' %}
+
+{# Retain Lab's existing image markup and add nbconvert's alt metadata. #}
+{% macro image_with_alt(html, mime_type, output, cell) -%}
+{%- set alt = output | get_metadata('alt', mime_type) or cell | get_metadata('alt') -%}
+{%- if alt is not none -%}
+{{ html | replace('<img ', '<img alt="' ~ (alt | escape_html) ~ '" ', 1) }}
+{%- else -%}
+{{ html }}
+{%- endif -%}
+{%- endmacro %}
+
+{% block data_png scoped %}
+{{ image_with_alt(super(), 'image/png', output, cell) }}
+{% endblock %}
+
+{% block data_jpg scoped %}
+{{ image_with_alt(super(), 'image/jpeg', output, cell) }}
+{% endblock %}
+
+{% block data_svg scoped %}
+{{ image_with_alt(super(), 'image/svg+xml', output, cell) }}
+{% endblock %}

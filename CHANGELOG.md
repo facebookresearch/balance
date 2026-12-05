@@ -18,6 +18,83 @@
 
 ## Bug Fixes
 
+- **CLI batch diagnostics work on pandas 2.3.** Weighted comparisons handle
+  both warning categories pandas uses for the grouping-column deprecation.
+  Transformations and model matrices also preserve interval categoricals when
+  concatenating input frames on pandas 2.3.
+
+- **The CLI rejects a shared destination for weights and diagnostics.** It
+  checks both paths before writing either file, including when different names
+  refer to the same file.
+
+- **Raking normalizes each margin over categories present in the sample.**
+  Target-only categories previously left margins with different totals and
+  could stop the fit before it matched the supported margins. Raking also
+  uses the covariates returned by transformations, including one named `weight`.
+  Replay now reconstructs finite weights even when an intermediate cell ratio
+  would overflow. The same arithmetic is used by poststratification, which
+  also tracks missing rows created during transformations. Both methods keep
+  literal `__NaN__` values in separate cells from missing values. Transfer
+  requires a new fit when an older artifact cannot distinguish those cells.
+
+- **IPW and CBPS keep zero design weights at zero during percentile trimming.**
+  Both methods use the same rule during fitting and prediction. IPW reports
+  when its regularization grid cannot meet the design-effect limit and retains
+  the original input columns for replaying transformations. CBPS checks candidate
+  feasibility against the limit and the solver's tolerance.
+
+- **Weighted descriptions retain the weights for rows used by the formula.**
+  Rows excluded during model-matrix construction also lose their weights.
+  This applies to stored formulas, linked covariate comparisons, and KLD.
+  Earth Mover's Distance uses positive-weight categories and preserves large
+  integer spacings and small differences in normalized mass across wide gaps.
+  Weighted standard deviations and ASMD handle intermediate variances and
+  mean differences that fall outside floating-point range. Discrete KLD
+  retains rare positive probabilities and normalizes the smoothed target.
+
+- **Frame operations preserve column names and prediction state.** Linked
+  statistics retain variables named `source` or `index`. Sample frames accept
+  nullable floating-point weights, and descriptive statistics support nullable
+  integer weights. Filters that keep every responder preserve the fitted model.
+  Predictions for both frames are prepared before writing, and writing back
+  predictions scored on a separate frame checks unit IDs and row order.
+  Fitted-model transfer retains the unadjusted baseline and completes scoring
+  before updating weights. Responder weight changes keep a shared target intact,
+  and trimming a target-less frame supports both copy and in-place usage.
+  Fitting or transferring an outcome model also preserves a shared target.
+
+- **Outcome fitting validates target types and preserves outcome labels.**
+  Classifiers require binary outcomes. Integer labels work through prediction
+  and inference, including AIPW with a subset of fitted outcomes. Rescaling
+  nonuniform weights preserves their classification.
+  Model-matrix preparation reports missing-row removal only when it drops rows.
+  Cross-fitted AIPW plans folds on rows retained by the formula, admits covariate
+  levels from partially observed responders, and averages fold predictions
+  without overflowing an intermediate sum.
+
+- **Models preserve literal `_NA` categories.** Propensity and outcome models
+  keep this input value distinct from missing data during fitting and replay.
+  Native outcome models continue to handle unfamiliar categories as missing.
+
+- **Q–Q plots use the current axes when given only a target.** A plot with no
+  datasets raises a descriptive error. Formula replay also avoids reporting a
+  duplicate when a generated missingness indicator has a sanitized name.
+
+- **The documentation build uses local IPC for notebook kernels when
+  available.** Each build uses its own socket path and removes it during cleanup.
+  The new API quickstart and BRFSS tutorials include their interactive plots in
+  the HTML export. Exported notebook charts have text descriptions, and the API
+  build fails on Sphinx warnings and publishes only the rendered HTML output.
+
+- **Diff-diff preserves columns named in estimator-specific fit arguments.**
+  The history filter keeps explicitly selected columns such as a
+  `TripleDifference` partition variable and formula covariates. DiD, static
+  TWFE, and 2x2x2 TripleDifference use the post indicator keyword supported by
+  the installed estimator. Pairwise differences support duplicate row labels,
+  and missing-data filtering preserves Series values and metadata. Mixing a
+  Series with an unlabeled array matches rows by position. List lookup returns
+  the first match when tuples and NumPy arrays compare equal.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column
@@ -103,6 +180,12 @@
   large to add up directly. Variances of `float32` columns, including pandas'
   nullable `Float32`, no longer overflow under NumPy 1.x or 2.x. Results for
   ordinary inputs are unchanged.
+
+- **Weighted R² handles constant and extreme outcomes.** For constant outcomes
+  on positive-weight rows, it returns 1 for perfect predictions and 0 otherwise.
+  Centering preserves the spread of closely spaced outcomes, and the score
+  keeps adjacent large integers distinct and handles pandas missing values.
+  It also stays accurate when intermediate sums of squares overflow or underflow.
 
 - **Numerical change:** **IPW weights sum to the target total at extreme
   weight scales.** This holds when weights are tiny or huge, when sample and

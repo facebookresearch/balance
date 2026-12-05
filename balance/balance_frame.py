@@ -123,10 +123,10 @@ class BalanceFrame:
     ``BalanceFrame(sample=..., target=...)`` which delegates to the
     internal :meth:`_create` factory.
 
-    Attributes:
-        responders (SampleFrame): The responder sample.
-        target (SampleFrame): The target population.
-        is_adjusted (bool): Whether :meth:`adjust` has been called.
+    - :attr:`~balance.balance_frame.BalanceFrame.responders` gives the responder sample.
+    - :attr:`~balance.balance_frame.BalanceFrame.target` gives the target population.
+    - :attr:`~balance.balance_frame.BalanceFrame.is_adjusted` reports whether the
+      responder weights have been adjusted.
 
     Examples:
         >>> import pandas as pd
@@ -146,8 +146,12 @@ class BalanceFrame:
         False
     """
 
+    # _create initializes frame state before returning a usable instance.
+    # pyre-ignore[13]: Factory-initialized attribute.
     _sf_sample_pre_adjust: SampleFrame
+    # pyre-ignore[13]: Factory-initialized attribute.
     _sf_sample: SampleFrame
+    # pyre-ignore[13]: Factory-initialized attribute.
     _sf_target: SampleFrame | None
     _adjustment_model: dict[str, Any] | None = None
     # pyre-fixme[13]: Attributes are initialized in _create() / from_frame()
@@ -157,7 +161,8 @@ class BalanceFrame:
     # type is kept for BalanceDF compatibility which expects .get() semantics.
     # Values: _links["target"] → SampleFrame | BalanceFrame
     #         _links["unadjusted"] → BalanceFrame
-    _links: collections.defaultdict[str, Any] | None = None
+    # pyre-ignore[13]: Factory-initialized attribute.
+    _links: dict[str, Any]
 
     def _sync_sampleframe_state_from_responder(self, responder: SampleFrame) -> None:
         """Sync inherited SampleFrame fields from a responder SampleFrame.
@@ -176,15 +181,17 @@ class BalanceFrame:
             self._outcome_model = responder._outcome_model
             self._df_dtypes = responder._df_dtypes
 
-    def _detach_responder_from_target(self) -> None:
-        """Copy a responder frame that is also the target before mutating it."""
-        if self._sf_sample is not self._sf_target:
-            return
-        responder = deepcopy(self._sf_sample)
+    def _replace_responder(self, responder: SampleFrame) -> None:
+        """Replace the responder while retaining its original adjustment status."""
         if self._sf_sample_pre_adjust is self._sf_sample:
             self._sf_sample_pre_adjust = responder
         self._sf_sample = responder
         self._sync_sampleframe_state_from_responder(responder)
+
+    def _detach_responder_from_target(self) -> None:
+        """Copy a responder frame that is also the target before mutating it."""
+        if self._sf_sample is self._sf_target:
+            self._replace_responder(deepcopy(self._sf_sample))
 
     @staticmethod
     def _copy_adjustment_history_from(
@@ -1419,11 +1426,12 @@ class BalanceFrame:
         prob = self._compact_ipw_probabilities(fit_model, sample_matrix)
         link = link_transform(prob)
 
-        # Use holdout's own design weights
+        # Use holdout's own design weights.
+        sample_index = self._sf_sample._df.index
+        target = _assert_type(self._sf_target)
+        target_index = target._df.index
         sample_weights = self._sf_sample.df_weights.iloc[:, 0].iloc[sample_rows]
-        target_weights = (
-            _assert_type(self._sf_target).df_weights.iloc[:, 0].iloc[target_rows]
-        )
+        target_weights = target.df_weights.iloc[:, 0].iloc[target_rows]
 
         # Warn if holdout target weight sum differs >1% from training
         training_target_weights = model.get("training_target_weights")
@@ -1442,7 +1450,7 @@ class BalanceFrame:
                 )
 
         if len(sample_rows) == 0 or len(target_rows) == 0:
-            predicted = pd.Series(np.nan, index=self._sf_sample.df.index, dtype=float)
+            predicted = pd.Series(np.nan, index=sample_index, dtype=float)
         else:
             predicted = _restore_dropped_rows(
                 weights_from_link(
@@ -1454,52 +1462,25 @@ class BalanceFrame:
                     weight_trimming_percentile=model.get("weight_trimming_percentile"),
                 ),
                 sample_rows,
-                self._sf_sample.df.index,
+                sample_index,
             )
 
-        # --- Build the result ---
-        if inplace:
-            bf = self
-        else:
-            bf = type(self)._create(
-                sample=deepcopy(self._sf_sample),
-                target=deepcopy(self._sf_target),
-            )
-            # pyrefly: ignore [not-iterable]
-            if "target" in self._links:
-                # pyrefly: ignore [unsupported-operation]
-                bf._links["target"] = deepcopy(self._links["target"])
-
-        # Separate _sf_sample from _sf_sample_pre_adjust BEFORE mutating weights,
-        # so the unadjusted baseline preserves original design weights.
-        if not bf.is_adjusted and bf._sf_sample is bf._sf_sample_pre_adjust:
-            bf._sf_sample_pre_adjust = deepcopy(bf._sf_sample_pre_adjust)
-
-        bf._detach_responder_from_target()
-
-        # Apply computed weights
-        bf._sf_sample.set_weights(
-            pd.Series(predicted.values, index=bf._sf_sample.df.index),
-            use_index=True,
-        )
-
-        # Store the model and set adjustment state
-        bf._adjustment_model = dict(model)
-        bf._adjustment_model.update(
+        # Complete scoring before updating the holdout. A fitted estimator may
+        # reject the target matrix even though it scored the responders.
+        scoring_model = dict(model)
+        scoring_model.update(
             {
                 "scoring_sample_link": link,
                 "scoring_sample_weights": sample_weights.copy(),
                 "scoring_target_weights": target_weights.copy(),
                 "scoring_sample_rows": sample_rows.copy(),
-                "scoring_sample_input_index": bf._sf_sample.df.index.copy(),
-                "scoring_target_input_index": _assert_type(
-                    bf._sf_target
-                ).df.index.copy(),
+                "scoring_sample_input_index": sample_index.copy(),
+                "scoring_target_input_index": target_index.copy(),
             }
         )
         persist_replay = (
-            len(sample_rows) != len(bf._sf_sample.df)
-            or len(target_rows) != len(_assert_type(bf._sf_target).df)
+            len(sample_rows) != len(sample_index)
+            or len(target_rows) != len(target_index)
             or any(
                 isinstance(model.get(f"{side}_rows"), np.ndarray)
                 and isinstance(model.get(f"{side}_input_index"), pd.Index)
@@ -1508,13 +1489,8 @@ class BalanceFrame:
             )
         )
         for side, matrix, rows, input_index in (
-            ("sample", sample_matrix, sample_rows, bf._sf_sample.df.index),
-            (
-                "target",
-                target_matrix,
-                target_rows,
-                _assert_type(bf._sf_target).df.index,
-            ),
+            ("sample", sample_matrix, sample_rows, sample_index),
+            ("target", target_matrix, target_rows, target_index),
         ):
             if not persist_replay:
                 # Different holdout rows can reuse the training index labels.
@@ -1530,20 +1506,49 @@ class BalanceFrame:
                 if side == "sample"
                 else self._compact_ipw_probabilities(fit_model, matrix)
             )
-            bf._adjustment_model[f"model_matrix_{side}"] = matrix
-            bf._adjustment_model[f"{side}_rows"] = rows
-            bf._adjustment_model[f"{side}_input_index"] = input_index.copy()
-            bf._adjustment_model[f"{side}_index"] = input_index.take(rows)
-            bf._adjustment_model[f"{side}_probability"] = probability
-            bf._adjustment_model[f"{side}_link"] = link_transform(probability)
-        method_name = str(model.get("method", "set_fitted_model"))
+            scoring_model[f"model_matrix_{side}"] = matrix
+            scoring_model[f"{side}_rows"] = rows
+            scoring_model[f"{side}_input_index"] = input_index.copy()
+            scoring_model[f"{side}_index"] = input_index.take(rows)
+            scoring_model[f"{side}_probability"] = probability
+            scoring_model[f"{side}_link"] = link_transform(probability)
+
+        if inplace:
+            bf = self
+            baseline = (
+                self._sf_sample_pre_adjust
+                if self.is_adjusted
+                else deepcopy(self._sf_sample_pre_adjust)
+            )
+        else:
+            memo: dict[int, Any] = {}
+            bf = type(self)._create(
+                sample=deepcopy(self._sf_sample, memo),
+                target=deepcopy(target, memo),
+            )
+            baseline = (
+                deepcopy(self._sf_sample_pre_adjust, memo)
+                if self.is_adjusted
+                else deepcopy(self._sf_sample_pre_adjust)
+            )
+            source_links = _assert_type(self._links)
+            if "target" in source_links:
+                _assert_type(bf._links)["target"] = deepcopy(
+                    source_links["target"], memo
+                )
+
+        unadjusted = type(self)._create(sample=baseline, target=bf._sf_target)
+        responder = bf._sf_sample
+        if responder is bf._sf_target:
+            responder = deepcopy(responder)
+        responder.set_weights(predicted, use_index=True)
+
+        bf._sf_sample = responder
+        bf._sf_sample_pre_adjust = baseline
+        bf._adjustment_model = scoring_model
         bf._adjustment_history = self._copy_adjustment_history_from(self, deep=False)
-        bf._append_adjustment_history_entry(method_name, bf._adjustment_model)
-        # pyrefly: ignore [unsupported-operation]
-        bf._links["unadjusted"] = type(self)._create(
-            sample=bf._sf_sample_pre_adjust,
-            target=bf._sf_target,
-        )
+        bf._append_adjustment_history_entry(str(method), scoring_model)
+        _assert_type(bf._links)["unadjusted"] = unadjusted
 
         bf._sync_sampleframe_state_from_responder(bf._sf_sample)
         return bf
@@ -1679,9 +1684,12 @@ class BalanceFrame:
         bf = self if inplace else deepcopy(self)
         # Delegate to the responder so the model lands on _sf_sample (single
         # source of truth) and rides adjust()/set_target().
-        bf._sf_sample.fit_outcome_model(inplace=True, **kwargs)
+        responder = bf._sf_sample
+        if responder is bf._sf_target:
+            responder = deepcopy(responder)
+        responder.fit_outcome_model(inplace=True, **kwargs)
+        bf._replace_responder(responder)
         bf._warn_target_outcome_predictions()
-        bf._sync_sampleframe_state_from_responder(bf._sf_sample)
         return bf
 
     def _warn_target_outcome_predictions(self) -> None:
@@ -1714,6 +1722,15 @@ class BalanceFrame:
         populate: bool = ...,
     ) -> tuple[pd.DataFrame, pd.DataFrame]: ...
 
+    @overload
+    def predict_outcomes(  # noqa: E704
+        self,
+        *,
+        on: Literal["sample", "target", "both"] | None,
+        data: BalanceFrame | None = ...,
+        populate: bool = ...,
+    ) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]: ...
+
     def predict_outcomes(
         self,
         *,
@@ -1737,9 +1754,9 @@ class BalanceFrame:
             ``outcomes_hat().mean()``.
         - ``on="sample"``: populate the responder (``_sf_sample``) in place —
             equivalent to ``_sf_sample.predict_outcomes()``.
-        - ``on="both"``: do both and return ``(sample_predictions,
-            target_predictions)`` — mirroring the ``on=`` return convention of
-            :meth:`predict_weights` / :meth:`design_matrix`.
+        - ``on="both"`` scores both and returns
+          ``(sample_predictions, target_predictions)``, following the ``on=``
+          return convention of :meth:`predict_weights` and :meth:`design_matrix`.
 
         Args:
             on: Which population(s) to score/populate.  ``None`` (the default)
@@ -1799,57 +1816,41 @@ class BalanceFrame:
         if on is None:
             on = "target" if self._sf_target is not None else "sample"
 
-        sample_predictions: pd.DataFrame | None = None
-        target_predictions: pd.DataFrame | None = None
-
-        if on in ("sample", "both"):
-            sample_predictions = self._sf_sample.predict_outcomes(populate=populate)
-
-        if on in ("target", "both"):
-            if self._sf_target is None:
-                raise ValueError(
-                    f"predict_outcomes(on={on!r}) requires a target population; "
-                    "call set_target(...) first."
-                )
-            target_predictions = self._predict_outcomes_on_target(populate=populate)
-
         if on == "sample":
-            return _assert_type(sample_predictions)
-        if on == "target":
-            return _assert_type(target_predictions)
-        return _assert_type(sample_predictions), _assert_type(target_predictions)
+            return self._sf_sample.predict_outcomes(populate=populate)
+        if on not in ("target", "both"):
+            raise ValueError("on must be 'sample', 'target', or 'both'.")
+        target = self._sf_target
+        if target is None:
+            raise ValueError(
+                f"predict_outcomes(on={on!r}) requires a target population; "
+                "call set_target(...) first."
+            )
 
-    def _predict_outcomes_on_target(self, *, populate: bool) -> pd.DataFrame:
-        """Replay the responder's model on the target; return ``<outcome>_hat``.
+        sample_predictions = (
+            self._sf_sample.predict_outcomes(populate=False) if on == "both" else None
+        )
+        target_predictions = self._sf_sample.predict_outcomes(
+            data=target, populate=False
+        )
 
-        Predictions are computed on the target's covariates; when ``populate``
-        is True the target frame is deep-copied, populated in place on the copy
-        (so the caller's target object is untouched), and stored back on
-        ``self._sf_target``.
-        """
-        target = _assert_type(self._sf_target)
-        # predict-only (populate=False) returns a DataFrame indexed by the
-        # TARGET covariate rows without touching the responder.
-        predictions = self._sf_sample.predict_outcomes(data=target, populate=False)
-        if not populate:
-            return predictions
+        if populate:
+            # Finish preparing the target before writing either set of predictions.
+            target_copy = deepcopy(target)
+            target_copy._populate_outcome_predictions(target_predictions)
+            if sample_predictions is not None:
+                self._detach_responder_from_target()
+                self._sf_sample._populate_outcome_predictions(sample_predictions)
+            self._sf_target = target_copy
+            # A richer BalanceFrame/Sample link remains as supplied by the caller.
+            target_link = self._links.get("target") if self._links else None
+            if target_link is not None and not isinstance(target_link, BalanceFrame):
+                # pyrefly: ignore [unsupported-operation]
+                self._links["target"] = target_copy
 
-        # Deep-copy the target before writing so the caller's target object is
-        # not mutated in place; store the populated copy back on self.
-        target_copy = deepcopy(target)
-        for column in predictions.columns:
-            column_name = str(column)
-            if column_name in target_copy._column_roles["outcomes_hat"]:
-                target_copy._drop_single_outcomes_hat_column(column_name)
-            target_copy.add_outcomes_hat_column(column_name, predictions[column_name])
-        self._sf_target = target_copy
-        # Keep the raw-SampleFrame target link in sync with the populated copy
-        # (a richer BalanceFrame/Sample link is left untouched).
-        target_link = self._links.get("target") if self._links else None
-        if target_link is not None and not isinstance(target_link, BalanceFrame):
-            # pyrefly: ignore [unsupported-operation]
-            self._links["target"] = target_copy
-        return predictions
+        if sample_predictions is not None:
+            return sample_predictions, target_predictions
+        return target_predictions
 
     def fit_predict_outcomes(
         self,
@@ -2024,10 +2025,15 @@ class BalanceFrame:
         # Share the fitted estimators by identity (like set_fitted_model): a
         # shallow copy of the model dict keeps the "fit" estimators as the same
         # objects, so scored.outcome_model["fit"][c] is train.outcome_model["fit"][c].
-        bf._sf_sample._outcome_model = dict(fitted_model)
+        transferred_model = dict(fitted_model)
         for key in ("training_inputs", "preprocessing_state"):
             if key in fitted_model:
-                bf._sf_sample._outcome_model[key] = deepcopy(fitted_model[key])
+                transferred_model[key] = deepcopy(fitted_model[key])
+        responder = bf._sf_sample
+        if responder is bf._sf_target:
+            responder = deepcopy(responder)
+        responder._outcome_model = transferred_model
+        bf._replace_responder(responder)
         if bf._sf_sample.outcomes_hat_columns:
             logger.warning(
                 "set_fitted_outcome_model() preserved existing sample predictions "
@@ -2036,7 +2042,6 @@ class BalanceFrame:
                 bf._sf_sample.outcomes_hat_columns,
             )
         bf._warn_target_outcome_predictions()
-        bf._sync_sampleframe_state_from_responder(bf._sf_sample)
         return bf
 
     def _require_fitted_model(self) -> dict[str, Any]:
@@ -2186,12 +2191,26 @@ class BalanceFrame:
         if source is not None:
             self._validate_transfer_transformations(model, bf, "ipw")
 
-        sample_covars = bf._sf_sample.covars().df.copy()
-        target_covars = _assert_type(bf._sf_target).covars().df.copy()
+        sample_covars = bf._sf_sample.covars().df
+        target_covars = _assert_type(bf._sf_target).covars().df
+        input_variables = model.get("variables_before_transformations")
+        if input_variables is not None:
+            missing = [
+                column
+                for column in input_variables
+                if column not in sample_covars.columns
+                or column not in target_covars.columns
+            ]
+            if missing:
+                raise ValueError(
+                    f"IPW design matrix is missing fitted covariates: {missing}."
+                )
+            sample_covars = sample_covars.loc[:, input_variables]
+            target_covars = target_covars.loc[:, input_variables]
 
         transformations = model.get("transformations", "default")
         sample_covars, target_covars = balance_adjustment.apply_transformations(
-            (sample_covars, target_covars),
+            (sample_covars.copy(), target_covars.copy()),
             transformations=transformations,
         )
         columns: list[str] = _assert_type(model.get("X_matrix_columns"), list)
@@ -3375,10 +3394,11 @@ class BalanceFrame:
             raise ValueError(
                 "CBPS predict_weights() produced non-finite intermediate weights."
             )
-        weights = balance_adjustment.trim_weights(
-            weights,
-            model.get("weight_trimming_mean_ratio"),
-            model.get("weight_trimming_percentile"),
+        weights = balance_adjustment._trim_propensity_weights(
+            pd.Series(weights),
+            sample_weights != 0,
+            weight_trimming_mean_ratio=model.get("weight_trimming_mean_ratio"),
+            weight_trimming_percentile=model.get("weight_trimming_percentile"),
         )
         weights = np.asarray(weights, dtype=float)
         if np.any(~np.isfinite(weights)):
@@ -4409,11 +4429,11 @@ class BalanceFrame:
                 BalanceFrame._filter_sf(frame, rows_to_keep, columns_to_keep)
                 filtered_frames.add(id(frame))
 
-        # A row filter drops responders, so a stored outcome model's
-        # training_sample_index no longer matches the retained rows: invalidate
-        # it (the user must re-fit).  A column-only filter keeps every row, so
-        # the model stays valid.
-        if rows_to_keep is not None and new_bf._sf_sample._outcome_model is not None:
+        # The stored model's training rows no longer match if responders were removed.
+        if (
+            len(new_bf._sf_sample) < len(self._sf_sample)
+            and new_bf._sf_sample._outcome_model is not None
+        ):
             logger.warning(
                 "keep_only_some_rows_columns() dropped responder rows, so the "
                 "stored outcome model no longer matches the training rows and "
@@ -4587,7 +4607,8 @@ class BalanceFrame:
         When called on an unadjusted BalanceFrame (``is_adjusted`` is False),
         ``_sf_sample`` and ``_sf_sample_pre_adjust`` share the same DataFrame,
         so the change is visible to both automatically — changing base weights
-        is not an adjustment.
+        is not an adjustment. When the responder is also the target, the new
+        weights are applied to a separate responder frame.
 
         .. warning::
 
@@ -4607,7 +4628,12 @@ class BalanceFrame:
             use_index: If True, align *weights* by index instead of requiring
                 matching length.  See :meth:`SampleFrame.set_weights`.
         """
-        self._sf_sample.set_weights(weights, use_index=use_index)
+        if self._sf_sample is self._sf_target:
+            responder = deepcopy(self._sf_sample)
+            responder.set_weights(weights, use_index=use_index)
+            self._replace_responder(responder)
+        else:
+            self._sf_sample.set_weights(weights, use_index=use_index)
 
     def trim(
         self,
@@ -4638,7 +4664,8 @@ class BalanceFrame:
 
         Returns:
             The BalanceFrame with trimmed weights (self if *inplace*,
-            else a new instance).
+            else a new instance). Standalone unadjusted frames retain that
+            status, and their weight history records the original weights.
         """
         if inplace:
             self._detach_responder_from_target()
@@ -4662,7 +4689,8 @@ class BalanceFrame:
             sample=new_sf,
             target=self._sf_target,
         )
-        new_bf._sf_sample_pre_adjust = self._sf_sample_pre_adjust
+        if self.has_target() or self.is_adjusted:
+            new_bf._sf_sample_pre_adjust = self._sf_sample_pre_adjust
         new_bf._adjustment_model = self._adjustment_model
         new_bf._adjustment_history = self._copy_adjustment_history_from(
             self, deep=False

@@ -2293,6 +2293,33 @@ class TestBalanceFrameToSample(BalanceTestCase):
 class TestBalanceFrameSetWeights(BalanceTestCase):
     """Verify set_weights preserves is_adjusted when unadjusted."""
 
+    def test_set_weights_isolates_shared_target_after_validation(self) -> None:
+        shared = SampleFrame.from_frame(
+            pd.DataFrame(
+                {"id": ["a", "b"], "x": [1.0, 2.0], "weight": [1.0, 3.0]},
+                index=[10, 20],
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        bf = BalanceFrame(sample=shared, target=shared)
+        original = shared.df
+
+        with self.assertRaisesRegex(ValueError, "weights.*length"):
+            bf.set_weights(pd.Series([2.0]))
+        self.assertIs(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        pd.testing.assert_frame_equal(bf.df_responders, original)
+
+        bf.set_weights(pd.Series([7.0, 5.0], index=[20, 10]), use_index=True)
+
+        self.assertFalse(bf.is_adjusted)
+        self.assertIsNot(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        self.assertEqual(_assert_type(bf.weight_series).tolist(), [5.0, 7.0])
+        pd.testing.assert_frame_equal(bf.df_responders_unadjusted, bf.df_responders)
+        pd.testing.assert_frame_equal(bf.df_target, original)
+
     def test_set_weights_unadjusted_preserves_is_adjusted(self) -> None:
         """set_weights on an unadjusted BalanceFrame should keep is_adjusted False."""
         resp_sf = SampleFrame.from_frame(
@@ -2479,6 +2506,23 @@ class TestBalanceFrameTrim(BalanceTestCase):
         bf = self._make_bf()
         trimmed = bf.trim(ratio=2)
         self.assertIs(trimmed._sf_sample_pre_adjust, bf._sf_sample_pre_adjust)
+
+    def test_trim_without_target_preserves_status_with_or_without_copy(self) -> None:
+        bf = BalanceFrame(sample=self._make_bf().responders)
+        original_weights = _assert_type(bf.weight_series)
+
+        trimmed = bf.trim(ratio=2)
+        pd.testing.assert_series_equal(bf.weight_series, original_weights)
+        bf.trim(ratio=2, inplace=True)
+
+        self.assertFalse(trimmed.is_adjusted)
+        self.assertFalse(bf.is_adjusted)
+        pd.testing.assert_frame_equal(trimmed.df_responders, bf.df_responders)
+        self.assertEqual(trimmed.summary(), bf.summary())
+        self.assertEqual(
+            trimmed.df_responders["weight_pre_adjust"].tolist(),
+            original_weights.tolist(),
+        )
 
     def test_trim_inplace(self) -> None:
         bf = self._make_bf()
@@ -3145,6 +3189,73 @@ class TestBalanceFrameSklearnLikeApi(BalanceTestCase):
         model = scored_holdout.model
         assert model is not None
         self.assertEqual(model["method"], "ipw")
+
+    def test_set_fitted_model_copy_preserves_existing_unadjusted_baseline(self) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        fitted = self.bf.fit(
+            method="ipw",
+            model=LogisticRegression(),
+            transformations=None,
+            inplace=False,
+        )
+        holdout = BalanceFrame(
+            sample=SampleFrame.from_frame(
+                self.sample.df.assign(x=[0.0, 1.0] * 4),
+                id_column="id",
+                weight_column="weight",
+            ),
+            target=SampleFrame.from_frame(
+                self.target.df.assign(x=[0.0, 1.0] * 4, weight=[0.5, 1.5] * 4),
+                id_column="id",
+                weight_column="weight",
+            ),
+        ).adjust(method="poststratify", variables=["x"], transformations=None)
+        baseline = holdout.df_responders_unadjusted
+        previous_weights = holdout.df_responders
+
+        scored = holdout.set_fitted_model(fitted, inplace=False)
+        pd.testing.assert_frame_equal(holdout.df_responders, previous_weights)
+        holdout.set_fitted_model(fitted, inplace=True)
+
+        pd.testing.assert_frame_equal(scored.df_responders_unadjusted, baseline)
+        pd.testing.assert_frame_equal(holdout.df_responders_unadjusted, baseline)
+        pd.testing.assert_series_equal(scored.weight_series, holdout.weight_series)
+        self.assertIsNot(scored.unadjusted, holdout.unadjusted)
+        self.assertEqual(
+            [step["method"] for step in scored.adjustment_history],
+            ["poststratify", "ipw"],
+        )
+
+    def test_failed_target_scoring_leaves_holdout_unchanged(self) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        fitted = self.bf.fit(
+            method="ipw",
+            model=LogisticRegression(),
+            transformations=None,
+            inplace=False,
+        )
+        estimator = _assert_type(fitted.model)["fit"]
+        original_responder = self.bf.responders
+        original = self.bf.df_responders
+        probabilities = np.linspace(0.25, 0.75, len(original))
+        with patch.object(
+            estimator,
+            "predict_proba",
+            side_effect=[
+                np.column_stack((1.0 - probabilities, probabilities)),
+                ValueError("Target scoring failed"),
+            ],
+        ):
+            with self.assertRaisesRegex(ValueError, "Target scoring failed"):
+                self.bf.set_fitted_model(fitted, inplace=True)
+
+        self.assertIs(self.bf.responders, original_responder)
+        pd.testing.assert_frame_equal(self.bf.df_responders, original)
+        self.assertFalse(self.bf.is_adjusted)
+        self.assertIsNone(self.bf.model)
+        self.assertEqual(self.bf.adjustment_history, [])
 
     def test_fit_rejects_na_action_drop_with_fit_artifact_storage(self) -> None:
         train_bf = BalanceFrame(
@@ -7375,6 +7486,29 @@ class TestBalanceFrameOutcomeModelTransfer(BalanceTestCase):
         self.assertIsNone(bf.outcome_model)
         self.assertIsNotNone(fitted.outcome_model)
 
+    def test_fit_outcome_model_isolates_shared_target_after_success(self) -> None:
+        from sklearn.linear_model import LinearRegression
+
+        shared = self._make_bf().responders.fit_outcome_model(model=LinearRegression())
+        original_model = shared.outcome_model
+        original_predictions = shared.predict_outcomes()
+        bf = BalanceFrame(sample=shared, target=shared)
+
+        with self.assertRaisesRegex(ValueError, "not registered outcome columns"):
+            bf.fit_outcome_model(outcome_columns="missing")
+        self.assertIs(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        self.assertIs(bf.outcome_model, original_model)
+
+        bf.fit_outcome_model(model=LinearRegression())
+
+        self.assertIsNot(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        self.assertFalse(bf.is_adjusted)
+        self.assertIs(shared.outcome_model, original_model)
+        self.assertIsNot(bf.outcome_model, original_model)
+        pd.testing.assert_frame_equal(shared.df_outcomes_hat, original_predictions)
+
     def test_mean_raises_when_target_unpopulated(self) -> None:
         bf = self._make_bf()
         bf.fit_outcome_model(model="auto")
@@ -7464,6 +7598,30 @@ class TestBalanceFrameOutcomeModelTransfer(BalanceTestCase):
         filtered = bf.keep_only_some_rows_columns(columns_to_keep=["age", "grp"])
         self.assertIsNotNone(filtered.outcome_model)
 
+    def test_row_filter_keeps_outcome_model_when_only_target_rows_drop(self) -> None:
+        bf = self._make_bf().set_target(
+            SampleFrame.from_frame(
+                pd.DataFrame(
+                    {
+                        "id": ["a", "b", "c"],
+                        "age": [-1.0, 30.0, 50.0],
+                        "grp": ["a", "a", "b"],
+                        "weight": [1.0, 1.0, 1.0],
+                    }
+                ),
+                id_column="id",
+                weight_column="weight",
+            )
+        )
+        bf.fit_outcome_model(model="auto")
+
+        filtered = bf.keep_only_some_rows_columns(rows_to_keep="age >= 0")
+
+        pd.testing.assert_frame_equal(filtered.df_responders, bf.df_responders)
+        self.assertIsNotNone(filtered.outcome_model)
+        predictions = filtered.predict_outcomes(on="target", populate=False)
+        self.assertEqual(predictions.index.tolist(), [1, 2])
+
     def test_predict_on_target_does_not_mutate_caller_target(self) -> None:
         # The caller's original target object must not gain outcomes_hat columns.
         rng = np.random.default_rng(1)
@@ -7532,6 +7690,33 @@ class TestBalanceFrameOutcomeModelTransfer(BalanceTestCase):
             _assert_type(bf._sf_target).outcomes_hat_columns, ["happiness_hat"]
         )
 
+    def test_predict_on_both_keeps_responder_predictions_if_target_scoring_fails(
+        self,
+    ) -> None:
+        bf = self._make_bf().set_target(
+            SampleFrame.from_frame(
+                pd.DataFrame(
+                    {"id": ["a", "b"], "age": [28.0, 38.0], "weight": [1.0, 1.0]}
+                ),
+                id_column="id",
+                weight_column="weight",
+            )
+        )
+        bf.responders.add_outcomes_hat_column(
+            "happiness_hat", pd.Series(-1.0, index=bf.responders.df.index)
+        )
+        bf.fit_outcome_model(model="auto")
+        model = bf.outcome_model
+        original_target = bf.target
+        original_predictions = _assert_type(bf.df_outcomes_hat)
+
+        with self.assertRaisesRegex(ValueError, "missing fit-time variables.*grp"):
+            bf.predict_outcomes(on="both")
+
+        pd.testing.assert_frame_equal(bf.df_outcomes_hat, original_predictions)
+        self.assertIs(bf.target, original_target)
+        self.assertIs(bf.outcome_model, model)
+
     def test_predict_before_fit_raises(self) -> None:
         bf = self._make_bf()
         with self.assertRaises(ValueError) as ctx:
@@ -7552,9 +7737,11 @@ class TestBalanceFrameOutcomeModelTransfer(BalanceTestCase):
         )
         bf = BalanceFrame(sample=resp)
         bf.fit_outcome_model(model="auto")
-        with self.assertRaises(ValueError) as ctx:
-            bf.predict_outcomes(on="target")
-        self.assertIn("requires a target population", str(ctx.exception))
+        for on in ("target", "both"):
+            with self.subTest(on=on):
+                with self.assertRaisesRegex(ValueError, "requires a target population"):
+                    bf.predict_outcomes(on=on)
+                self.assertIsNone(resp.df_outcomes_hat)
 
     def test_predict_outcomes_rejects_data_kwarg(self) -> None:
         bf = self._make_bf()
@@ -8015,6 +8202,98 @@ class TestBalanceFrameSetFittedOutcomeModel(BalanceTestCase):
         scored = holdout_bf.set_fitted_outcome_model(train_bf, inplace=False)
         scored.predict_outcomes(on="target")
         self.assertIn("target", _assert_type(scored.outcomes_hat()).mean().index)
+
+    def test_set_fitted_outcome_model_isolates_shared_target_after_success(
+        self,
+    ) -> None:
+        from sklearn.linear_model import LinearRegression
+
+        class UncopyableMetadata:
+            def __deepcopy__(self, memo: dict[int, Any]) -> Any:
+                raise RuntimeError("Cannot copy preprocessing metadata")
+
+        shared = self._make_holdout_bf().responders.fit_outcome_model(
+            model=LinearRegression()
+        )
+        original_model = shared.outcome_model
+        original_predictions = shared.predict_outcomes()
+        bf = BalanceFrame(sample=shared, target=shared)
+        source = self._make_train_bf().fit_outcome_model(model=LinearRegression())
+        source_model = _assert_type(source.outcome_model)
+
+        with patch.dict(source_model, preprocessing_state=UncopyableMetadata()):
+            with self.assertRaisesRegex(RuntimeError, "Cannot copy preprocessing"):
+                bf.set_fitted_outcome_model(source)
+        self.assertIs(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        self.assertIs(bf.outcome_model, original_model)
+
+        bf.set_fitted_outcome_model(source)
+
+        self.assertIsNot(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        self.assertFalse(bf.is_adjusted)
+        self.assertIs(shared.outcome_model, original_model)
+        self.assertIs(
+            _assert_type(bf.outcome_model)["fit"]["happiness"],
+            source_model["fit"]["happiness"],
+        )
+        pd.testing.assert_frame_equal(shared.df_outcomes_hat, original_predictions)
+
+    @pytest.mark.requires_sklearn_1_4
+    @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
+    def test_transfer_distinguishes_literal_na_from_missing_target_categories(
+        self,
+    ) -> None:
+        fitted = SampleFrame.from_frame(
+            pd.DataFrame(
+                {
+                    "id": [f"r{i}" for i in range(90)],
+                    "group": pd.Categorical(
+                        ["_NA", "other", None] * 30, categories=["_NA", "other"]
+                    ),
+                    "y": [3.0, 50.0, -20.0] * 30,
+                    "weight": [1.0] * 90,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+            outcome_columns="y",
+        ).fit_outcome_model(use_model_matrix=False)
+        target = SampleFrame.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["a", "b", "c", "d"],
+                    "group": pd.Categorical(
+                        ["_NA", "other", None, "novel"],
+                        categories=["novel", "other", "_NA", "unused"],
+                    ),
+                    "weight": [1.0] * 4,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        scored = BalanceFrame(sample=target, target=target).set_fitted_outcome_model(
+            fitted, inplace=False
+        )
+        source_model = _assert_type(fitted.outcome_model)
+        transferred_model = _assert_type(scored.outcome_model)
+
+        predictions = scored.predict_outcomes(on="target")
+
+        self.assertIs(transferred_model["fit"]["y"], source_model["fit"]["y"])
+        self.assertIsNot(
+            transferred_model["preprocessing_state"],
+            source_model["preprocessing_state"],
+        )
+        np.testing.assert_allclose(
+            predictions["y_hat"].to_numpy(), [3.0, 50.0, -20.0, -20.0], atol=0.01
+        )
+        self.assertIsNone(target.df_outcomes_hat)
+        pd.testing.assert_frame_equal(
+            _assert_type(scored.target).df_outcomes_hat, predictions
+        )
 
 
 class TestSampleSetFittedOutcomeModelMRO(BalanceTestCase):

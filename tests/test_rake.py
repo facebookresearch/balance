@@ -19,7 +19,7 @@ from unittest import mock
 import balance.testutil
 import numpy as np
 import pandas as pd
-from balance import adjustment as balance_adjustment
+from balance import adjustment as balance_adjustment, BalanceFrame, SampleFrame
 from balance.sample_class import Sample
 from balance.util import _assert_type
 from balance.weighting_methods import rake as rake_module
@@ -36,6 +36,10 @@ from balance.weighting_methods.rake import (
     prepare_marginal_dist_for_raking,
     rake,
 )
+
+
+def _absolute_rake_covariate(frame: pd.DataFrame) -> pd.Series:
+    return frame["a"].abs()
 
 
 class Testrake(
@@ -402,6 +406,45 @@ class Testrake(
                 rake_result["weight"].to_numpy(), post_result["weight"].to_numpy()
             )
             self.assertEqual(rake_result["weight"].name, "rake_weight")
+
+    def test_rake_uses_transformed_covariates_for_fit_and_replay(self) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1", "s2", "s3"],
+                "a": [1, -1, 2, -2],
+                "b": ["sample-only"] * 4,
+                "weight": [1.0, 1.0, 1.0, 3.0],
+            },
+            index=pd.Index([5, 5, 2, 1], name="row"),
+        )
+        target = pd.DataFrame(
+            {
+                "id": ["t0", "t1", "t2"],
+                "a": [-1, 2, 2],
+                "b": ["target-only"] * 3,
+                "weight": [6.0, 1.0, 3.0],
+            }
+        )
+        frame = BalanceFrame(
+            sample=SampleFrame.from_frame(
+                sample, id_column="id", weight_column="weight"
+            ),
+            target=SampleFrame.from_frame(
+                target, id_column="id", weight_column="weight"
+            ),
+        )
+        expected = pd.Series([3.0, 3.0, 1.0, 3.0], index=sample.index, name="weight")
+        for variable, transform in (
+            ("a", pd.Series.abs),
+            ("weight", _absolute_rake_covariate),
+        ):
+            with self.subTest(variable=variable):
+                fitted = frame.fit(method="rake", transformations={variable: transform})
+                model = _assert_type(fitted.model)
+                self.assertEqual(model["variables_before_transformations"], ["a", "b"])
+                self.assertEqual(model["variables"], [variable])
+                pd.testing.assert_series_equal(fitted.weight_series, expected)
+                pd.testing.assert_series_equal(fitted.predict_weights(), expected)
 
     def test_rake_single_variable_ignores_unknown_kwargs_like_rake(self) -> None:
         """Fallback keeps rake's current behaviour of accepting unknown kwargs."""

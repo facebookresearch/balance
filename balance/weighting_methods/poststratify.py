@@ -92,6 +92,49 @@ def _lookup_cell_ratios(
     )
 
 
+def _apply_cell_ratios(
+    ratios: pd.Series,
+    sample: pd.DataFrame,
+    variables: list[str],
+    design_weights: pd.Series,
+    *,
+    sample_cell_mass: pd.Series | None,
+    target_cell_mass: pd.Series | None,
+) -> tuple[pd.Series, pd.Series]:
+    """Apply stored ratios, recovering representable row weights from cell masses."""
+    cell_ratios = _lookup_cell_ratios(ratios, sample, variables)
+    # A ratio-only artifact can have infinity for an unsupported cell.
+    finite_ratios = cell_ratios.where(np.isfinite(cell_ratios))
+    missing_ratio = finite_ratios.isna() & design_weights.ne(0)
+    raw_weights = finite_ratios.fillna(0) * design_weights
+
+    if sample_cell_mass is not None and target_cell_mass is not None:
+        fallback = design_weights.ne(0).to_numpy(dtype=bool) & (
+            np.isinf(cell_ratios.to_numpy())
+            | (cell_ratios.abs().to_numpy() < np.finfo(float).tiny)
+        )
+        if fallback.any():
+            sample_mass = _lookup_cell_ratios(
+                sample_cell_mass, sample, variables
+            ).to_numpy()
+            target_mass = _lookup_cell_ratios(
+                target_cell_mass, sample, variables
+            ).to_numpy()
+            fallback &= (
+                np.isfinite(sample_mass)
+                & (sample_mass != 0)
+                & np.isfinite(target_mass)
+                & (target_mass != 0)
+            )
+            raw_weights.iloc[fallback] = balance_adjustment._apply_weight_ratios(
+                design_weights.to_numpy(dtype=float)[fallback],
+                target_mass[fallback],
+                sample_mass[fallback],
+            )
+            missing_ratio.iloc[fallback] = False
+    return raw_weights, missing_ratio
+
+
 def _union_cell_indexes(target: pd.Index, sample: pd.Index) -> pd.Index:
     """Combine fitted cells without pandas re-inferring joint-key dtypes."""
     if isinstance(target, pd.MultiIndex) and isinstance(sample, pd.MultiIndex):
@@ -102,6 +145,45 @@ def _union_cell_indexes(target: pd.Index, sample: pd.Index) -> pd.Index:
         ]
         return pd.MultiIndex.from_arrays(levels, names=target.names)
     return target.union(sample, sort=False)
+
+
+def _escape_literal_cell_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep observed strings distinct from the missing-cell label."""
+    updated = {}
+    for name, column in frame.items():
+        if pd.api.types.is_numeric_dtype(column.dtype):
+            continue
+        categorical = isinstance(column.dtype, pd.CategoricalDtype)
+        values = column.cat.categories if categorical else column.unique()
+        replacements = {}
+        for value in values:
+            if isinstance(value, str):
+                escaped = balance_adjustment._escape_cell_literal(value)
+                if escaped != value:
+                    replacements[value] = escaped
+        if not replacements:
+            continue
+        if categorical:
+            updated[name] = column.cat.rename_categories(replacements)
+        else:
+            updated[name] = pd.Series(
+                [
+                    replacements.get(value, value) if isinstance(value, str) else value
+                    for value in column
+                ],
+                index=column.index,
+                dtype=column.dtype,
+            )
+    return frame.assign(**updated) if updated else frame
+
+
+def _missing_cell_columns(index: pd.Index, variables: list[str]) -> list[str]:
+    labels = index.levels if isinstance(index, pd.MultiIndex) else [index]
+    return [
+        variable
+        for variable, levels in zip(variables, labels)
+        if balance_adjustment._CELL_MISSING_LABEL in levels
+    ]
 
 
 def poststratify(
@@ -304,18 +386,13 @@ def poststratify(
 
     sample_df = sample_df.loc[:, variables]
     target_df = target_df.loc[:, variables]
-    sample_rows_kept = (
-        np.asarray(sample_df.notna().all(axis=1), dtype=bool)
-        if na_action == "drop"
-        else None
-    )
-
     (
         sample_df,
         sample_weights,
         target_df,
         target_weights,
         transformations_to_apply,
+        sample_rows_kept,
     ) = _apply_na_action_and_transformations(
         sample_df,
         sample_weights,
@@ -363,12 +440,16 @@ def poststratify(
             combined["weight"] = _safe_fillna_and_infer(combined["weight"], 0)
 
     cell_design_mass = combined["design_weight"]
-    combined["weight"] = combined["weight"] / cell_design_mass.where(
-        cell_design_mass.ne(0)
+    cell_target_mass = combined["weight"]
+    cell_ratios = cell_target_mass / cell_design_mass.where(cell_design_mass.ne(0))
+    raw_weights, _ = _apply_cell_ratios(
+        cell_ratios,
+        sample_df,
+        variables,
+        sample_df[design_weight_column],
+        sample_cell_mass=cell_design_mass,
+        target_cell_mass=cell_target_mass,
     )
-    design_weights = sample_df[design_weight_column]
-    cell_ratios = _lookup_cell_ratios(combined["weight"], sample_df, variables)
-    raw_weights = cell_ratios.where(design_weights.ne(0), 0.0) * design_weights
     target_total = raw_weights.sum()
     w = balance_adjustment._trim_weights_on_support(
         raw_weights,
@@ -395,6 +476,11 @@ def poststratify(
                 "store_fit_metadata=True. Pass store_fit_metadata=False to "
                 "disable fit-artifact persistence for this run."
             ) from exc
+        # Ordinary artifacts need only the ratio. Store the two masses where
+        # rounding the ratio alone can lose otherwise representable weights.
+        ratios_at_limit = cell_target_mass.ne(0) & (
+            np.isinf(cell_ratios) | cell_ratios.abs().lt(np.finfo(float).tiny)
+        )
         model.update(
             {
                 "variables": variables,
@@ -407,7 +493,10 @@ def poststratify(
                 "weight_trimming_mean_ratio": weight_trimming_mean_ratio,
                 "weight_trimming_percentile": weight_trimming_percentile,
                 "keep_sum_of_weights": keep_sum_of_weights,
-                "cell_weight_ratio": combined["weight"].copy(),
+                "cell_weight_ratio": cell_ratios.rename("weight"),
+                "escaped_cell_labels": True,
+                "sample_cell_mass": cell_design_mass.loc[ratios_at_limit].copy(),
+                "target_cell_mass": cell_target_mass.loc[ratios_at_limit].copy(),
                 "training_sample_weights": original_sample_weights,
                 "training_target_weights": original_target_weights,
                 "sample_index": sample_df.index.copy(),
@@ -607,13 +696,7 @@ def _predict_weights_from_model(
             "Poststratify model has invalid na_action metadata "
             f"'{na_action}' for predict_weights()."
         )
-    sample_rows_kept = (
-        np.asarray(sample_df.notna().all(axis=1), dtype=bool)
-        if na_action == "drop"
-        else None
-    )
-
-    sample_df, sample_weights, _target_df, target_weights, _ = (
+    sample_df, sample_weights, _, target_weights, _, sample_rows_kept = (
         _apply_na_action_and_transformations(
             sample_df,
             sample_weights,
@@ -622,6 +705,12 @@ def _predict_weights_from_model(
             na_action=na_action,
             transformations=model["transformations"],
             transformations_drop=bool(model["transformations_drop"]),
+            legacy_cell_columns=(
+                None
+                if model.get("escaped_cell_labels")
+                else _missing_cell_columns(ratio_series.index, variables)
+            ),
+            is_transfer=is_transfer,
         )
     )
     for column in variables:
@@ -632,12 +721,20 @@ def _predict_weights_from_model(
             )
     sample_df = sample_df.loc[:, variables]
 
-    cell_ratios = _lookup_cell_ratios(
-        ratio_series.rename("_cell_ratio"), sample_df, variables
+    sample_cell_mass = model.get("sample_cell_mass")
+    target_cell_mass = model.get("target_cell_mass")
+    raw_weights, missing_ratio = _apply_cell_ratios(
+        ratio_series.rename("_cell_ratio"),
+        sample_df,
+        variables,
+        sample_weights,
+        sample_cell_mass=(
+            sample_cell_mass if isinstance(sample_cell_mass, pd.Series) else None
+        ),
+        target_cell_mass=(
+            target_cell_mass if isinstance(target_cell_mass, pd.Series) else None
+        ),
     )
-    # Old fitted models could store infinity for a zero sample mass cell.
-    cell_ratios = cell_ratios.where(np.isfinite(cell_ratios))
-    missing_ratio = cell_ratios.isna() & sample_weights.ne(0)
     if bool(missing_ratio.any()):
         if bool(model.get("strict_matching", True)):
             raise ValueError(
@@ -649,7 +746,6 @@ def _predict_weights_from_model(
             "Poststratify predict_weights() encountered sample cells missing from "
             "stored fit-time cell ratios; assigning zero weights to those rows."
         )
-    raw_weights = cell_ratios.fillna(0) * sample_weights
     raw_total = float(raw_weights.sum())
     target_total = float(target_weights.sum()) if is_transfer else raw_total
     if not np.isfinite(target_total):
@@ -689,23 +785,28 @@ def _apply_na_action_and_transformations(
     transformations: Union[Dict[str, Callable[..., Any]], str, None],
     transformations_drop: bool,
     resolve_default_transformations: bool = False,
+    legacy_cell_columns: list[str] | None = None,
+    is_transfer: bool = False,
 ) -> tuple[
     pd.DataFrame,
     pd.Series,
     pd.DataFrame,
     pd.Series,
     Union[Dict[str, Callable[..., Any]], str, None],
+    np.ndarray | None,
 ]:
     """Apply poststratify's NA policy and transformations.
 
-    ``"drop"`` drops incomplete rows before transforming; ``"add_indicator"``
+    ``"drop"`` drops incomplete rows before and after transforming; ``"add_indicator"``
     transforms first and fills ``"__NaN__"`` afterwards, because filling first
     turns numeric columns into ``object`` (so ``"default"`` would ``fct_lump``
     instead of ``quantize`` them). With ``resolve_default_transformations``,
     ``"default"`` is resolved to an explicit dict. Returns the processed
-    frames and weights plus the transformations applied.
+    frames and weights, the transformations applied, and the retained sample rows.
     """
+    sample_rows_kept = None
     if na_action == "drop":
+        sample_rows_kept = np.array(sample_df.notna().all(axis=1), dtype=bool)
         sample_df, sample_weights, target_df, target_weights = (
             balance_util._apply_na_action_to_frame_pair(
                 sample_df, sample_weights, target_df, target_weights, na_action
@@ -722,13 +823,36 @@ def _apply_na_action_and_transformations(
         drop=transformations_drop,
     )
 
-    if na_action != "drop":
+    if sample_rows_kept is not None:
+        complete = np.asarray(sample_df.notna().all(axis=1), dtype=bool)
+        sample_rows_kept[sample_rows_kept] = complete
+        if not complete.all() or target_df.isna().any(axis=None):
+            sample_df, sample_weights, target_df, target_weights = (
+                balance_util._apply_na_action_to_frame_pair(
+                    sample_df, sample_weights, target_df, target_weights, na_action
+                )
+            )
+    else:
+        if legacy_cell_columns is None:
+            sample_df = _escape_literal_cell_columns(sample_df)
+            target_df = _escape_literal_cell_columns(target_df)
+        else:
+            balance_adjustment._reject_ambiguous_legacy_cells(
+                sample_df, target_df, legacy_cell_columns, is_transfer
+            )
         sample_df, sample_weights, target_df, target_weights = (
             balance_util._apply_na_action_to_frame_pair(
                 sample_df, sample_weights, target_df, target_weights, na_action
             )
         )
-    return sample_df, sample_weights, target_df, target_weights, transformations
+    return (
+        sample_df,
+        sample_weights,
+        target_df,
+        target_weights,
+        transformations,
+        sample_rows_kept,
+    )
 
 
 def _variables_from_formula(

@@ -12,6 +12,7 @@ import os.path
 import tempfile
 import warnings
 from argparse import ArgumentTypeError, Namespace
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest import mock
 
@@ -448,6 +449,50 @@ class TestCli(
                 output_df,
             )
             self.assertIsNone(cli.args.diagnostics_output_file)
+
+    def test_write_outputs_rejects_two_paths_to_the_same_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            destination = directory / "output.csv"
+            nested = directory / "nested"
+            nested.mkdir()
+            cli = BalanceCLI(
+                Namespace(
+                    output_file=destination,
+                    diagnostics_output_file=nested / ".." / destination.name,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            )
+
+            with self.assertRaisesRegex(
+                ValueError, "--output_file and --diagnostics_output_file"
+            ):
+                cli.write_outputs(pd.DataFrame({"weight": [2.0]}), pd.DataFrame())
+
+            self.assertFalse(destination.exists())
+
+    def test_write_outputs_rejects_hard_links_without_truncating(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            destination = Path(temp_dir) / "output.csv"
+            destination.write_text("original\n", encoding="utf-8")
+            diagnostics = destination.with_name("diagnostics.csv")
+            os.link(destination, diagnostics)
+            cli = BalanceCLI(
+                Namespace(
+                    output_file=destination,
+                    diagnostics_output_file=diagnostics,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            )
+
+            with self.assertRaisesRegex(ValueError, "different files"):
+                cli.write_outputs(pd.DataFrame({"weight": [2.0]}), pd.DataFrame())
+
+            self.assertEqual(destination.read_text(encoding="utf-8"), "original\n")
 
     def test_write_outputs_writes_adjusted_and_diagnostics_with_custom_seps(
         self,

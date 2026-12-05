@@ -11,13 +11,15 @@ import io
 import logging
 import re
 import tokenize
-from typing import Any, cast, Dict, List, Optional, Tuple, Union
+from typing import Any, cast, Collection, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from balance.utils.data_transformation import (
     add_na_indicator,
     add_na_indicator_to_combined,
+    NA_INDICATOR_PREFIX,
     NA_INDICATOR_TOKEN_PATTERN,
 )
 from balance.utils.input_validation import (
@@ -26,6 +28,7 @@ from balance.utils.input_validation import (
     choose_variables,
 )
 from balance.utils.pandas_utils import (
+    _concat_rows,
     _make_df_column_names_unique,
     _sorted_unique_categories,
 )
@@ -55,8 +58,8 @@ def _ordered_unique_missing_columns(
 
 
 def formula_generator(variables: List[str], formula_type: str = "additive") -> str:
-    """Create formula to build the model matrix
-        Default is additive formula.
+    """Create a formula for the model matrix.
+
     Args:
         variables: list with names of variables (as strings) to combine into a formula
         formula_type (str, optional): how to construct the formula. Currently only "additive" is supported. Defaults to "additive".
@@ -194,12 +197,12 @@ class one_hot_encoding_greater_2:
 def process_formula(
     formula: str, variables: list[str], factor_variables: list[str] | None = None
 ) -> ModelDesc:
-    """Process a formula string:
-        1. Expand .  notation using dot_expansion function
-        2. Remove intercept (if using ipw, it will be added automatically by sklearn)
-        3. If factor_variables is not None, one_hot_encoding_greater_2 is applied
-        to factor_variables
+    """Prepare a formula to build a model matrix.
 
+    1. Expand ``.`` notation using ``dot_expansion``.
+    2. Remove the intercept. For IPW, scikit-learn adds it during fitting.
+    3. If ``factor_variables`` is provided, apply ``one_hot_encoding_greater_2``
+       to those variables.
 
     Args:
         formula: A string representing the formula
@@ -352,10 +355,11 @@ def _schema_factor_levels(
                 and isinstance(expression.func, ast.Name)
                 and expression.func.id == "C"
                 and expression.args
-                and isinstance(expression.args[0], ast.Name)
                 and not any(keyword.arg == "levels" for keyword in expression.keywords)
             ):
-                column = expression.args[0].id
+                argument = expression.args[0]
+                if isinstance(argument, ast.Name):
+                    column = argument.id
             if column in state["category_levels"] and not is_bool_dtype(data[column]):
                 levels[factor.code] = [
                     value.item() if isinstance(value, np.generic) else value
@@ -469,15 +473,17 @@ def build_model_matrix(
         Exception: "Not all factor variables are contained in df"
 
     Returns:
-        Dict[str, Any]: A dictionary containing the encoded matrix and row metadata:
-            1. model_matrix - this is a pd dataframe or a csc_matrix (depends on return_sparse), ordered by columns names
-            2. model_matrix_columns - A list of the columns names of model_matrix
-            3. row_positions - Retained positions in the input DataFrame, used
-               to align other formula blocks and corresponding weights/outcomes.
-            (We include model_matrix_columns as a separate argument since if we return a sparse X_matrix,
-            it doesn't have a columns names argument and these need to be kept separately,
-            see here:
-            https://stackoverflow.com/questions/35086940/how-can-i-give-row-and-column-names-to-scipys-csr-matrix.)
+        Dict[str, Any]: A dictionary with the encoded matrix and row metadata.
+
+        * ``model_matrix`` is a DataFrame or ``csc_matrix`` depending on
+          ``return_sparse``. Its columns are sorted by name.
+        * ``model_matrix_columns`` lists the column names separately because
+          sparse matrices do not retain them.
+        * ``row_positions`` records retained positions in the input DataFrame
+          for aligning formula blocks, weights, and outcomes.
+
+        See the `discussion of sparse matrix column names
+        <https://stackoverflow.com/questions/35086940/how-can-i-give-row-and-column-names-to-scipys-csr-matrix>`_.
     """
     variables = list(df.columns)
 
@@ -585,7 +591,7 @@ def _concat_frames(
         return sample_df.copy()
     if sample_df.empty:
         return target_df.copy()
-    return pd.concat((sample_df, target_df))
+    return _concat_rows((sample_df, target_df))
 
 
 def _prepare_input_model_matrix(
@@ -595,6 +601,8 @@ def _prepare_input_model_matrix(
     add_na: bool = True,
     fix_columns_names: bool = True,
     preserve_raw_values: bool = False,
+    categorical_na_markers: Mapping[str, str] | None = None,
+    preprocessing_state: dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Helper function to model_matrix. Prepare and check input of sample and target:
         - Choose joint variables to sample and target (or by given variables)
@@ -624,6 +632,8 @@ def _prepare_input_model_matrix(
         fix_columns_names (bool, optional): Whether to sanitize column names by
             replacing non-word characters with ``_`` and making duplicate names
             unique. Defaults to True.
+        fitted_raw_column_order: Fit-time raw column order for replay when
+            sanitized names collided during fitting.
 
     Raises:
         ValueError: If requested ``variables`` are not present in the
@@ -667,13 +677,33 @@ def _prepare_input_model_matrix(
     sample_rows = np.arange(len(sample_df))
     target_rows = np.arange(0 if target_df is None else len(target_df))
     category_levels: Dict[str, List[Any]] = {}
+    fitted_raw_column_order = (
+        preprocessing_state.get("raw_column_order") if preprocessing_state else None
+    )
     if add_na:
         # Build a combined frame so NA indicators reflect sample/target union
         # (target-only missingness should still add NA indicator columns).
+        if categorical_na_markers is None:
+            categorical_na_markers = _fit_categorical_na_markers(
+                sample_df, target_df, ()
+            )
+        if preprocessing_state is not None:
+            _reject_categorical_na_aliases(sample_df, target_df, categorical_na_markers)
         all_data = _concat_frames(sample_df, target_df)
-        all_data = add_na_indicator(all_data)
+        if preprocessing_state is not None and fitted_raw_column_order is None:
+            _check_legacy_na_indicator_collisions(all_data, preprocessing_state)
+        all_data = add_na_indicator(
+            all_data, categorical_na_markers=categorical_na_markers
+        )
     else:
-        logger.warning("Dropping all rows with NAs")
+        sample_complete = sample_df.notna().all(axis=1).to_numpy()
+        target_complete = (
+            target_df.notna().all(axis=1).to_numpy()
+            if target_df is not None
+            else np.empty(0, dtype=bool)
+        )
+        if not (sample_complete.all() and target_complete.all()):
+            logger.warning("Dropping all rows with NAs")
         target_was_all_na = False
         if target_df is not None and target_df.dropna(how="all").empty:
             target_was_all_na = True
@@ -691,8 +721,8 @@ def _prepare_input_model_matrix(
             elif is_object_dtype(column_series) or is_string_dtype(column_series):
                 category_levels[column] = list(column_series.dropna().unique())
 
-        sample_rows = sample_rows[sample_df.notna().all(axis=1).to_numpy()]
-        sample_df = sample_df.dropna()
+        sample_rows = sample_rows[sample_complete]
+        sample_df = sample_df.iloc[sample_complete]
         if sample_df.empty:
             raise ValueError(
                 "Dropping rows led to empty sample. Consider using add_na=True to add "
@@ -700,8 +730,8 @@ def _prepare_input_model_matrix(
             )
         sample_n = sample_df.shape[0]
         if target_df is not None:
-            target_rows = target_rows[target_df.notna().all(axis=1).to_numpy()]
-            target_df = target_df.dropna()
+            target_rows = target_rows[target_complete]
+            target_df = target_df.iloc[target_complete]
             if target_df.empty:
                 raise ValueError(
                     "Dropping rows led to empty target. Consider using add_na=True to add "
@@ -723,8 +753,33 @@ def _prepare_input_model_matrix(
                     )
         all_data = _concat_frames(sample_df, target_df)
 
+    raw_column_order = None
     if fix_columns_names:
-        all_data.columns = all_data.columns.str.replace(r"[^\w]", "_", regex=True)
+        if fitted_raw_column_order is not None:
+            missing = _ordered_unique_missing_columns(
+                fitted_raw_column_order, all_data.columns
+            )
+            missing_covariates = [
+                col for col in missing if not col.startswith(NA_INDICATOR_PREFIX)
+            ]
+            if missing_covariates:
+                raise ValueError(
+                    f"Replay data is missing fit-time variables: {missing_covariates}."
+                )
+            all_data = all_data.assign(**dict.fromkeys(missing, False))
+            fitted_names = set(fitted_raw_column_order)
+            extra_covariates = [
+                col
+                for col in all_data.columns
+                if col not in fitted_names and not col.startswith(NA_INDICATOR_PREFIX)
+            ]
+            all_data = all_data.loc[:, fitted_raw_column_order + extra_covariates]
+        sanitized_columns = all_data.columns.str.replace(r"[^\w]", "_", regex=True)
+        if add_na and not sanitized_columns.is_unique:
+            # The suffixes assigned to both covariates and indicators depend on
+            # their order before sanitization.
+            raw_column_order = all_data.columns.tolist()
+        all_data.columns = sanitized_columns
         all_data = _make_df_column_names_unique(all_data)
 
     result = {
@@ -735,6 +790,10 @@ def _prepare_input_model_matrix(
     }
     if preserve_raw_values and not add_na:
         result["category_levels"] = category_levels
+    if categorical_na_markers:
+        result["categorical_na_markers"] = categorical_na_markers
+    if raw_column_order is not None:
+        result["raw_column_order"] = raw_column_order
     return result
 
 
@@ -825,6 +884,7 @@ def model_matrix(
     penalty_factor: List[float] | None = None,
     one_hot_encoding: bool = False,
     preprocessing_state: dict[str, Any] | None = None,
+    categorical_na_markers: Mapping[str, str] | None = None,
 ) -> Dict[
     str, List[Any] | np.ndarray | pd.DataFrame | csc_matrix | dict[str, Any] | None
 ]:
@@ -846,8 +906,18 @@ def model_matrix(
     and the same ``one_hot_encoding`` setting when scoring new rows.
     """
     logger.debug("Starting building the model matrix")
+    if add_na and preprocessing_state is not None and categorical_na_markers is None:
+        categorical_na_markers = _replay_categorical_na_markers(
+            preprocessing_state, use_model_matrix=True
+        )
     input_data = _prepare_input_model_matrix(
-        sample, target, variables, add_na, preserve_raw_values=True
+        sample,
+        target,
+        variables,
+        add_na,
+        preserve_raw_values=True,
+        categorical_na_markers=categorical_na_markers,
+        preprocessing_state=preprocessing_state,
     )
     all_data = input_data["all_data"]
     sample_n = input_data["sample_n"]
@@ -876,6 +946,12 @@ def model_matrix(
         training_state = _freeze_preprocessing_state(
             all_data, formula, one_hot_encoding, []
         )
+        if input_data.get("categorical_na_markers"):
+            training_state["categorical_na_markers"] = dict(
+                input_data["categorical_na_markers"]
+            )
+        if "raw_column_order" in input_data:
+            training_state["raw_column_order"] = input_data["raw_column_order"]
         category_levels: dict[str, list[Any]] = input_data.get("category_levels", {})
         for column, levels in category_levels.items():
             if column in training_state["stringify_categoricals"]:
@@ -926,7 +1002,10 @@ def model_matrix(
             X_matrix_columns + model_matrix_result["model_matrix_columns"]
         )
         X_matrix.append(model_matrix_result["model_matrix"])
-        rows = _assert_type(model_matrix_result["row_positions"], np.ndarray)
+        rows = cast(
+            npt.NDArray[np.intp],
+            _assert_type(model_matrix_result["row_positions"], np.ndarray),
+        )
         block_rows.append(rows)
         common_rows = np.intersect1d(common_rows, rows, assume_unique=True)
         pf.append(
@@ -989,7 +1068,9 @@ def model_matrix(
     logger.debug("The number of columns in the model matrix: {X_matrix.shape[1]}")
     logger.debug("The number of rows in the model matrix: {X_matrix.shape[0]}")
 
-    result = {
+    result: dict[
+        str, list[Any] | np.ndarray | pd.DataFrame | csc_matrix | dict[str, Any] | None
+    ] = {
         "model_matrix_columns_names": X_matrix_columns,
         "sample_rows": sample_rows,
         "target_rows": target_rows,
@@ -1037,6 +1118,29 @@ _MatrixBuildResult = Tuple[
 ]
 
 
+def _check_legacy_na_indicator_collisions(
+    covariates: pd.DataFrame, preprocessing_state: dict[str, Any]
+) -> None:
+    """Fail when a legacy schema cannot resolve two different indicator masks."""
+    raw_columns = covariates.columns
+    fitted_columns = set(preprocessing_state.get("variables", ()))
+    if len(raw_columns) < 2 or not any(
+        name.startswith(NA_INDICATOR_PREFIX) for name in fitted_columns
+    ):
+        return
+    sanitized = raw_columns.str.replace(r"[^\w]", "_", regex=True)
+    for name in sanitized[sanitized.duplicated()].unique():
+        if f"{NA_INDICATOR_PREFIX}{name}" not in fitted_columns:
+            continue
+        candidates = raw_columns[sanitized == name]
+        missing = covariates.loc[:, candidates].isna().to_numpy()
+        if np.any(missing != missing[:, :1]):
+            raise ValueError(
+                f"Legacy preprocessing cannot align NA indicators for {candidates.tolist()}, "
+                f"which sanitize to {name!r}. Refit the model to store the original column order."
+            )
+
+
 def _build_projected_model_matrix(
     sample_covars: pd.DataFrame,
     target_covars: pd.DataFrame,
@@ -1046,6 +1150,7 @@ def _build_projected_model_matrix(
     na_action: str,
     project_to_columns: list[str],
     preprocessing_state: dict[str, Any] | None = None,
+    categorical_na_markers: Mapping[str, str] | None = None,
 ) -> _MatrixBuildResult:
     """Holdout path: build model matrix and project to stored fit-time columns."""
     if na_action == "drop":
@@ -1066,10 +1171,18 @@ def _build_projected_model_matrix(
         raise ValueError(
             "Cannot replay stateful formulas; use stateless formulas or refit."
         )
+    combined = _concat_frames(sample_covars, target_covars)
+    has_fitted_raw_order = (
+        preprocessing_state is not None and "raw_column_order" in preprocessing_state
+    )
+    if preprocessing_state is not None and not has_fitted_raw_order:
+        _check_legacy_na_indicator_collisions(combined, preprocessing_state)
+
     # Pre-add NA indicators so the model matrix sees the same columns
     # that were present at fit time.
-    combined = _concat_frames(sample_covars, target_covars)
-    combined = add_na_indicator_to_combined(combined)
+    combined = add_na_indicator_to_combined(
+        combined, categorical_na_markers=categorical_na_markers
+    )
     formula_items: List[str] = (
         [formula]
         if isinstance(formula, str)
@@ -1080,8 +1193,11 @@ def _build_projected_model_matrix(
         for formula_item in formula_items
         for token in re.findall(NA_INDICATOR_TOKEN_PATTERN, formula_item)
     }
-    for indicator in expected_na_indicators:
-        if indicator not in combined.columns:
+    if expected_na_indicators and not has_fitted_raw_order:
+        # The formula uses sanitized names, while newly generated indicators
+        # still carry the original covariate spelling.
+        sanitized_columns = combined.columns.str.replace(r"[^\w]", "_", regex=True)
+        for indicator in sorted(expected_na_indicators.difference(sanitized_columns)):
             combined[indicator] = False
 
     model_matrix_out = model_matrix(
@@ -1161,6 +1277,7 @@ def _build_training_model_matrix(
     na_action: str,
     penalty_factor: list[float] | None,
     preprocessing_state: dict[str, Any] | None = None,
+    categorical_na_markers: Mapping[str, str] | None = None,
 ) -> _MatrixBuildResult:
     """Training path: build model matrix via formula expansion."""
     formula_list: list[str] | None = [formula] if isinstance(formula, str) else formula
@@ -1174,6 +1291,7 @@ def _build_training_model_matrix(
         penalty_factor=penalty_factor,
         one_hot_encoding=one_hot_encoding,
         preprocessing_state=preprocessing_state,
+        categorical_na_markers=categorical_na_markers,
     )
     combined_matrix: Union[pd.DataFrame, np.ndarray, csc_matrix] = cast(
         Union[pd.DataFrame, np.ndarray, csc_matrix],
@@ -1214,11 +1332,17 @@ def _build_raw_covariates(
     target_covars: pd.DataFrame,
     *,
     na_action: str,
+    unfilled_na_columns: Collection[str] = (),
+    categorical_na_markers: Mapping[str, str] | None = None,
 ) -> _MatrixBuildResult:
     """Raw covariates path: concat DataFrames without model matrix encoding."""
     combined_matrix = _concat_frames(sample_covars, target_covars)
     if na_action == "add_indicator":
-        combined_matrix = add_na_indicator_to_combined(combined_matrix)
+        combined_matrix = add_na_indicator_to_combined(
+            combined_matrix,
+            unfilled_columns=unfilled_na_columns,
+            categorical_na_markers=categorical_na_markers,
+        )
 
     categorical_cols = combined_matrix.select_dtypes(
         ["string", "bool", "object"]
@@ -1240,6 +1364,91 @@ def _build_raw_covariates(
     )
 
 
+def _alternate_categorical_na_marker(levels: Collection[Any]) -> str:
+    marker = "__balance_na__"
+    while marker in levels:
+        marker = "_" + marker
+    return marker
+
+
+def _fit_categorical_na_markers(
+    sample: pd.DataFrame, target: pd.DataFrame | None, unfilled_columns: Collection[str]
+) -> dict[str, str]:
+    """Choose missing labels absent from the original categorical values."""
+    markers = {}
+    for column in sample.columns:
+        if column in unfilled_columns:
+            continue
+        values = (
+            (sample[column], target[column])
+            if target is not None and column in target
+            else (sample[column],)
+        )
+        if not any(
+            pd.api.types.is_object_dtype(series.dtype)
+            or pd.api.types.is_string_dtype(series.dtype)
+            or isinstance(series.dtype, pd.CategoricalDtype)
+            for series in values
+        ):
+            continue
+        if any(series.eq("_NA").any() for series in values):
+            observed = {
+                value
+                for series in values
+                for value in (
+                    series.cat.categories
+                    if isinstance(series.dtype, pd.CategoricalDtype)
+                    else series.unique()
+                )
+                if isinstance(value, str)
+            }
+            markers[column] = _alternate_categorical_na_marker(observed)
+        elif any(series.isna().any() for series in values):
+            markers[column] = "_NA"
+    return markers
+
+
+def _replay_categorical_na_markers(
+    state: dict[str, Any], use_model_matrix: bool
+) -> Mapping[str, str]:
+    """Use stored markers or recover their meaning from a legacy schema."""
+    fitted_markers = state.get("categorical_na_markers")
+    if fitted_markers is not None:
+        return fitted_markers
+    variables = set(state.get("variables", ()))
+    markers = {}
+    for column, levels in state.get("category_levels", {}).items():
+        if "_NA" not in levels:
+            continue
+        if f"{NA_INDICATOR_PREFIX}{column}" not in variables:
+            markers[column] = _alternate_categorical_na_marker(levels)
+        elif use_model_matrix:
+            # Encoded training rejected caller-supplied indicators, so the
+            # fitted indicator proves this label represented missing values.
+            markers[column] = "_NA"
+    return markers
+
+
+def _reject_categorical_na_aliases(
+    sample: pd.DataFrame,
+    target: pd.DataFrame | None,
+    markers: Mapping[str, str],
+    unfilled_columns: Collection[str] = (),
+) -> None:
+    for column, marker in markers.items():
+        if column in unfilled_columns:
+            continue
+        if any(
+            frame is not None and column in frame and frame[column].eq(marker).any()
+            for frame in (sample, target)
+        ):
+            raise ValueError(
+                f"Replay variable '{column}' has unseen categories: {[marker]}. "
+                "This value would alias the fitted missing-value label. Refit with "
+                "this literal value to score it separately from missing values."
+            )
+
+
 def build_design_matrix(
     sample_covars: pd.DataFrame,
     target_covars: pd.DataFrame,
@@ -1255,6 +1464,7 @@ def build_design_matrix(
     fit_penalties_skl: list[float] | None = None,
     matrix_type: str | None = None,
     preprocessing_state: dict[str, Any] | None = None,
+    raw_unfilled_na_columns: Collection[str] = (),
 ) -> dict[str, Any]:
     """Build the combined design matrix used by IPW weighting.
 
@@ -1323,6 +1533,9 @@ def build_design_matrix(
         stateful formulas raise actionable errors instead of being re-encoded.
         Raw native-categorical replay maps novel categories to missing values,
         preserving the estimator's existing missing-category policy.
+    raw_unfilled_na_columns:
+        Raw-path columns whose missing values remain for the native learner.
+        Missing-value indicators are still generated for these columns.
 
     Returns
     -------
@@ -1351,6 +1564,22 @@ def build_design_matrix(
         were applied, or ``None``.
     """
     sample_n = sample_covars.shape[0]
+    categorical_na_markers = None
+    if na_action == "add_indicator":
+        if preprocessing_state is not None:
+            categorical_na_markers = _replay_categorical_na_markers(
+                preprocessing_state, use_model_matrix
+            )
+            _reject_categorical_na_aliases(
+                sample_covars,
+                target_covars,
+                categorical_na_markers,
+                raw_unfilled_na_columns,
+            )
+        elif not use_model_matrix or project_to_columns is not None:
+            categorical_na_markers = _fit_categorical_na_markers(
+                sample_covars, target_covars, raw_unfilled_na_columns
+            )
 
     # -- Step 1: Build the combined matrix via one of three paths ----------
     if use_model_matrix and project_to_columns is not None:
@@ -1370,6 +1599,7 @@ def build_design_matrix(
             na_action=na_action,
             project_to_columns=project_to_columns,
             preprocessing_state=preprocessing_state,
+            categorical_na_markers=categorical_na_markers,
         )
     elif use_model_matrix:
         (
@@ -1388,6 +1618,7 @@ def build_design_matrix(
             na_action=na_action,
             penalty_factor=penalty_factor,
             preprocessing_state=preprocessing_state,
+            categorical_na_markers=categorical_na_markers,
         )
     else:
         (
@@ -1402,7 +1633,12 @@ def build_design_matrix(
             sample_covars,
             target_covars,
             na_action=na_action,
+            unfilled_na_columns=raw_unfilled_na_columns,
+            categorical_na_markers=categorical_na_markers,
         )
+
+    if preprocessing_state is None and categorical_na_markers:
+        out_state["categorical_na_markers"] = categorical_na_markers
 
     sample_n = len(sample_rows)
     if scaler_weights is not None:

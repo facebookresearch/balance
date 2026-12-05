@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
+from typing import Callable
+from unittest.mock import patch
 
 import balance.testutil
 import numpy as np
@@ -120,6 +123,8 @@ class TestUtil(
         self.assertEqual(_coerce_scalar(True), 1.0)
         self.assertEqual(_coerce_scalar("7.125"), 7.125)
         self.assertTrue(np.isnan(_coerce_scalar(complex(1, 2))))
+        self.assertTrue(np.isnan(_coerce_scalar(np.complex128(1 + 2j))))
+        self.assertTrue(np.isnan(_coerce_scalar(10**400)))
         self.assertTrue(np.isnan(_coerce_scalar(())))
         self.assertTrue(np.isnan(_coerce_scalar(np.array([4.5]))))
 
@@ -373,6 +378,44 @@ class TestUtil(
         # Test with function that accesses the grouping column
         result = _safe_groupby_apply(df, "group", len)
         expected = pd.Series([2, 2, 1], index=pd.Index(["A", "B", "C"], name="group"))
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_filters_both_pandas_warning_categories(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
+
+        for category in (DeprecationWarning, FutureWarning):
+
+            def apply(aggregate: Callable[[pd.DataFrame], float]) -> pd.Series:
+                warnings.warn(
+                    "DataFrameGroupBy.apply operated on the grouping columns. "
+                    "This behavior is deprecated.",
+                    category,
+                    stacklevel=2,
+                )
+                return pd.Series([aggregate(frame)], index=expected.index)
+
+            with (
+                self.subTest(category=category.__name__),
+                patch.object(frame, "groupby") as groupby,
+                warnings.catch_warnings(),
+            ):
+                groupby.return_value.apply.side_effect = apply
+                warnings.simplefilter("error")
+                result = _safe_groupby_apply(frame, "group", lambda x: x["value"].sum())
+                pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_preserves_callback_warnings(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+
+        def aggregate(group: pd.DataFrame) -> float:
+            warnings.warn("custom aggregation warning", FutureWarning, stacklevel=2)
+            return float(group["value"].sum())
+
+        with self.assertWarnsRegex(FutureWarning, "custom aggregation warning"):
+            result = _safe_groupby_apply(frame, "group", aggregate)
+
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
         pd.testing.assert_series_equal(result, expected)
 
     def test__safe_show_legend(self) -> None:

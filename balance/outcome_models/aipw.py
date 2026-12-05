@@ -50,6 +50,7 @@ import pandas as pd
 from balance.outcome_models.outcome_model import (
     _build_fit_matrix,
     _fit_kwargs_from_model,
+    _normalize_outcome_columns,
     _resolve_learner,
     _resolve_use_model_matrix,
     _validate_fit_inputs,
@@ -179,6 +180,7 @@ def aipw_point_estimate(
         Dict[str, float]: ``{outcome_column: μ̂_DR}``.
     """
     outcome_columns: List[str] = [str(c) for c in model["outcome_columns"]]
+    outcomes = _normalize_outcome_columns(outcomes, columns=outcome_columns)
     preds_sample = predict_outcome(model, sample_covars)
     preds_target = predict_outcome(model, target_covars)
 
@@ -254,12 +256,16 @@ def _cross_fit_weight_array(
 
 
 def _cross_fit_fold_positions(
-    outcome: pd.Series, residual_weight: np.ndarray, n_folds: int, random_seed: int
+    outcome: pd.Series,
+    residual_weight: np.ndarray,
+    eligible_rows: np.ndarray,
+    n_folds: int,
+    random_seed: int,
 ) -> tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray]]]:
-    observed = np.flatnonzero(outcome.notna().to_numpy())
+    observed = eligible_rows[outcome.iloc[eligible_rows].notna().to_numpy()]
     if len(observed) < n_folds:
         raise ValueError(
-            f"n_folds ({n_folds}) exceeds observed responders for outcome "
+            f"n_folds ({n_folds}) exceeds eligible observed responders for outcome "
             f"{outcome.name!r} ({len(observed)})."
         )
     try:
@@ -308,7 +314,7 @@ def _cross_fit_fold_positions(
 
 def _cross_fit_settings(
     covars: pd.DataFrame, outcomes: pd.DataFrame, fit_kwargs: dict[str, Any]
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], np.ndarray]:
     settings = dict(fit_kwargs)
     if "sample_weight" in settings:
         raise ValueError("Pass fit_sample_weight separately from fit_kwargs.")
@@ -328,21 +334,44 @@ def _cross_fit_settings(
     )
     settings["use_model_matrix"] = use_matrix
     state = settings.get("preprocessing_state")
-    if state is None:
-        state = _build_fit_matrix(
-            covars,
+    eligible_rows = (
+        np.arange(len(covars))
+        if state is None or not use_matrix
+        else np.flatnonzero(outcomes.notna().any(axis=1).to_numpy())
+    )
+    if state is None or (use_matrix and len(eligible_rows)):
+        built = _build_fit_matrix(
+            covars.iloc[eligible_rows],
             use_model_matrix=use_matrix,
             formula=settings.get("formula"),
             na_action=str(settings.get("na_action", "add_indicator")),
             sample_weight_arr=None,
             densify=False,
-        )["preprocessing_state"]
+            preprocessing_state=state,
+        )
+        state = built["preprocessing_state"]
+        eligible_rows = eligible_rows[built["sample_rows"]]
     settings["preprocessing_state"] = deepcopy(state)
     settings["_store_training_inputs"] = False
     settings["_outcome_is_discrete"] = {
         str(col): _is_discrete_series(outcomes[col]) for col in outcomes.columns
     }
-    return settings
+    return settings, eligible_rows
+
+
+def _update_fold_target_mean(
+    mean: np.ndarray, predictions: np.ndarray, previous_folds: int
+) -> None:
+    """Update the running per-row mean without overflowing sums or differences."""
+    count = previous_folds + 1
+    use_difference = (
+        (np.signbit(mean) == np.signbit(predictions))
+        & np.isfinite(mean)
+        & np.isfinite(predictions)
+    )
+    mean[use_difference] += (predictions[use_difference] - mean[use_difference]) / count
+    other = ~use_difference
+    mean[other] = mean[other] * (previous_folds / count) + predictions[other] / count
 
 
 def _cross_fit_outcome(
@@ -358,7 +387,7 @@ def _cross_fit_outcome(
     observed, folds = plan
     column = str(outcomes.columns[0])
     oof = np.full(len(covars), np.nan)
-    target_sum = np.zeros(len(target_covars))
+    target_mean = np.zeros(len(target_covars))
     for fold, (train, held_out) in enumerate(folds):
         train_rows, score_rows = observed[train], observed[held_out]
         fold_settings: dict[str, Any] = {
@@ -381,10 +410,10 @@ def _cross_fit_outcome(
                 "Choose fold sizes and a learner/calibration compatible with the training data."
             ) from exc
         oof[score_rows] = predict_outcome(fitted, covars.iloc[score_rows])[column]
-        target_sum += predict_outcome(fitted, target_covars)[column]
-    target_term = float(
-        weighted_mean(pd.Series(target_sum / len(folds)), target_weight).iloc[0]
-    )
+        _update_fold_target_mean(
+            target_mean, predict_outcome(fitted, target_covars)[column], fold
+        )
+    target_term = float(weighted_mean(pd.Series(target_mean), target_weight).iloc[0])
     residuals = outcomes.iloc[observed, 0].to_numpy(dtype=float) - oof[observed]
     correction = float(
         weighted_mean(pd.Series(residuals), residual_weight[observed]).iloc[0]
@@ -427,7 +456,8 @@ def cross_fitted_aipw_point_estimate(
         fit_kwargs: Outcome-fit settings, including the learner, formula and
             optional frozen preprocessing schema; not ``sample_weight``.
         fit_sample_weight: Optional original outcome-fit weights, strictly positive.
-        n_folds: At least two, no more than observed rows per outcome. Defaults to five.
+        n_folds: At least two, no more than observed rows retained by the formula
+            per outcome. Defaults to five.
         random_seed: Non-negative uint32 fold seed. Defaults to 2020.
 
     Returns:
@@ -451,8 +481,7 @@ def cross_fitted_aipw_point_estimate(
         raise ValueError(
             "Cross-fitting needs non-empty responders, target and outcomes."
         )
-    if not outcomes.columns.is_unique:
-        raise ValueError("Cross-fitting requires unique outcome column names.")
+    outcomes = _normalize_outcome_columns(outcomes)
     residual_weight = _cross_fit_weight_array(
         sample_weight, len(sample_covars), "sample_weight"
     )
@@ -470,13 +499,13 @@ def cross_fitted_aipw_point_estimate(
     covars, outcomes = sample_covars.reset_index(drop=True), outcomes.reset_index(
         drop=True
     )
+    settings, eligible_rows = _cross_fit_settings(covars, outcomes, fit_kwargs)
     plans = {
         col: _cross_fit_fold_positions(
-            outcomes[col], residual_weight, n_folds, random_seed
+            outcomes[col], residual_weight, eligible_rows, n_folds, random_seed
         )
         for col in outcomes.columns
     }
-    settings = _cross_fit_settings(covars, outcomes, fit_kwargs)
     return {
         str(col): _cross_fit_outcome(
             covars,
@@ -511,7 +540,7 @@ def _cross_fit_model_inputs(
     columns = model["outcome_columns"]
     try:
         selected_covars = covars.loc[:, fitted_covars.columns]
-        selected_outcomes = outcomes.loc[:, columns]
+        selected_outcomes = _normalize_outcome_columns(outcomes, columns=columns)
         original_outcomes = fitted_outcomes.loc[:, columns]
     except KeyError as exc:
         raise ValueError(message) from exc
@@ -532,9 +561,39 @@ def _cross_fit_model_inputs(
         or not fit_weight.index.equals(fitted_covars.index)
     ):
         raise ValueError(message)
+    settings = _fit_kwargs_from_model(model)
+    state = settings["preprocessing_state"]
+    partially_observed = ~complete & selected_outcomes.notna().any(axis=1)
+    if state is not None and partially_observed.any():
+        # The full fit used jointly complete rows, but each fold can train on
+        # all rows observed for its own outcome. Keep previously frozen levels
+        # while admitting covariate levels from those additional responders.
+        expanded = _build_fit_matrix(
+            selected_covars,
+            use_model_matrix=settings["use_model_matrix"],
+            formula=settings["formula"],
+            na_action=settings["na_action"],
+            sample_weight_arr=None,
+            densify=False,
+        )["preprocessing_state"]
+        for key in ("category_levels", "factor_levels"):
+            if key in state:
+                levels = expanded.setdefault(key, {})
+                for name, previous in state[key].items():
+                    levels[name] = list(
+                        dict.fromkeys([*previous, *levels.get(name, [])])
+                    )
+        literal_na_columns = "literal_na_category_columns"
+        if literal_na_columns in state:
+            expanded[literal_na_columns] = list(
+                dict.fromkeys(
+                    [*state[literal_na_columns], *expanded.get(literal_na_columns, [])]
+                )
+            )
+        settings["preprocessing_state"] = expanded
     return (
         selected_covars,
         selected_outcomes,
         fit_weight,
-        _fit_kwargs_from_model(model),
+        settings,
     )

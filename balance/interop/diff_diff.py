@@ -65,7 +65,9 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 import warnings
+from importlib import import_module
 from types import ModuleType
 from typing import Any, Mapping
 
@@ -83,14 +85,14 @@ from balance.util import _assert_type
 
 # @manual=fbsource//third-party/pypi/diff-diff:diff-diff
 try:
-    import diff_diff as _dd
+    _dd: ModuleType | None = import_module("diff_diff")
 except ImportError as _e:  # pragma: no cover
     _IMPORT_ERROR: ImportError | None = ImportError(
         "balance.interop.diff_diff requires the diff-diff package "
         "(>=3.3.0,<4 on Python 3.9-3.14, >=4.0.0,<5 on Python 3.15+). "
         f"Install via `pip install 'balance[did]'`. Original error: {_e}"
     )
-    _dd = None  # type: ignore[assignment]
+    _dd = None
 else:
     _IMPORT_ERROR = None
 
@@ -378,7 +380,7 @@ def to_survey_design(
     )
 
 
-def _referenced_columns(design: Any, *variables: str | list[str] | None) -> set[str]:
+def _referenced_columns(design: Any, *variables: object) -> set[str]:
     """Collect the column names used by a survey design or analysis."""
     columns: set[str] = set()
     for names in (
@@ -391,8 +393,23 @@ def _referenced_columns(design: Any, *variables: str | list[str] | None) -> set[
     ):
         if isinstance(names, str):
             columns.add(names)
-        elif names is not None:
-            columns.update(names)
+        elif isinstance(names, (list, tuple)):
+            columns.update(name for name in names if isinstance(name, str))
+    return columns
+
+
+def _formula_columns(formula: object) -> set[str]:
+    """Collect candidate column names from the formula's delimited terms."""
+    if not isinstance(formula, str):
+        return set()
+
+    columns: set[str] = set()
+    for token in re.findall(r"""`[^`]*`|'[^']*'|"[^"]*"|[^~+*:`'"]+""", formula):
+        term = token.strip()
+        if len(term) > 1 and term[0] in "'\"`" and term[-1] == term[0]:
+            term = term[1:-1]
+        if term:
+            columns.add(term)
     return columns
 
 
@@ -519,6 +536,10 @@ def fit_did(
         common kwargs across estimators; estimators that disagree
         (e.g. dCDH uses ``group``/``treatment`` and ``controls``)
         receive their own names via ``**estimator_kwargs``.
+        For DifferenceInDifferences, static TwoWayFixedEffects, and
+        2x2x2 TripleDifference, ``time`` identifies the post-treatment
+        indicator. An explicit ``post=`` column takes precedence in these
+        modes. TripleDifference uses ``unit`` with staggered adoption.
     design_columns :
         Same semantics as in :func:`to_survey_design`.
     weight_type :
@@ -539,8 +560,8 @@ def fit_did(
     drop_history :
         Strip unreferenced ``weight_pre_adjust``, ``weight_adjusted_*``, and
         ``weight_trimmed_*`` columns before fitting (default ``True``).
-        Columns used by the survey design or named in the other data
-        arguments are preserved.
+        Columns used by the survey design or named in estimator fit
+        arguments are preserved, including estimator-specific arguments.
     **estimator_kwargs :
         Forwarded to both the estimator's ``__init__`` and its
         ``fit()`` — split by inspecting the ``__init__`` signature.
@@ -625,26 +646,6 @@ def fit_did(
     # message reflects the post-NaN-filter row population the estimator
     # would actually consume.
     validate_nonzero_weights(pre_history_df, weights_col, ctx="fit_did")
-    # Always hand the estimator a fresh copy: ``drop_history_columns`` already
-    # guarantees a copy in BOTH branches (history present → ``df.drop`` returns
-    # a copy; history absent → explicit ``.copy()``). The ``drop_history=False``
-    # path needs a parallel guarantee, otherwise an estimator that mutates the
-    # frame in-place (e.g. by adding a column) would silently corrupt
-    # ``Sample.df``. The asymmetric earlier behaviour was flagged by an
-    # AI-reviewer warning. Note: ``drop_nan_weight_rows`` returns a fresh
-    # DataFrame whenever rows are dropped, so the `.copy()` here is only
-    # load-bearing in the no-NaN-rows branch.
-    df: pd.DataFrame = (
-        drop_history_columns(
-            pre_history_df,
-            keep=_referenced_columns(
-                design, outcome, time, unit, treatment_first, treatment, covariates
-            ),
-        )
-        if drop_history
-        else pre_history_df.copy()
-    )
-
     # Split estimator_kwargs by inspecting __init__'s signature. We need to
     # also peek at fit() so we can warn about names that exist on BOTH; the
     # `if k in init_params` rule sends overlapping names exclusively to
@@ -682,6 +683,26 @@ def fit_did(
         k: v for k, v in estimator_kwargs.items() if k not in init_params
     }
     instance: Any = cls(**init_kwargs)
+    fit_sig: inspect.Signature = inspect.signature(instance.fit)
+    fit_params: set[str] = set(fit_sig.parameters)
+
+    period_keyword = "time"
+    period: object = time
+    is_static_twfe = cls is getattr(dd, "TwoWayFixedEffects", None) and not (
+        fit_kwargs.get("event_study", False)
+    )
+    is_static_ddd = (
+        cls is getattr(dd, "TripleDifference", None) and treatment_first is None
+    )
+    if (
+        cls is getattr(dd, "DifferenceInDifferences", None)
+        or is_static_twfe
+        or is_static_ddd
+    ):
+        # Older diff-diff releases named the binary post indicator time.
+        period = fit_kwargs.pop("post", time)
+        if "post" in fit_params:
+            period_keyword = "post"
 
     # Most fit() signatures take (data, outcome, unit, time, first_treat,
     # covariates=...). DiD/TWFE/MultiPeriodDiD use 'treatment' instead of
@@ -689,15 +710,13 @@ def fit_did(
     # disagree should be invoked via **estimator_kwargs.
     candidate_fit_kwargs: dict[str, object] = {
         "outcome": outcome,
-        "time": time,
-        "unit": unit,
+        period_keyword: period,
+        "unit": None if is_static_ddd else unit,
         "first_treat": treatment_first,
         "treatment": treatment,
         "covariates": covariates,
         "survey_design": design,
     }
-    fit_sig: inspect.Signature = inspect.signature(instance.fit)
-    fit_params: set[str] = set(fit_sig.parameters)
     # If the chosen estimator's ``fit()`` does not accept ``survey_design``,
     # the line below will silently drop it -- meaning the
     # carefully-constructed survey design (the whole point of this adapter)
@@ -738,6 +757,17 @@ def fit_did(
             "the chosen estimator directly."
         )
     common_fit_kwargs.update(fit_kwargs)
+    # Use the routed fit arguments to preserve estimator-specific inputs
+    # such as TripleDifference's partition column. Give fit its own frame.
+    df = (
+        drop_history_columns(
+            pre_history_df,
+            keep=_referenced_columns(design, *common_fit_kwargs.values())
+            | _formula_columns(common_fit_kwargs.get("formula")),
+        )
+        if drop_history
+        else pre_history_df.copy()
+    )
     results: object = instance.fit(df, **common_fit_kwargs)
 
     if preserve_adjustment:

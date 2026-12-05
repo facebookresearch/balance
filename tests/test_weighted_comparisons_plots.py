@@ -1023,6 +1023,36 @@ class Test_weighted_comparisons_plots(balance.testutil.BalanceTestCase):
         # Verify plot was created
         self.assertIsNotNone(ax.get_title())
 
+    def test_plot_qq_single_target_uses_current_axes(self) -> None:
+        for plot, values in (
+            (weighted_comparisons_plots.plot_qq, [1.0, 2.0]),
+            (weighted_comparisons_plots.plot_qq_categorical, ["a", "b"]),
+        ):
+            with self.subTest(plot=plot.__name__):
+                _, axis = plt.subplots()
+                target: DataFrameWithWeight = {
+                    "df": pd.DataFrame({"x": values}),
+                    "weight": pd.Series([1.0, 1.0]),
+                }
+
+                plot([target], names=["target"], column="x")
+
+                self.assertEqual(len(axis.collections), 0)
+                self.assertEqual(len(axis.lines), 1)
+                reference = axis.lines[0]
+                np.testing.assert_array_equal(
+                    reference.get_xdata(), reference.get_ydata()
+                )
+
+    def test_plot_qq_requires_a_target(self) -> None:
+        for plot in (
+            weighted_comparisons_plots.plot_qq,
+            weighted_comparisons_plots.plot_qq_categorical,
+        ):
+            with self.subTest(plot=plot.__name__):
+                with self.assertRaisesRegex(ValueError, "At least one dataset"):
+                    plot([], names=[], column="x")
+
     def test_plot_qq_basic_functionality(self) -> None:
         """
         Test plot_qq function for basic QQ plot generation.

@@ -1115,6 +1115,31 @@ class TestBalanceDF__balancedf_child_from_linked_samples(BalanceTestCase):
 
 
 class TestBalanceDF__call_on_linked(BalanceTestCase):
+    def test_linked_means_preserve_covariate_named_source(self) -> None:
+        responders = Sample.from_frame(
+            pd.DataFrame(
+                {"id": ["a", "b"], "source": [10.0, 20.0], "weight": [1.0, 3.0]}
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {"id": ["c", "d"], "source": [30.0, 40.0], "weight": [1.0, 3.0]}
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        covars = responders.set_target(target).covars()
+
+        means = covars.mean()
+        self.assertEqual(means.index.name, "source")
+        self.assertEqual(means["source"].to_dict(), {"self": 17.5, "target": 37.5})
+        with_ci = covars.mean_with_ci()
+        self.assertEqual(
+            with_ci.loc["source", ["self", "target"]].tolist(), [17.5, 37.5]
+        )
+
     def test_BalanceDF__call_on_linked(self) -> None:
         self.assertEqual(
             s1.weights()._call_on_linked("mean").values[0][0], (0.5 + 2 + 1 + 1) / 4
@@ -1448,6 +1473,42 @@ class TestBalanceDF_ci(BalanceTestCase):
 
 
 class TestBalanceDF_asmd(BalanceTestCase):
+    def test_comparison_metrics_preserve_covariate_named_index(self) -> None:
+        responders = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["a", "b", "c", "d"],
+                    "index": [0.0, 2.0, 4.0, 6.0],
+                    "x": [0.0, 2.0, 4.0, 6.0],
+                    "weight": [1.0] * 4,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["e", "f", "g", "h"],
+                    "index": [1.0, 3.0, 5.0, 7.0],
+                    "x": [1.0, 3.0, 5.0, 7.0],
+                    "weight": [1.0] * 4,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        covars = responders.set_target(target).covars()
+
+        for metric in ("asmd", "kld", "emd", "cvmd", "ks"):
+            with self.subTest(metric=metric):
+                comparison = getattr(covars, metric)(on_linked_samples=False)
+                self.assertEqual(comparison.index.name, "index")
+                self.assertEqual(comparison.index.tolist(), ["covars"])
+                self.assertAlmostEqual(
+                    comparison.loc["covars", "index"], comparison.loc["covars", "x"]
+                )
+
     def test_BalanceDF_asmd(self) -> None:
         # Test with BalanceDF
 
@@ -2911,6 +2972,14 @@ class TestBalanceDF(BalanceTestCase):
 
 class TestBalanceDFCovars_from_frame(BalanceTestCase):
     """Test cases for BalanceDFCovars.from_frame() factory method."""
+
+    def test_from_frame_with_nullable_weights_aligns_by_index(self) -> None:
+        df = pd.DataFrame({"x": [10.0, 20.0]}, index=[8, 9])
+        weights = pd.Series([1.5, 0.5], index=[9, 8], dtype="Float64")
+
+        covars = BalanceDFCovars.from_frame(df, weights=weights)
+
+        self.assertEqual(covars.mean().loc["self", "x"], 17.5)
 
     def test_from_frame_with_basic_dataframe_creates_instance(self) -> None:
         """Test that from_frame creates a BalanceDFCovars instance from a basic DataFrame.
