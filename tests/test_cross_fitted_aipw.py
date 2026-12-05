@@ -91,7 +91,7 @@ def _linear_oracle(sample, target, *, n_folds=2, random_seed=2020, fit_weight=No
     x = np.column_stack([np.ones(len(sample)), sample["x"].to_numpy()])
     xt = np.column_stack([np.ones(len(target)), target["x"].to_numpy()])
     y = sample["y"].to_numpy(dtype=float)
-    observed = np.flatnonzero(~np.isnan(y))
+    observed = np.flatnonzero(~np.isnan(y) & np.isfinite(x).all(axis=1))
     folds = np.array_split(
         np.random.RandomState(random_seed).permutation(observed), n_folds
     )
@@ -99,7 +99,6 @@ def _linear_oracle(sample, target, *, n_folds=2, random_seed=2020, fit_weight=No
     target_predictions = []
     for held_out in folds:
         train = np.setdiff1d(observed, held_out)
-        train = train[np.isfinite(x[train]).all(axis=1)]
         root_weight = (
             np.ones(len(train))
             if fit_weight is None
@@ -139,6 +138,23 @@ def _capture_fold_models() -> Iterator[list[dict[str, Any]]]:
 
 
 class CrossFittedAipwTest(balance.testutil.BalanceTestCase):
+    def test_fold_average_keeps_extreme_finite_predictions_finite(self) -> None:
+        sample, target = _fixture()
+        limit = np.finfo(float).max
+        for prediction in (limit, -limit):
+            with self.subTest(prediction=prediction), np.errstate(over="raise"):
+                result = _pure(
+                    sample.assign(y=prediction),
+                    target,
+                    n_folds=3,
+                    fit_kwargs={
+                        "model": DummyRegressor(
+                            strategy="constant", constant=prediction
+                        )
+                    },
+                )
+                self.assertEqual(result["y"], prediction)
+
     def test_frame_opt_in_matches_independent_linear_oracle(self) -> None:
         sample, target = _fixture()
         frame = _frame(sample, target, model=LinearRegression())
@@ -337,6 +353,44 @@ class CrossFittedAipwTest(balance.testutil.BalanceTestCase):
                 results.append(result["y"])
         self.assertAlmostEqual(results[0], results[1], places=12)
         self.assertAlmostEqual(results[0], results[2], places=12)
+
+    def test_fold_strata_are_built_from_formula_eligible_rows(self) -> None:
+        sample, target = _fixture()
+        sample["x"] = [0.0, 1.0, -1.0, -1.0, 4.0, 5.0, 6.0, 7.0]
+        sample["y"] = [0, 0, 0, 0, 1, 1, 1, 1]
+        sample["weight"] = [1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        target["weight"] = [1.0, 1.0, 2.0, 2.0]
+        fit_kwargs = {"model": LogisticRegression(), "formula": "I(x.where(x >= 0))"}
+
+        expected = _pure(
+            sample.loc[sample["x"] >= 0], target, n_folds=2, fit_kwargs=fit_kwargs
+        )
+        actual = _pure(sample, target, n_folds=2, fit_kwargs=fit_kwargs)
+        self.assertAlmostEqual(actual["y"], expected["y"], places=12)
+
+    def test_frame_expands_joint_complete_case_category_levels_for_folds(self) -> None:
+        sample, target = _fixture()
+        sample["x"] = ["a"] * 4 + ["b"] * 4
+        sample["y"] = np.arange(2.0, 10.0)
+        sample["z"] = [3.0, 5.0, 7.0, 9.0] + [np.nan] * 4
+        sample["weight"] = np.ones(8)
+        target["x"] = ["a", "a", "b", "b"]
+        target["weight"] = np.full(4, 2.0)
+        frame = (
+            Sample.from_frame(sample, outcome_columns=["y", "z"])
+            .set_target(Sample.from_frame(target))
+            .adjust(method=_keep_weights)
+            .fit_outcome_model(model=LinearRegression())
+        )
+        model = _assert_type(frame.outcome_model)
+        self.assertEqual(model["preprocessing_state"]["category_levels"]["x"], ["a"])
+        before = pickle.dumps(frame)
+
+        result = frame.aipw(n_folds=2)
+
+        self.assertAlmostEqual(float(result["y"]), 5.5, places=12)
+        self.assertAlmostEqual(float(result["z"]), 6.0, places=12)
+        self.assertEqual(pickle.dumps(frame), before)
 
     def test_binary_fold_labels_use_native_integers_for_older_sklearn(self) -> None:
         sample, target = _fixture()

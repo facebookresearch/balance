@@ -313,7 +313,7 @@ def weights_impact_on_outcome_ss(
         pd.Series: Summary statistics for the weighted outcome comparison.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
 
@@ -329,16 +329,16 @@ def weights_impact_on_outcome_ss(
             )
             print(result.round(3).to_string())
 
-    .. code-block:: text
+        .. code-block:: text
 
-        mean_yw0         2.500
-        mean_yw1         2.667
-        mean_diff        0.167
-        diff_ci_lower   -1.482
-        diff_ci_upper    1.816
-        t_stat           0.322
-        p_value          0.769
-        n                4.000
+            mean_yw0         2.500
+            mean_yw1         2.667
+            mean_diff        0.167
+            diff_ci_lower   -1.482
+            diff_ci_upper    1.816
+            t_stat           0.322
+            p_value          0.769
+            n                4.000
     """
     if method != "t_test":
         raise ValueError(f"Unsupported method: {method}")
@@ -513,7 +513,7 @@ def compare_adjusted_weighted_outcome_ss(
         pd.DataFrame: Outcome-by-statistic table comparing weighted outcomes.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
 
@@ -557,11 +557,11 @@ def compare_adjusted_weighted_outcome_ss(
             )
             print(impact.to_string())
 
-    .. code-block:: text
+        .. code-block:: text
 
-            mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n
-    outcome
-    outcome       2.0     4.667      2.667         -4.922         10.256   1.512     0.27  3.0
+                    mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n
+            outcome
+            outcome       2.0     4.667      2.667         -4.922         10.256   1.512     0.27  3.0
     """
     y0, y1 = _validate_adjusted_samples(adjusted0, adjusted1)
     y_aligned, weights0, weights1 = _align_samples_by_id(adjusted0, adjusted1, y0, y1)

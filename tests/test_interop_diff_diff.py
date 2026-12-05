@@ -26,6 +26,7 @@ import unittest
 import warnings
 from contextlib import contextmanager
 from typing import Any, Iterator
+from unittest import mock
 
 import balance
 import numpy as np
@@ -606,6 +607,239 @@ class FitDidTest(unittest.TestCase):
 
         att = bd.as_balance_diagnostic(s, result)["att"]
         self.assertTrue(np.isfinite(att))
+
+    def test_preserves_history_names_for_estimator_specific_fit_columns(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        class PartitionEstimator:
+            def fit(
+                self,
+                data: pd.DataFrame,
+                partition: str,
+                controls: list[str],
+                survey_design: object,
+            ) -> pd.DataFrame:
+                return data.assign(fitted_values=data[partition] + data[controls[0]])
+
+        frame = _toy_balanced_panel().assign(
+            weight_adjusted_1=lambda data: data["unit"] % 2,
+            weight_trimmed_1=lambda data: data["x1"],
+            weight_pre_adjust=1.0,
+        )
+        sample = balance.Sample.from_frame(
+            frame, id_column="id", weight_column="w", outcome_columns="y"
+        )
+
+        with mock.patch.object(
+            bd._require_diff_diff(),
+            "PartitionEstimator",
+            PartitionEstimator,
+            create=True,
+        ):
+            result = bd.fit_did(
+                sample,
+                estimator="PartitionEstimator",
+                outcome="y",
+                time="t",
+                unit="unit",
+                partition="weight_adjusted_1",
+                controls=["weight_trimmed_1"],
+                preserve_adjustment=False,
+            )
+
+        assert isinstance(result, pd.DataFrame)
+        self.assertNotIn("weight_pre_adjust", result.columns)
+        self.assertNotIn("fitted_values", sample.df.columns)
+        np.testing.assert_array_equal(
+            result["fitted_values"],
+            frame["weight_adjusted_1"] + frame["weight_trimmed_1"],
+        )
+
+    def test_did_routes_post_for_legacy_and_modern_estimators(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        class LegacyDiD:
+            def fit(
+                self, data: pd.DataFrame, time: str, survey_design: object
+            ) -> list[float]:
+                return data[time].tolist()
+
+        class ModernDiD:
+            def fit(
+                self,
+                data: pd.DataFrame,
+                post: str,
+                survey_design: object,
+                time: str | None = None,
+            ) -> list[float]:
+                if time is not None:
+                    raise AssertionError("fit_did forwarded the deprecated time alias")
+                return data[post].tolist()
+
+        sample = balance.Sample.from_frame(
+            _toy_balanced_panel().assign(weight_adjusted_1=1.0),
+            id_column="id",
+            weight_column="w",
+            outcome_columns="y",
+        )
+        dd = bd._require_diff_diff()
+        for estimator in (LegacyDiD, ModernDiD):
+            with self.subTest(estimator=estimator.__name__):
+                with mock.patch.object(dd, "DifferenceInDifferences", estimator):
+                    self.assertEqual(
+                        bd.fit_did(
+                            sample,
+                            estimator="DifferenceInDifferences",
+                            outcome="y",
+                            time="t",
+                            unit="unit",
+                            preserve_adjustment=False,
+                        ),
+                        sample.df["t"].tolist(),
+                    )
+                    self.assertEqual(
+                        bd.fit_did(
+                            sample,
+                            estimator="DifferenceInDifferences",
+                            outcome="y",
+                            time="t",
+                            unit="unit",
+                            post="weight_adjusted_1",
+                            preserve_adjustment=False,
+                        ),
+                        sample.df["weight_adjusted_1"].tolist(),
+                    )
+
+    def test_twfe_routes_static_post_and_event_study_time(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        class ModernTWFE:
+            def fit(
+                self,
+                data: pd.DataFrame,
+                survey_design: object,
+                time: str | None = None,
+                post: str | None = None,
+                event_study: bool = False,
+            ) -> tuple[str | None, str | None]:
+                return time, post
+
+        sample = _make_sample()
+        with mock.patch.object(
+            bd._require_diff_diff(), "TwoWayFixedEffects", ModernTWFE
+        ):
+            for event_study, expected in ((False, (None, "t")), (True, ("t", None))):
+                with self.subTest(event_study=event_study):
+                    self.assertEqual(
+                        bd.fit_did(
+                            sample,
+                            estimator="TwoWayFixedEffects",
+                            outcome="y",
+                            time="t",
+                            unit="unit",
+                            event_study=event_study,
+                            preserve_adjustment=False,
+                        ),
+                        expected,
+                    )
+
+    def test_preserves_only_history_columns_named_in_a_fit_formula(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        class FormulaEstimator:
+            def fit(
+                self, data: pd.DataFrame, formula: str, survey_design: object
+            ) -> list[str]:
+                return data.columns.tolist()
+
+        frame = _toy_balanced_panel().assign(
+            weight_adjusted_1=1.0, weight_adjusted_10=2.0, weight_trimmed_1=3.0
+        )
+        sample = balance.Sample.from_frame(
+            frame, id_column="id", weight_column="w", outcome_columns="y"
+        )
+        with mock.patch.object(
+            bd._require_diff_diff(), "FormulaEstimator", FormulaEstimator, create=True
+        ):
+            for quote in ("", "'", '"', "`"):
+                with self.subTest(quote=quote):
+                    columns = bd.fit_did(
+                        sample,
+                        estimator="FormulaEstimator",
+                        outcome="y",
+                        time="t",
+                        unit="unit",
+                        formula=(
+                            f"y ~ unit * t + {quote}weight_adjusted_1{quote}"
+                            ' + "unrelated weight_trimmed_1"'
+                        ),
+                        preserve_adjustment=False,
+                    )
+                    assert isinstance(columns, list)
+                    self.assertIn("weight_adjusted_1", columns)
+                    self.assertNotIn("weight_adjusted_10", columns)
+                    self.assertNotIn("weight_trimmed_1", columns)
+
+    def test_triple_difference_routes_period_by_adoption_mode(self) -> None:
+        from balance.interop import diff_diff as bd
+
+        class LegacyTripleDifference:
+            def fit(self, data: pd.DataFrame, time: str, survey_design: object) -> str:
+                return time
+
+        class ModernTripleDifference:
+            def fit(
+                self,
+                data: pd.DataFrame,
+                survey_design: object,
+                post: str | None = None,
+                time: str | None = None,
+                unit: str | None = None,
+                first_treat: str | None = None,
+            ) -> tuple[str | None, str | None, str | None, str | None]:
+                return post, time, unit, first_treat
+
+        dd = bd._require_diff_diff()
+        sample = _make_sample()
+        with mock.patch.object(dd, "TripleDifference", LegacyTripleDifference):
+            self.assertEqual(
+                bd.fit_did(
+                    sample,
+                    estimator="TripleDifference",
+                    outcome="y",
+                    time="t",
+                    unit="unit",
+                    post="post",
+                    preserve_adjustment=False,
+                ),
+                "post",
+            )
+
+        with mock.patch.object(dd, "TripleDifference", ModernTripleDifference):
+            self.assertEqual(
+                bd.fit_did(
+                    sample,
+                    estimator="TripleDifference",
+                    outcome="y",
+                    time="t",
+                    unit="unit",
+                    post="post",
+                    preserve_adjustment=False,
+                ),
+                ("post", None, None, None),
+            )
+            self.assertEqual(
+                bd.fit_did(
+                    sample,
+                    estimator="TripleDifference",
+                    outcome="y",
+                    time="t",
+                    unit="unit",
+                    treatment_first="first_treat",
+                    preserve_adjustment=False,
+                ),
+                (None, "t", "unit", "first_treat"),
+            )
 
     def test_attaches_balance_adjustment(self) -> None:
         """T15 — result carries ``_balance_adjustment`` for provenance.

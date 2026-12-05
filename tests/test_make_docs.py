@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,23 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+
+class TutorialNotebookTest(unittest.TestCase):
+    def test_cell_ids_match_notebook_format(self) -> None:
+        tutorials = Path(__file__).resolve().parents[1] / "tutorials"
+        for path in sorted(tutorials.glob("*.ipynb")):
+            with self.subTest(notebook=path.name):
+                notebook = json.loads(path.read_text(encoding="utf-8"))
+                cells = notebook["cells"]
+                ids = [cell["id"] for cell in cells if "id" in cell]
+                if (notebook["nbformat"], notebook["nbformat_minor"]) >= (4, 5):
+                    self.assertEqual(len(ids), len(cells))
+                    self.assertEqual(len(set(ids)), len(ids))
+                    for cell_id in ids:
+                        self.assertRegex(cell_id, r"^[a-zA-Z0-9_-]{1,64}$")
+                else:
+                    self.assertEqual(ids, [])
 
 
 @unittest.skipUnless(sys.platform == "linux", "The docs script uses GNU sed")
@@ -45,6 +63,7 @@ class MakeDocsTest(unittest.TestCase):
         yarn = bin_dir / "yarn"
         yarn.write_text(
             "#!/usr/bin/env bash\n"
+            'case "$*" in "install --frozen-lockfile"|build) ;; *) exit 44 ;; esac\n'
             "touch yarn-called\n"
             'grep -q "Content for the build" docs/docs/overview.md || exit 1\n'
             'if [[ "$BALANCE_DOCS_TEST_HOLD" == 1 ]]; then\n'
@@ -61,15 +80,119 @@ class MakeDocsTest(unittest.TestCase):
             "BALANCE_DOCS_TEST_STATUS": "0",
         }
 
-    def _run_docs(self, **env: str) -> subprocess.CompletedProcess[bytes]:
+    def _run_docs(
+        self, *, full_build: bool = False, **env: str
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
-            self.command,
+            self.command[:-1] if full_build else self.command,
             cwd=self.root,
             env={**self.env, **env},
             capture_output=True,
             check=False,
             timeout=30,
         )
+
+    def test_make_docs_uses_ipc_for_tutorials_when_available(self) -> None:
+        sphinx = self.root / "sphinx"
+        sphinx.mkdir()
+        api_reference = self.root / "website/static/api_reference"
+        stale_doctrees = api_reference / "doctrees"
+        stale_doctrees.mkdir(parents=True)
+        (stale_doctrees / "environment.pickle").touch()
+        backup_parent = self.root / "backup parent"
+        backup_parent.mkdir()
+        calls = self.root / "notebook-calls"
+        templates = self.root / "tutorials/_templates"
+        commands = {
+            "make": (
+                '[[ "$1" == "html" && "$2" == "SPHINXOPTS=-j 2 -W" ]] || exit 43\n'
+                "mkdir -p _build/html _build/doctrees\n"
+                "touch _build/html/index.html _build/doctrees/environment.pickle\n"
+            ),
+            "python": (
+                'if [[ "$1" == "-" ]]; then\n'
+                '  touch "$2-probe"\n'
+                '  exit "$BALANCE_DOCS_IPC_STATUS"\n'
+                "fi\n"
+                'exit "$BALANCE_DOCS_DIFF_DIFF_STATUS"\n'
+            ),
+            "jupyter": (
+                'printf "%s\\t" "$@" >> notebook-calls\n'
+                'printf "\\n" >> notebook-calls\n'
+                'exit "$BALANCE_DOCS_JUPYTER_STATUS"\n'
+            ),
+        }
+        for command, script in commands.items():
+            executable = self.root / "bin" / command
+            executable.write_text(f"#!/usr/bin/env bash\n{script}")
+            executable.chmod(0o755)
+
+        for ipc_supported, jupyter_status in ((True, 0), (False, 0), (True, 42)):
+            with self.subTest(ipc_supported=ipc_supported, status=jupyter_status):
+                calls.write_text("")
+                result = self._run_docs(
+                    full_build=True,
+                    TMPDIR=backup_parent.name,
+                    SPHINXOPTS="-j 2",
+                    BALANCE_DOCS_IPC_STATUS="0" if ipc_supported else "1",
+                    BALANCE_DOCS_DIFF_DIFF_STATUS="0" if ipc_supported else "1",
+                    BALANCE_DOCS_JUPYTER_STATUS=str(jupyter_status),
+                )
+
+                self.assertEqual(result.returncode, jupyter_status, result.stderr)
+                self.assertTrue((api_reference / "html/index.html").is_file())
+                self.assertFalse(stale_doctrees.exists())
+                call_args = [
+                    line.split("\t") for line in calls.read_text().splitlines()
+                ]
+                self.assertEqual(
+                    len(call_args), 1 if jupyter_status else 10 + ipc_supported
+                )
+                self.assertEqual(call_args[0][1], "tutorials/balance_quickstart.ipynb")
+                if ipc_supported and not jupyter_status:
+                    self.assertEqual(
+                        call_args[-1][1], "tutorials/balance_diff_diff_brfss.ipynb"
+                    )
+                for args in call_args:
+                    self.assertIn("--execute", args)
+                    self.assertIn("website/static/html/tutorials", args)
+                    self.assertEqual(args[args.index("--template") + 1], "balance-lab")
+                    self.assertIn(
+                        f"--TemplateExporter.extra_template_basedirs={templates}",
+                        args,
+                    )
+                    self.assertEqual(
+                        "--KernelManager.transport=ipc" in args, ipc_supported
+                    )
+                    ipc_paths = [
+                        arg for arg in args if arg.startswith("--KernelManager.ip=")
+                    ]
+                    if ipc_supported:
+                        self.assertEqual(len(ipc_paths), 1)
+                        socket = Path(ipc_paths[0].split("=", 1)[1])
+                        self.assertEqual(socket.parent.parent, backup_parent)
+                    else:
+                        self.assertEqual(ipc_paths, [])
+                for path in self.synced_pages:
+                    self.assertEqual(path.read_bytes(), self.content)
+                self.assertEqual(list(backup_parent.iterdir()), [])
+                self.assertFalse(
+                    (self.root / "website/.balance-docs-build.lock").exists()
+                )
+
+    def test_make_docs_restores_pages_after_sphinx_failure(self) -> None:
+        (self.root / "sphinx").mkdir()
+        make = self.root / "bin" / "make"
+        make.write_text("#!/usr/bin/env bash\nexit 1\n")
+        make.chmod(0o755)
+
+        result = self._run_docs(full_build=True)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse((self.root / "website/yarn-called").exists())
+        self.assertFalse((self.root / "website/.balance-docs-build.lock").exists())
+        for path in self.synced_pages:
+            self.assertEqual(path.read_bytes(), self.content)
 
     def test_make_docs_restores_synced_pages(self) -> None:
         backup_parent = self.root / "backups"

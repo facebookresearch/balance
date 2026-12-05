@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
 
 import balance.testutil
@@ -120,6 +121,8 @@ class TestUtil(
         self.assertEqual(_coerce_scalar(True), 1.0)
         self.assertEqual(_coerce_scalar("7.125"), 7.125)
         self.assertTrue(np.isnan(_coerce_scalar(complex(1, 2))))
+        self.assertTrue(np.isnan(_coerce_scalar(np.complex128(1 + 2j))))
+        self.assertTrue(np.isnan(_coerce_scalar(10**400)))
         self.assertTrue(np.isnan(_coerce_scalar(())))
         self.assertTrue(np.isnan(_coerce_scalar(np.array([4.5]))))
 
@@ -373,6 +376,19 @@ class TestUtil(
         # Test with function that accesses the grouping column
         result = _safe_groupby_apply(df, "group", len)
         expected = pd.Series([2, 2, 1], index=pd.Index(["A", "B", "C"], name="group"))
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_preserves_callback_warnings(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+
+        def aggregate(group: pd.DataFrame) -> float:
+            warnings.warn("custom aggregation warning", FutureWarning, stacklevel=2)
+            return float(group["value"].sum())
+
+        with self.assertWarnsRegex(FutureWarning, "custom aggregation warning"):
+            result = _safe_groupby_apply(frame, "group", aggregate)
+
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
         pd.testing.assert_series_equal(result, expected)
 
     def test__safe_show_legend(self) -> None:

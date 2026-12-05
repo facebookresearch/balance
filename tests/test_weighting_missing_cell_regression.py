@@ -9,8 +9,11 @@ import unittest
 
 import numpy as np
 import pandas as pd
+import pytest
 from balance import BalanceFrame, SampleFrame
 from balance.util import _assert_type
+from balance.utils.model_matrix import model_matrix
+from sklearn.ensemble import HistGradientBoostingClassifier
 
 
 def _identity(values: pd.Series) -> pd.Series:
@@ -24,7 +27,183 @@ def _frame(sample: pd.DataFrame, target: pd.DataFrame) -> BalanceFrame:
     )
 
 
+def _population(groups: list[str | None], prefix: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "id": [f"{prefix}{position}" for position in range(len(groups))],
+            "a": pd.Categorical(groups),
+            "weight": [1.0] * len(groups),
+        }
+    )
+
+
 class WeightingMissingCellTest(unittest.TestCase):
+    def test_model_matrix_and_covariate_means_separate_literal_and_missing(
+        self,
+    ) -> None:
+        sample = _population(["_NA", None, "a"], "s").assign(weight=[2.0, 7.0, 3.0])
+        result = model_matrix(sample[["a"]], return_type="one")
+        matrix = _assert_type(result["model_matrix"], pd.DataFrame)
+        np.testing.assert_array_equal(matrix["a[_NA]"], [1, 0, 0])
+        np.testing.assert_array_equal(matrix["a[__balance_na__]"], [0, 1, 0])
+        means = SampleFrame.from_frame(sample, standardize_types=False).covars().mean()
+        self.assertAlmostEqual(float(means["a[_NA]"].iloc[0]), 2 / 12)
+        self.assertAlmostEqual(float(means["a[__balance_na__]"].iloc[0]), 7 / 12)
+
+    def test_literal_missing_label_and_null_have_distinct_cell_weights(self) -> None:
+        values = ["__NaN__", None, "a", "__balance_cell_literal____NaN__"]
+        for dtype in ("object", "category"):
+            sample = pd.DataFrame(
+                {
+                    "id": ["s0", "s1", "s2", "s3"],
+                    "a": pd.array(values, dtype=dtype),
+                    "b": ["x"] * 4,
+                    "weight": [1.0] * 4,
+                },
+                index=pd.Index([9, 9, 3, 2], name="row"),
+            )
+            expected = pd.Series(
+                [2.0, 7.0, 3.0, 5.0], index=sample.index, name="weight"
+            )
+            target = sample.assign(id=["t0", "t1", "t2", "t3"], weight=expected)
+            for method in ("rake", "poststratify"):
+                with self.subTest(dtype=dtype, method=method):
+                    fitted = _frame(sample, target).fit(
+                        method=method, transformations=None
+                    )
+                    pd.testing.assert_series_equal(fitted.weight_series, expected)
+                    pd.testing.assert_series_equal(fitted.predict_weights(), expected)
+                    pd.testing.assert_series_equal(
+                        fitted.predict_weights(data=_frame(sample.iloc[::-1], target)),
+                        expected.iloc[::-1],
+                    )
+
+    def test_literal_and_null_cannot_alias_a_fitted_cell_during_transfer(self) -> None:
+        for fit_level, scoring_level in ((None, "__NaN__"), ("__NaN__", None)):
+            sample = pd.DataFrame(
+                {
+                    "id": ["s0", "s1"],
+                    "a": [fit_level, "a"],
+                    "b": ["x", "x"],
+                    "weight": [1.0, 1.0],
+                }
+            )
+            target = sample.assign(id=["t0", "t1"], weight=[2.0, 3.0])
+            holdout = sample.assign(id=["h0", "h1"], a=[scoring_level, "a"])
+            for method, message in (
+                ("rake", "do not map to stored"),
+                ("poststratify", "missing from stored fit-time"),
+            ):
+                with self.subTest(method=method, fit_level=fit_level):
+                    fitted = _frame(sample, target).fit(
+                        method=method, transformations=None
+                    )
+                    with self.assertRaisesRegex(ValueError, message):
+                        fitted.predict_weights(data=_frame(holdout, target))
+
+    def test_legacy_missing_labels_allow_exact_replay_but_require_clear_transfer(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1"],
+                "a": [None, "a"],
+                "b": ["x", "x"],
+                "weight": [1.0, 1.0],
+            }
+        )
+        target = sample.assign(id=["t0", "t1"], weight=[2.0, 3.0])
+        for method in ("rake", "poststratify"):
+            with self.subTest(method=method):
+                fitted = _frame(sample, target).fit(method=method, transformations=None)
+                _assert_type(fitted.model).pop("escaped_cell_labels")
+                np.testing.assert_allclose(fitted.predict_weights(), [2.0, 3.0])
+                np.testing.assert_allclose(
+                    fitted.predict_weights(data=_frame(sample.iloc[1:], target)), [5.0]
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "ambiguous missing-cell labels"
+                ):
+                    fitted.predict_weights(data=_frame(sample, target))
+
+    def test_encoded_propensity_models_reject_cross_batch_missing_label_aliases(
+        self,
+    ) -> None:
+        for fit_level, scoring_level in ((None, "_NA"), ("_NA", None)):
+            sample = _population(["a"] * 8 + ["b"] * 4 + [fit_level] * 2, "s")
+            target = _population(["a"] * 2 + ["b"] * 4 + [fit_level] * 8, "t")
+            holdout_target = _population(["a", "b"], "j")
+            for method, options in (
+                ("ipw", {"num_lambdas": 1, "lambda_max": 0.001}),
+                ("cbps", {}),
+            ):
+                with self.subTest(method=method, fit_level=fit_level):
+                    fitted = _frame(sample, target).fit(
+                        method=method, transformations=None, formula="C(a)", **options
+                    )
+                    fitting_levels = _frame(
+                        _population([fit_level, "a", "b"], "h"), holdout_target
+                    )
+                    aliased_level = _frame(
+                        _population([scoring_level, "a", "b"], "h"), holdout_target
+                    )
+                    for legacy in (False, True):
+                        with self.subTest(legacy=legacy):
+                            if legacy:
+                                _assert_type(fitted.model)["preprocessing_state"].pop(
+                                    "categorical_na_markers"
+                                )
+                            self.assertTrue(
+                                np.isfinite(
+                                    fitted.predict_weights(data=fitting_levels)
+                                ).all()
+                            )
+                            with self.assertRaisesRegex(
+                                ValueError, "unseen categories"
+                            ):
+                                fitted.predict_weights(data=aliased_level)
+
+    def test_encoded_propensity_models_fit_literal_and_missing_levels_separately(
+        self,
+    ) -> None:
+        sample = _population(["a"] * 8 + ["b"] * 4 + ["_NA"] * 6 + [None] * 2, "s")
+        target = _population(["a"] * 2 + ["b"] * 4 + ["_NA"] * 2 + [None] * 8, "t")
+        holdout = _frame(_population(["_NA", None, "a", "b"], "h"), target)
+        for method, options in (
+            ("ipw", {"num_lambdas": 1, "lambda_max": 0.001}),
+            ("cbps", {}),
+        ):
+            with self.subTest(method=method):
+                fitted = _frame(sample, target).fit(
+                    method=method,
+                    transformations=None,
+                    formula='C(a, Treatment(reference="_NA"))',
+                    **options,
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(), fitted.weight_series
+                )
+                transferred = fitted.predict_weights(data=holdout)
+                self.assertGreater(
+                    float(transferred.iloc[1]), float(transferred.iloc[0])
+                )
+
+    @pytest.mark.requires_sklearn_1_4
+    def test_native_ipw_preserves_literal_and_missing_categories(self) -> None:
+        sample = _population(["a"] * 8 + ["b"] * 4 + ["_NA"] * 6 + [None] * 2, "s")
+        target = _population(["a"] * 2 + ["b"] * 4 + ["_NA"] * 2 + [None] * 8, "t")
+        fitted = _frame(sample, target).fit(
+            method="ipw",
+            transformations=None,
+            use_model_matrix=False,
+            model=HistGradientBoostingClassifier(
+                categorical_features="from_dtype", min_samples_leaf=1, max_iter=12
+            ),
+        )
+        holdout = _frame(_population(["_NA", None, "a", "b"], "h"), target)
+        transferred = fitted.predict_weights(data=holdout)
+        self.assertGreater(float(transferred.iloc[1]), float(transferred.iloc[0]))
+
     def test_custom_transformation_cannot_make_distinct_numeric_cells_match(
         self,
     ) -> None:

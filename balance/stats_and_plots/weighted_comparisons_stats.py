@@ -9,12 +9,14 @@ from __future__ import annotations
 import collections
 import logging
 import re
-from typing import List, Literal
+from fractions import Fraction
+from typing import Callable, cast, List, Literal
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from balance.stats_and_plots.weighted_stats import (
+    _exact_fraction,
     descriptive_stats,
     weighted_mean,
     weighted_var,
@@ -28,6 +30,7 @@ from balance.utils.input_validation import (
 )
 from balance.utils.pandas_utils import _sorted_unique_categories
 from scipy.integrate import quad
+from scipy.special import rel_entr
 from scipy.stats import gaussian_kde, wasserstein_distance
 
 logger: logging.Logger = logging.getLogger(__package__)
@@ -113,7 +116,7 @@ def r_indicator(
             falls outside the valid ``[0, 1]`` interval.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             >>> r_indicator([0.2, 0.4], [0.3, 0.5])
             0.7418011102528389
@@ -166,7 +169,7 @@ def _weights_per_covars_names(covar_names: List[str]) -> pd.DataFrame:
         with rows for each of the columns from 'covar_names'
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             asmd_df = pd.DataFrame(
             {
@@ -222,7 +225,8 @@ def _kl_divergence_discrete(p: np.ndarray, q: np.ndarray, eps: float = 1e-12) ->
     Args:
         p: 1D array-like, PMF of the sample distribution (must sum to 1).
         q: 1D array-like, PMF of the target distribution (must sum to 1).
-        eps: Small constant to avoid ``log(0)`` or division by zero.
+        eps: Mass assigned to target categories with zero probability and
+            positive sample probability, before target renormalization.
 
     Returns:
         The KL divergence ``sum_i p[i] * log(p[i] / q[i])``.
@@ -245,18 +249,20 @@ def _kl_divergence_discrete(p: np.ndarray, q: np.ndarray, eps: float = 1e-12) ->
     if not np.isfinite(p).all() or not np.isfinite(q).all():
         raise ValueError("PMF arrays must not contain NaN or infinite values.")
 
-    p_sum = np.sum(p)
-    q_sum = np.sum(q)
-    if p_sum == 0 or q_sum == 0:
+    p_scale, q_scale = p.max(), q.max()
+    if p_scale == 0 or q_scale == 0:
         raise ValueError("PMF arrays must not sum to zero.")
-    p = p / p_sum
-    q = q / q_sum
+    p, q = p / p_scale, q / q_scale
+    p, q = p / p.sum(), q / q.sum()
+    unsupported = (p > 0) & (q == 0)
+    if unsupported.any():
+        q[unsupported] = eps
+        q /= q.sum()
 
-    p = np.clip(p, eps, 1)
-    q = np.clip(q, eps, 1)
-
-    kl = np.sum(p * np.log(p / q))
-    return float(kl)
+    # The correction sums to zero for normalized PMFs and keeps each term
+    # nonnegative, avoiding cancellation between common and rare categories.
+    terms = rel_entr(p, q) + (q - p)
+    return float(np.maximum(terms, 0.0).sum())
 
 
 def _kl_divergence_continuous_quad(
@@ -315,8 +321,9 @@ def _kl_divergence_continuous_quad(
     p_samples, p_weights = _validate_samples(p_samples, p_weights, "p_samples")
     q_samples, q_weights = _validate_samples(q_samples, q_weights, "q_samples")
 
-    kde_p: gaussian_kde = gaussian_kde(p_samples, weights=p_weights)
-    kde_q: gaussian_kde = gaussian_kde(q_samples, weights=q_weights)
+    kde_constructor = cast(Callable[..., gaussian_kde], gaussian_kde)
+    kde_p = kde_constructor(p_samples, weights=p_weights)
+    kde_q = kde_constructor(q_samples, weights=q_weights)
 
     min_support = min(p_samples.min(), q_samples.min())
     max_support = max(p_samples.max(), q_samples.max())
@@ -342,10 +349,10 @@ def _weighted_pmf(series: pd.Series, weights: np.ndarray) -> pd.Series:
         pd.Series: Weighted PMF indexed by category values.
 
     Raises:
-        ValueError: If weights sum to a non-positive value.
+        ValueError: If observed weights are non-finite, negative, or sum to zero.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             import pandas as pd
@@ -358,11 +365,14 @@ def _weighted_pmf(series: pd.Series, weights: np.ndarray) -> pd.Series:
     """
     df = pd.DataFrame({"value": series, "weight": weights})
     df = df[df["value"].notna()]
-    grouped = df.groupby("value", sort=False, observed=False)["weight"].sum()
-    total = grouped.sum()
-    if total <= 0:
+    observed_weights = df["weight"]
+    if not np.isfinite(observed_weights).all() or (observed_weights < 0).any():
+        raise ValueError("PMF weights must be finite and non-negative.")
+    if observed_weights.empty or observed_weights.max() == 0:
         raise ValueError("PMF weights must sum to a positive value.")
-    return grouped / total
+    scaled_weights = observed_weights / observed_weights.max()
+    grouped = scaled_weights.groupby(df["value"], sort=False, observed=False).sum()
+    return grouped / grouped.sum()
 
 
 def _validate_distribution_weights(
@@ -397,7 +407,7 @@ def _weighted_ecdf(
             negative weights, or have non-positive total weight.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             from balance.stats_and_plots.weighted_comparisons_stats import _weighted_ecdf
@@ -443,7 +453,7 @@ def _evaluate_ecdf(
         np.ndarray: ECDF values at the requested points.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             from balance.stats_and_plots.weighted_comparisons_stats import _evaluate_ecdf
@@ -477,7 +487,7 @@ def _combined_weights(
         ValueError: If total weight is not positive.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             from balance.stats_and_plots.weighted_comparisons_stats import _combined_weights
@@ -514,6 +524,7 @@ def asmd(
     see the arguments section for details.
 
     Unlike in R package {cobalt}, in the current implementation of asmd:
+
     - the absolute value is taken
     - un-represented levels of categorical variables are treated as missing,
       not as 0.
@@ -539,27 +550,24 @@ def asmd(
             The default is None.
             If no weights are passed (None), it will use an array of 1s.
         std_type (Literal["target", "sample", "pooled"], optional):
-            How the standard deviation should be calculated.
-            The options are: "target", "sample" and "pooled". Defaults to "target".
-            "target" means we use the std from the target population.
-            "sample" means we use the std from the sample population.
-            "pooled" means we use the simple arithmetic average of
-                the variance from the sample and target population.
-                We then take the square root of that value to get the pooled std.
-                Notice that this is done while giving the same weight to both sources.
-                I.e.: there is NO over/under weighting sample or target based on their
-                respective sample sizes (in contrast to how pooled sd is calculated in
-                Cohen's d statistic).
+            Reference for the standard deviation. Defaults to ``"target"``.
+
+            - ``"target"`` uses the target standard deviation.
+            - ``"sample"`` uses the sample standard deviation.
+            - ``"pooled"`` uses the square root of the arithmetic mean of the
+              sample and target variances. It gives both sources equal weight
+              regardless of their sizes, unlike the pooled standard deviation
+              used in Cohen's d.
         aggregate_by_main_covar (bool):
             If to use :func:`_aggregate_statistic_by_main_covar` to aggregate (average) the asmd based on variable name.
             Default is False.
     Returns:
-        pd.Series: a Series indexed on the names of the columns in the input DataFrames.
-        The values (of type np.float64) are of the ASMD calculation.
-        The last element is 'mean(asmd)', which is the average of the calculated ASMD values.
+        pd.Series: ASMD values of type ``np.float64`` indexed by the input
+            column names. The last element, ``mean(asmd)``, contains their
+            average.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             import pandas as pd
@@ -662,10 +670,23 @@ def asmd(
     elif std_type == "pooled":
         target_std = descriptive_stats(target_df, target_weights, "std")
         sample_std = descriptive_stats(sample_df, sample_weights, "std")
-        std = np.sqrt(((sample_std**2) + (target_std**2)) / 2)
+        sample_std, target_std = sample_std.align(target_std)
+        root_two = np.sqrt(2)
+        std = np.hypot(sample_std / root_two, target_std / root_two).where(
+            sample_std.notna() & target_std.notna()
+        )
 
-    difference = abs(sample_mean - target_mean)
+    with np.errstate(over="ignore"):
+        difference = abs(sample_mean - target_mean)
     std = std.reindex(columns=difference.columns)
+    overflow = np.isinf(difference)
+    if overflow.to_numpy().any():
+        # The standardized difference can be finite even if subtracting two
+        # means with opposite signs overflows. Scale both terms by two.
+        half_difference = abs(sample_mean / 2 - target_mean / 2)
+        rescale = overflow & np.isfinite(half_difference) & np.isfinite(std)
+        difference = difference.mask(rescale, half_difference)
+        std = std.mask(rescale, std / 2)
     out = (difference / std).mask((difference == 0) & (std == 0), 0.0)
 
     #  Remove na indicator columns; it's OK to assume that these columns are
@@ -705,7 +726,9 @@ def kld(
     Numeric columns are compared using weighted kernel density estimates integrated
     via adaptive quadrature. Categorical (including binary/one-hot encoded)
     columns are treated as general discrete distributions based on their weighted
-    empirical probability mass functions. Each column's contribution is aggregated
+    empirical probability mass functions. A category with positive sample mass
+    and zero target mass is assigned target mass of ``1e-12`` before renormalizing
+    the target distribution. Each column's contribution is aggregated
     into ``mean(kld)`` using the same weighting scheme as ASMD.
 
     The function omits columns that start with the name "_is_na_".
@@ -734,7 +757,7 @@ def kld(
             The last element is 'mean(kld)', which is the weighted average of the calculated KLD values.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
             from balance.stats_and_plots import weighted_comparisons_stats
@@ -861,6 +884,84 @@ def kld(
     return out
 
 
+def _wasserstein_distance(
+    sample: np.ndarray,
+    target: np.ndarray,
+    sample_weights: np.ndarray,
+    target_weights: np.ndarray,
+) -> float:
+    """Compute the distance without losing small mass or rounding integral support."""
+    distributions = ((sample, sample_weights, 1), (target, target_weights, -1))
+    numeric_weights = (
+        sample_weights.astype(float, copy=False),
+        target_weights.astype(float, copy=False),
+    )
+    epsilon = float(np.finfo(float).eps)
+    bounds_by_distribution: list[float] = []
+    use_exact = False
+    for (values, weights, _), weights_float in zip(distributions, numeric_weights):
+        bounds = (values.min(), values.max())
+        if np.iscomplexobj(bounds) or not np.isfinite(bounds).all():
+            raise ValueError("EMD requires finite real-valued numeric observations.")
+        bounds_by_distribution.extend(float(value) for value in bounds)
+        if (
+            float(weights_float.min()) <= epsilon * float(weights_float.sum())
+            or any(
+                (isinstance(value, (int, np.integer)) and abs(int(value)) > 2**53)
+                or (isinstance(value, np.floating) and value.dtype.itemsize > 8)
+                for value in bounds
+            )
+            or any(
+                isinstance(weight, (int, np.integer)) and int(weight) >= 2**53
+                for weight in weights[weights_float >= 2.0**53]
+            )
+        ):
+            use_exact = True
+
+    if not use_exact:
+        span = max(bounds_by_distribution) - min(bounds_by_distribution)
+        if span == 0 or (
+            np.array_equal(sample, target)
+            and np.array_equal(sample_weights, target_weights)
+        ):
+            return 0.0
+        try:
+            with np.errstate(over="raise", under="raise", invalid="raise"):
+                distance = float(wasserstein_distance(sample, target, *numeric_weights))
+            # Normalizing and subtracting nearly identical cumulative masses
+            # can erase their difference even when all individual weights are
+            # large. Recompute distances within the cumulative rounding scale.
+            if distance > span * (4 * epsilon * (sample.size + target.size)):
+                return distance
+        except FloatingPointError:
+            pass
+
+    # Integrate the absolute CDF difference across the intervals between
+    # observations, keeping both the coordinates and the jumps exact.
+    mass: collections.defaultdict[Fraction, Fraction] = collections.defaultdict(
+        Fraction
+    )
+    for values, weights, sign in distributions:
+        exact_weights = [
+            _exact_fraction(
+                weight if isinstance(weight, (int, np.integer)) else float(weight)
+            )
+            for weight in weights
+        ]
+        total = sum(exact_weights)
+        for value, weight in zip(values, exact_weights):
+            mass[_exact_fraction(value)] += sign * weight / total
+    points = sorted(mass)
+    difference = distance = Fraction(0)
+    for lower, upper in zip(points, points[1:]):
+        difference += mass[lower]
+        distance += abs(difference) * (upper - lower)
+    try:
+        return float(distance)
+    except OverflowError:
+        return float("inf")
+
+
 def emd(
     sample_df: pd.DataFrame,
     target_df: pd.DataFrame,
@@ -870,8 +971,10 @@ def emd(
 ) -> pd.Series:
     """Calculate the Earth Mover's Distance (EMD) between columns of two DataFrames.
 
-    Numeric columns use weighted Wasserstein distance. Discrete columns are mapped to an
-    ordered set of categories before computing the weighted distance.
+    Finite real-valued numeric columns use weighted Wasserstein distance. Discrete
+    columns are mapped to an ordered set of categories before computing the
+    weighted distance. The category order uses only observations with positive
+    weights in either DataFrame.
 
     See: https://en.wikipedia.org/wiki/Earth_mover%27s_distance
 
@@ -892,7 +995,7 @@ def emd(
             The last element is 'mean(emd)', which is the weighted average of EMD values.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
             from balance.stats_and_plots import weighted_comparisons_stats
@@ -922,12 +1025,16 @@ def emd(
     )
 
     sample_weights_arr = (
-        np.asarray(sample_weights, dtype=float)
+        np.asarray(
+            sample_weights, dtype=object if isinstance(sample_weights, list) else None
+        )
         if sample_weights is not None
         else np.ones(sample_df.shape[0], dtype=float)
     )
     target_weights_arr = (
-        np.asarray(target_weights, dtype=float)
+        np.asarray(
+            target_weights, dtype=object if isinstance(target_weights, list) else None
+        )
         if target_weights is not None
         else np.ones(target_df.shape[0], dtype=float)
     )
@@ -945,7 +1052,23 @@ def emd(
             target_df[col], target_weights_arr, "target_df column"
         )
 
-        if _is_discrete_series(sample_series) or _is_discrete_series(target_series):
+        sample_w_float = sample_w.astype(float, copy=False)
+        target_w_float = target_w.astype(float, copy=False)
+        _validate_distribution_weights(sample_w_float, metric="EMD", sample="sample")
+        _validate_distribution_weights(target_w_float, metric="EMD", sample="target")
+        sample_positive = sample_w_float > 0
+        target_positive = target_w_float > 0
+        sample_series = sample_series.iloc[sample_positive]
+        target_series = target_series.iloc[target_positive]
+        sample_w = sample_w[sample_positive]
+        target_w = target_w[target_positive]
+
+        both_numeric = pd.api.types.is_numeric_dtype(
+            sample_series
+        ) and pd.api.types.is_numeric_dtype(target_series)
+        if not both_numeric and (
+            _is_discrete_series(sample_series) or _is_discrete_series(target_series)
+        ):
             categories = _sorted_unique_categories(
                 pd.concat([sample_series, target_series], axis=0)
             )
@@ -957,10 +1080,8 @@ def emd(
             target_codes = pd.Categorical(
                 target_series, categories=categories, ordered=True
             ).codes
-            out_dict[col] = float(
-                wasserstein_distance(
-                    sample_codes, target_codes, u_weights=sample_w, v_weights=target_w
-                )
+            out_dict[col] = _wasserstein_distance(
+                sample_codes, target_codes, sample_w, target_w
             )
         else:
             sample_vals, sample_w_numeric = _coerce_to_numeric_and_validate(
@@ -969,13 +1090,8 @@ def emd(
             target_vals, target_w_numeric = _coerce_to_numeric_and_validate(
                 target_series, target_w, "Target numeric column"
             )
-            out_dict[col] = float(
-                wasserstein_distance(
-                    sample_vals,
-                    target_vals,
-                    u_weights=sample_w_numeric,
-                    v_weights=target_w_numeric,
-                )
+            out_dict[col] = _wasserstein_distance(
+                sample_vals, target_vals, sample_w_numeric, target_w_numeric
             )
 
     if not out_dict:
@@ -1029,7 +1145,7 @@ def cvmd(
             The last element is 'mean(cvmd)', which is the weighted average of CVMD values.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
             from balance.stats_and_plots import weighted_comparisons_stats
@@ -1195,7 +1311,7 @@ def ks(
             The last element is 'mean(ks)', which is the weighted average of KS values.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
             from balance.stats_and_plots import weighted_comparisons_stats
@@ -1319,7 +1435,7 @@ def _aggregate_statistic_by_main_covar(statistic_series: pd.Series) -> pd.Series
             then they would be averaged (with equal weight to each).
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             from balance.stats_and_plots.weighted_comparisons_stats import _aggregate_statistic_by_main_covar
 
@@ -1387,14 +1503,14 @@ def asmd_improvement(
         improvement is undefined.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.stats_and_plots.weighted_comparisons_stats import asmd_improvement
-        sample = pd.DataFrame({"x": [0, 1]})
-        target = pd.DataFrame({"x": [0, 1]})
-        float(asmd_improvement(sample, sample, target))
-        # 0.0
+            import pandas as pd
+            from balance.stats_and_plots.weighted_comparisons_stats import asmd_improvement
+            sample = pd.DataFrame({"x": [0, 1]})
+            target = pd.DataFrame({"x": [0, 1]})
+            float(asmd_improvement(sample, sample, target))
+            # 0.0
     """
     asmd_mean_before = asmd(
         sample_before, target, sample_before_weights, target_weights
@@ -1435,13 +1551,13 @@ def outcome_variance_ratio(
         pd.Series: (np.float64) A series of calculated ratio of variances for each outcome.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.stats_and_plots.weighted_comparisons_stats import outcome_variance_ratio
-        df = pd.DataFrame({"y": [1.0, 2.0, 3.0]})
-        outcome_variance_ratio(df, df).iloc[0]
-        # 1.0
+            import pandas as pd
+            from balance.stats_and_plots.weighted_comparisons_stats import outcome_variance_ratio
+            df = pd.DataFrame({"y": [1.0, 2.0, 3.0]})
+            outcome_variance_ratio(df, df).iloc[0]
+            # 1.0
     """
     numerator_w_var = weighted_var(df_numerator, w_numerator)
     denominator_w_var = weighted_var(df_denominator, w_denominator)

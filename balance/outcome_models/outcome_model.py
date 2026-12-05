@@ -60,13 +60,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Collection, Dict, Iterator, List, Mapping, Tuple
 
 import numpy as np
 import pandas as pd
 from balance.stats_and_plots.weighted_stats import weighted_mean, weighted_r2
 from balance.stats_and_plots.weights_stats import _check_weights_series_are_valid
 from balance.typing import OutcomeLearner
+from balance.utils.data_transformation import NA_INDICATOR_PREFIX
 from balance.utils.input_validation import (
     _assert_type,
     _check_weighting_methods_input,
@@ -81,10 +82,7 @@ from sklearn.utils.validation import has_fit_parameter
 
 logger: logging.Logger = logging.getLogger(__package__)
 
-# The categorical NA sentinel that add_na_indicator appends on the raw path (its
-# replace_val_obj default in balance.utils.data_transformation). Fit-time category
-# levels capture it; the replay's add_na_indicator re-adds it, so it must be
-# stripped from restored levels to avoid a double-add of the category.
+# The categorical NA marker used by add_na_indicator on the raw path.
 _NA_CATEGORY_SENTINEL: str = "_NA"
 
 # Reserved keys for a type-dispatch ``model`` map, e.g.
@@ -261,9 +259,40 @@ def _capture_categorical_levels(matrix: Any) -> Dict[str, List[Any]] | None:
     return levels or None
 
 
+def _literal_na_category_columns(covars: pd.DataFrame) -> list[str]:
+    """Identify raw columns where the missing-value marker is a real level."""
+    columns = []
+    for column, values in covars.select_dtypes(
+        ["category", "string", "object"]
+    ).items():
+        has_literal = (
+            _NA_CATEGORY_SENTINEL in values.cat.categories
+            if isinstance(values.dtype, pd.CategoricalDtype)
+            else values.eq(_NA_CATEGORY_SENTINEL).any()
+        )
+        if has_literal:
+            columns.append(column)
+    return columns
+
+
+def _legacy_literal_na_category_columns(
+    categorical_levels: dict[str, list[Any]], matrix_columns: Collection[str]
+) -> list[str]:
+    # Legacy fits only synthesized the marker in columns with a fitted NA
+    # indicator. Keep the legacy fill policy when its provenance is ambiguous.
+    return [
+        column
+        for column, levels in categorical_levels.items()
+        if _NA_CATEGORY_SENTINEL in levels
+        and f"{NA_INDICATOR_PREFIX}{column}" not in matrix_columns
+    ]
+
+
 def _restore_categorical_levels(
     covars: pd.DataFrame,
     categorical_levels: Dict[str, List[Any]] | None,
+    literal_na_columns: Collection[str],
+    categorical_na_markers: Mapping[str, str],
 ) -> pd.DataFrame:
     """Re-apply stored fit-time category levels to new covariates before replay.
 
@@ -274,26 +303,26 @@ def _restore_categorical_levels(
     by the NA-indicator path / native missing support) instead of stealing an
     existing code.
 
-    Only raw covariate columns present in ``categorical_levels`` are touched. The
-    fit-time levels can include the ``"_NA"`` sentinel that ``add_na_indicator``
-    appends for a categorical with missing values; it is **stripped** here because
-    the replay's ``add_na_indicator`` re-adds it, and keeping it would double-add
-    the category (a hard ``ValueError: new categories must not include old
-    categories``).
+    The replayed NA indicator restores the fitted synthetic levels. Columns
+    where ``"_NA"`` is a genuine level keep it and pass actual missing values to
+    the native learner.
     """
     if not categorical_levels:
         return covars
     out = covars.copy()
     for col, levels in categorical_levels.items():
         if col in out.columns:
-            restore_levels = [
-                level for level in levels if level != _NA_CATEGORY_SENTINEL
-            ]
+            marker = categorical_na_markers.get(col, _NA_CATEGORY_SENTINEL)
+            restore_levels = (
+                levels
+                if col in literal_na_columns
+                else [level for level in levels if level != marker]
+            )
             # Pandas 3 warns when constructing a
             # Categorical directly from novel, non-null values. Explicitly map
             # those values to missing first; this is also the replay contract
             # documented above.
-            values = out[col]
+            values = out[col].astype(object)
             known_or_missing = values.isna() | values.isin(restore_levels)
             out[col] = pd.Categorical(
                 values.where(known_or_missing), categories=restore_levels
@@ -346,8 +375,20 @@ def _build_fit_matrix(
     ``sample_weight_arr``) on the one-hot path; densifies for boosting learners.
     """
     build_kwargs: Dict[str, Any] = {}
+    literal_na_columns: Collection[str] = ()
     if preprocessing_state is not None:
         build_kwargs["preprocessing_state"] = preprocessing_state
+    if not use_model_matrix:
+        if preprocessing_state is None:
+            literal_na_columns = _literal_na_category_columns(covars_df)
+        else:
+            literal_na_columns = preprocessing_state.get("literal_na_category_columns")
+            if literal_na_columns is None:
+                literal_na_columns = _legacy_literal_na_category_columns(
+                    preprocessing_state["category_levels"],
+                    preprocessing_state["variables"],
+                )
+        build_kwargs["raw_unfilled_na_columns"] = literal_na_columns
     empty_target = covars_df.iloc[0:0]
     dm = build_design_matrix(
         covars_df,
@@ -367,13 +408,16 @@ def _build_fit_matrix(
         # Only sparse output is densified here; a raw-path DataFrame is kept
         # as-is for the native-categorical learner.
         fit_matrix = _convert_to_dense_array(fit_matrix)
+    state = dm.get("preprocessing_state")
+    if not use_model_matrix:
+        state = {**state, "literal_na_category_columns": literal_na_columns}
     return {
         "fit_matrix": fit_matrix,
         "columns": dm["columns"],
         "fit_scaler": dm["fit_scaler"],
         "resolved_formula": dm["resolved_formula"],
         "categorical_levels": categorical_levels,
-        "preprocessing_state": dm.get("preprocessing_state"),
+        "preprocessing_state": state,
         "sample_rows": np.asarray(
             dm.get("sample_rows", np.arange(len(covars_df))), dtype=int
         ),
@@ -387,6 +431,23 @@ def _fit_matrix_type(matrix: Any) -> str:
     if isinstance(matrix, pd.DataFrame):
         return "dataframe"
     return "dense"
+
+
+def _normalize_outcome_columns(
+    outcomes: pd.DataFrame, *, columns: list[str] | None = None
+) -> pd.DataFrame:
+    """Match input outcome labels to the string keys of stored models."""
+    if not all(isinstance(column, str) for column in outcomes.columns):
+        outcomes = outcomes.set_axis(
+            [str(column) for column in outcomes.columns], axis="columns"
+        )
+    if columns is not None:
+        outcomes = outcomes.loc[:, columns]
+    if not outcomes.columns.is_unique:
+        raise ValueError(
+            "Expected unique outcome column names after conversion to strings."
+        )
+    return outcomes
 
 
 def _validate_fit_inputs(
@@ -557,6 +618,12 @@ def _fit_and_evaluate_outcome_column(
                 f"(e.g. model={{'_discrete': <classifier>, '_continuous': "
                 f"<regressor>}} for mixed outcomes), or use model='auto'."
             )
+    elif is_classifier(estimator):
+        raise ValueError(
+            f"Outcome column {outcome_col!r} needs a regression learner, but "
+            f"{type(estimator).__name__} is a classifier. Outcome-model "
+            "classification requires binary 0/1 (or boolean) outcomes."
+        )
     if weighted and not has_fit_parameter(estimator, "sample_weight"):
         raise TypeError(
             f"weighted=True, but the estimator for outcome {outcome_col!r} "
@@ -620,7 +687,9 @@ def fit_outcome_model(
 
     Args:
         covars_df: Responder covariates ``X_R`` (one row per responder).
-        outcomes_df: Observed outcome(s) ``Y_R``; one fitted estimator per column.
+        outcomes_df: Observed outcome(s) ``Y_R`` with one fitted estimator per
+            column. Column names become string keys in the fitted model and must
+            be unique after conversion.
         sample_weight: Optional per-row weights ``w_R``. When ``None`` the fit is
             unweighted. Its index must match ``covars_df`` / ``outcomes_df``.
         model: ``"auto"`` (HistGradientBoosting regressor/classifier by outcome
@@ -682,9 +751,10 @@ def fit_outcome_model(
     Raises:
         ValueError: If ``na_action="drop"``, if ``transformations`` is not
             ``None``, if ``outcomes_df`` has no columns, if ``covars_df`` has no
-            rows, if a discrete outcome is not binary 0/1 or has a single observed
-            class, if a single ``model`` estimator is given for mixed-type
-            outcomes, or if a ``model`` column map lacks an outcome column.
+            rows, if an outcome's classifier labels are invalid or it has a
+            single observed class, if a single ``model`` estimator is given for
+            mixed-type outcomes, or if a ``model`` column map lacks an outcome
+            column.
         TypeError: If ``weighted`` (``sample_weight`` given) but the resolved
             estimator's ``fit`` does not accept ``sample_weight``.
 
@@ -711,13 +781,14 @@ def fit_outcome_model(
         # ['X_matrix_columns', 'fit', 'perf']
     """
     _validate_fit_inputs(na_action, transformations, outcomes_df, covars_df)
+    outcomes_df = _normalize_outcome_columns(outcomes_df)
 
     weighted, sample_weight_arr, fit_weight_column = _prepare_sample_weight(
         sample_weight, covars_df
     )
     training_weight_arr = sample_weight_arr
 
-    outcome_columns: List[str] = [str(c) for c in outcomes_df.columns]
+    outcome_columns: List[str] = outcomes_df.columns.tolist()
     if _outcome_is_discrete is not None and (
         set(_outcome_is_discrete) != set(outcome_columns)
         or any(not isinstance(value, bool) for value in _outcome_is_discrete.values())
@@ -833,7 +904,7 @@ def fit_outcome_model(
     # uninformative (WLS collapses to OLS). Record the actual uniformity so the
     # scoped-DR summary() does not over-claim for all-equal weights.
     if weighted and sample_weight_arr is not None:
-        fit_weight_uniform = bool(np.allclose(sample_weight_arr, sample_weight_arr[0]))
+        fit_weight_uniform = bool(np.all(sample_weight_arr == sample_weight_arr[0]))
     else:
         fit_weight_uniform = True
     fitted_model: Dict[str, Any] = {
@@ -906,15 +977,25 @@ def _build_replay_matrix(
     unsupported stateful formula replay and unseen one-hot categories.
     """
     use_model_matrix = bool(model.get("use_model_matrix", True))
-    covars = new_covars_df
-    if not use_model_matrix:
-        covars = _restore_categorical_levels(
-            new_covars_df, model.get("categorical_levels")
-        )
+    columns = _assert_type(model.get("X_matrix_columns"), list)
     replay_kwargs: Dict[str, Any] = {}
     preprocessing_state = model.get("preprocessing_state")
     if preprocessing_state is not None:
         replay_kwargs["preprocessing_state"] = preprocessing_state
+    covars = new_covars_df
+    if not use_model_matrix:
+        state = preprocessing_state or {}
+        levels = model.get("categorical_levels") or state.get("category_levels", {})
+        literal_na_columns = state.get("literal_na_category_columns")
+        if literal_na_columns is None:
+            literal_na_columns = _legacy_literal_na_category_columns(levels, columns)
+        covars = _restore_categorical_levels(
+            new_covars_df,
+            levels,
+            literal_na_columns,
+            state.get("categorical_na_markers", {}),
+        )
+        replay_kwargs["raw_unfilled_na_columns"] = literal_na_columns
     empty_target = covars.iloc[0:0]
     dm = build_design_matrix(
         covars,
@@ -923,7 +1004,7 @@ def _build_replay_matrix(
         formula=model.get("formula"),
         one_hot_encoding=bool(model.get("one_hot_encoding", False)),
         na_action=str(model.get("na_action", "add_indicator")),
-        project_to_columns=_assert_type(model.get("X_matrix_columns"), list),
+        project_to_columns=columns,
         fit_scaler=model.get("fit_scaler"),
         matrix_type=model.get("fit_matrix_type"),
         **replay_kwargs,
@@ -1179,7 +1260,8 @@ def bootstrap_outcome_estimate(
         )
         sorted(res["happiness"])  # -> ['ci_high', 'ci_low', 'estimate']
     """
-    outcome_columns: List[str] = [str(c) for c in outcomes.columns]
+    outcomes = _normalize_outcome_columns(outcomes)
+    outcome_columns: List[str] = outcomes.columns.tolist()
 
     full_model = fitted_model
     if full_model is None:

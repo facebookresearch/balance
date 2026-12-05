@@ -9,7 +9,17 @@ from __future__ import annotations
 import copy
 import logging
 import warnings
-from typing import Any, Dict, NamedTuple, Set
+from typing import (
+    Any,
+    Callable,
+    cast,
+    Dict,
+    NamedTuple,
+    overload,
+    Set,
+    SupportsFloat,
+    SupportsIndex,
+)
 
 import numpy as np
 import pandas as pd
@@ -119,10 +129,8 @@ def _detect_high_cardinality_features(
 def _coerce_scalar(value: Any) -> float:
     """Safely convert a scalar value to ``float`` for diagnostics.
 
-    ``None`` and non-scalar inputs are converted to ``NaN``. Scalar inputs are
-    coerced to ``float`` when possible; otherwise, ``NaN`` is returned instead
-    of raising a ``TypeError`` or ``ValueError``. Arrays and sequences return
-    ``NaN`` so callers do not need to special-case these inputs.
+    Scalar inputs are converted to ``float`` when possible. Missing values,
+    complex numbers, arrays, and failed conversions produce ``NaN``.
 
     Args:
         value: Candidate value to coerce.
@@ -146,14 +154,15 @@ def _coerce_scalar(value: Any) -> float:
         nan
     """
 
-    if value is None:
-        return float("nan")
-
-    if np.isscalar(value):
+    if (
+        np.isscalar(value)
+        and not isinstance(value, (complex, np.complexfloating))
+        and isinstance(value, (str, bytes, memoryview, SupportsFloat, SupportsIndex))
+    ):
         try:
             return float(value)
-        except (TypeError, ValueError):
-            return float("nan")
+        except (TypeError, ValueError, OverflowError):
+            pass
 
     return float("nan")
 
@@ -226,7 +235,6 @@ def _process_series_for_missing_mask(series: pd.Series) -> pd.Series:
     """
     # Use _safe_replace_and_infer to avoid downcasting warnings
     replaced_series = _safe_replace_and_infer(series, [np.inf, -np.inf], np.nan)
-    # pyrefly: ignore [bad-return]
     return replaced_series.isna()
 
 
@@ -281,6 +289,22 @@ def _string_fill_requires_object(series: pd.Series, value: str) -> bool:
         except (TypeError, ValueError, OverflowError):
             return True
     return False
+
+
+@overload
+def _safe_replace_and_infer(
+    data: pd.Series, to_replace: Any | None = None, value: Any | None = None
+) -> pd.Series:
+    """Replace values in a Series."""
+    ...
+
+
+@overload
+def _safe_replace_and_infer(
+    data: pd.DataFrame, to_replace: Any | None = None, value: Any | None = None
+) -> pd.DataFrame:
+    """Replace values in a DataFrame."""
+    ...
 
 
 def _safe_replace_and_infer(
@@ -419,11 +443,9 @@ def _safe_fillna_and_infer(
 def _safe_groupby_apply(
     data: pd.DataFrame,
     groupby_cols: str | list[str],
-    apply_func: Any,
+    apply_func: Callable[[pd.DataFrame], float],
 ) -> pd.Series:
-    """
-    Helper function to safely apply groupby operations while handling
-    the include_groups parameter for pandas compatibility.
+    """Apply a scalar aggregation with pandas' version-specific group columns.
 
     Args:
         data: DataFrame to group
@@ -433,18 +455,14 @@ def _safe_groupby_apply(
     Returns:
         Result of groupby apply operation
     """
-    # Use include_groups=False to avoid FutureWarning about operating on grouping columns
-    # Fall back to old behavior if include_groups parameter is not supported
-    try:
-        # pyrefly: ignore [bad-return, unexpected-keyword]
-        return data.groupby(groupby_cols, include_groups=False).apply(apply_func)
-    except TypeError:
-        # Suppress pandas FutureWarnings about downcasting during fillna operations
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            # Fallback for older pandas versions that don't support include_groups parameter
-            # pyrefly: ignore [bad-return]
-            return data.groupby(groupby_cols).apply(apply_func)
+    # Pandas 2.2 warns that the default for group columns changes in 3.0.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"DataFrameGroupBy\.apply operated on the grouping columns\.",
+            category=DeprecationWarning,
+        )
+        return cast(pd.Series, data.groupby(groupby_cols).apply(apply_func))
 
 
 def _safe_show_legend(axis: Any) -> None:

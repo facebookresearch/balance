@@ -35,6 +35,10 @@ from sklearn.svm import LinearSVC
 from sklearn.tree import DecisionTreeClassifier
 
 
+def _double_ipw_input_x(frame: pd.DataFrame) -> pd.Series:
+    return frame["x"] * 2
+
+
 class TestIPW(
     balance.testutil.BalanceTestCase,
 ):
@@ -63,6 +67,62 @@ class TestIPW(
 
         pd.testing.assert_series_equal(*results)
         self.assertIsNone(model.random_state)
+
+    def test_ipw_transfer_reapplies_transforms_to_the_fitted_input_columns(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": [f"s{i}" for i in range(6)],
+                "x": np.arange(6, dtype=float),
+                "y": np.arange(10, 16, dtype=float),
+                "weight": [1.0] * 6,
+            },
+            index=pd.Index([5, 5, 4, 3, 2, 2], name="row"),
+        )
+        target = sample.assign(
+            id=[f"t{i}" for i in range(6)], weight=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        )
+        frame = BalanceFrame(
+            sample=SampleFrame.from_frame(
+                sample, id_column="id", weight_column="weight"
+            ),
+            target=SampleFrame.from_frame(
+                target, id_column="id", weight_column="weight"
+            ),
+        )
+        holdout = BalanceFrame(
+            sample=SampleFrame.from_frame(
+                sample.iloc[::-1], id_column="id", weight_column="weight"
+            ),
+            target=SampleFrame.from_frame(
+                target, id_column="id", weight_column="weight"
+            ),
+        )
+        fitted = frame.fit(
+            method="ipw",
+            variables=["x"],
+            transformations={"y": _double_ipw_input_x},
+            num_lambdas=1,
+            inplace=False,
+        )
+        fitted_weights = balance_util._assert_type(fitted.weight_series)
+        pd.testing.assert_series_equal(
+            fitted.predict_weights(data=holdout), fitted_weights.iloc[::-1]
+        )
+        pd.testing.assert_series_equal(
+            holdout.set_fitted_model(fitted, inplace=False).weight_series,
+            fitted_weights.iloc[::-1],
+        )
+
+        legacy = frame.fit(
+            method="ipw", transformations=None, num_lambdas=1, inplace=False
+        )
+        balance_util._assert_type(legacy.model).pop("variables_before_transformations")
+        legacy_weights = balance_util._assert_type(legacy.weight_series)
+        pd.testing.assert_series_equal(
+            legacy.predict_weights(data=holdout), legacy_weights.iloc[::-1]
+        )
 
     def test_link_transform_handles_midpoint_and_extremes(self) -> None:
         """link_transform should return finite log-odds for probabilities in [0, 1]."""
@@ -157,6 +217,39 @@ class TestIPW(
         self.assertEqual(calc_dev.call_count, 2)
         self.assertAlmostEqual(result["model"]["lambda"], 0.1)
         self.assertEqual(result["model"]["perf"]["cv_dev_mean"], 1.0)
+
+    def test_regularization_raises_when_no_candidate_meets_the_design_effect(
+        self,
+    ) -> None:
+        covariates = pd.DataFrame({"x": [0.0, 1.0]})
+        weights = pd.Series([1.0, 1.0])
+        with self.assertRaisesRegex(ValueError, "design effect below max_de=1.0"):
+            balance_ipw.choose_regularization(
+                [np.zeros(2)],
+                np.array([1.0]),
+                covariates,
+                covariates,
+                weights,
+                weights,
+                balance_classes=False,
+                max_de=1.0,
+            )
+
+    def test_regularization_retains_the_index_of_each_fitted_model(self) -> None:
+        covariates = pd.DataFrame({"x": [0.0, 1.0]})
+        weights = pd.Series([1.0, 1.0])
+        result = balance_ipw.choose_regularization(
+            [None, np.zeros(2)],
+            np.array([10.0, 1.0]),
+            covariates,
+            covariates,
+            weights,
+            weights,
+            balance_classes=False,
+            trim_options=(1.0,),
+        )
+        self.assertEqual(result["best"]["s_index"], 1)
+        self.assertEqual(result["perf"]["s"].tolist(), [1.0])
 
     def test_ipw_weights_order(self) -> None:
         """Test that IPW assigns correct relative weight ordering.

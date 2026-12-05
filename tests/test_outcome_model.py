@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import unittest
 import unittest.mock
+from pickle import dumps, loads
 from typing import Any
 
 import balance.testutil
@@ -26,6 +27,7 @@ from balance.outcome_models.outcome_model import (
     _resolve_use_model_matrix,
 )
 from balance.testutil import _SKLEARN_1_4_AVAILABLE
+from balance.utils.model_matrix import build_design_matrix
 from balance.weighting_methods.ipw import model_coefs
 from sklearn.base import is_classifier, is_regressor
 from sklearn.dummy import DummyClassifier, DummyRegressor
@@ -543,6 +545,106 @@ class TestPredictOutcome(balance.testutil.BalanceTestCase):
         self.assertEqual(len(preds), 30)
         self.assertTrue(np.all(np.isfinite(preds)))
 
+    @pytest.mark.requires_sklearn_1_4
+    @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
+    def test_native_literal_na_category_stays_distinct_from_missing(self) -> None:
+        dtype = pd.CategoricalDtype(["common", "_NA"], ordered=True)
+        score = pd.DataFrame(
+            {
+                "grp": pd.Categorical(
+                    ["common", "_NA", "new", None],
+                    categories=["new", "_NA", "common"],
+                    ordered=True,
+                )
+            },
+            index=[3, 1, 1, 4],
+        )
+        original_score = score.copy(deep=True)
+        learner = HistGradientBoostingRegressor(
+            categorical_features="from_dtype",
+            min_samples_leaf=1,
+            max_iter=2,
+            learning_rate=1.0,
+            random_state=1,
+        )
+        for training_dtype in (object, dtype):
+            for training_missing in (False, True):
+                with self.subTest(dtype=training_dtype, missing=training_missing):
+                    groups = ["common"] * 80 + ["_NA"] * 40
+                    outcomes = [2.0] * 80 + [20.0] * 40
+                    if training_missing:
+                        groups.extend([None] * 40)
+                        outcomes.extend([-8.0] * 40)
+                    model = fit_outcome_model(
+                        pd.DataFrame({"grp": pd.Series(groups, dtype=training_dtype)}),
+                        pd.DataFrame({"y": outcomes}),
+                        model=learner,
+                        use_model_matrix=False,
+                    )
+                    model = loads(dumps(model))
+                    missing_prediction = -8.0 if training_missing else 2.0
+                    expected = [2.0, 20.0, missing_prediction, missing_prediction]
+                    np.testing.assert_allclose(
+                        predict_outcome(model, score)["y"], expected
+                    )
+                    if not training_missing:
+                        model["preprocessing_state"].pop("literal_na_category_columns")
+                        np.testing.assert_allclose(
+                            predict_outcome(model, score)["y"], expected
+                        )
+        pd.testing.assert_frame_equal(score, original_score)
+
+    @pytest.mark.requires_sklearn_1_4
+    @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
+    def test_legacy_synthetic_na_category_replays_with_or_without_schema(self) -> None:
+        covars = pd.DataFrame({"grp": ["common"] * 80 + [None] * 40})
+        outcomes = pd.DataFrame({"y": [2.0] * 80 + [20.0] * 40})
+        model = fit_outcome_model(
+            covars,
+            outcomes,
+            model=HistGradientBoostingRegressor(
+                categorical_features="from_dtype",
+                min_samples_leaf=1,
+                max_iter=2,
+                learning_rate=1.0,
+                random_state=1,
+            ),
+            use_model_matrix=False,
+        )
+        score = pd.DataFrame({"grp": pd.Categorical(["common", None, "new"])})
+        model["preprocessing_state"].pop("literal_na_category_columns")
+        np.testing.assert_allclose(
+            predict_outcome(model, score)["y"], [2.0, 20.0, 20.0]
+        )
+        model.pop("preprocessing_state")
+        np.testing.assert_allclose(
+            predict_outcome(model, score)["y"], [2.0, 20.0, 20.0]
+        )
+
+    @pytest.mark.requires_sklearn_1_4
+    @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
+    def test_raw_outcome_replay_uses_the_supplied_synthetic_marker(self) -> None:
+        covars = pd.DataFrame({"grp": ["common"] * 80 + ["_NA"] * 40 + [None] * 40})
+        outcomes = pd.DataFrame({"y": [2.0] * 80 + [20.0] * 40 + [-8.0] * 40})
+        frozen = build_design_matrix(covars, covars.iloc[:0], use_model_matrix=False)
+        model = fit_outcome_model(
+            covars,
+            outcomes,
+            model=HistGradientBoostingRegressor(
+                categorical_features="from_dtype",
+                min_samples_leaf=1,
+                max_iter=2,
+                learning_rate=1.0,
+                random_state=1,
+            ),
+            use_model_matrix=False,
+            preprocessing_state=frozen["preprocessing_state"],
+        )
+        score = pd.DataFrame({"grp": pd.Categorical(["common", "_NA", None, "new"])})
+        np.testing.assert_allclose(
+            predict_outcome(model, score)["y"], [2.0, 20.0, -8.0, -8.0]
+        )
+
     def test_use_model_matrix_false_raises_on_old_sklearn(self) -> None:
         """use_model_matrix=False with categoricals needs sklearn >= 1.4; on older
         versions it raises an actionable error, not a cryptic sklearn conversion
@@ -706,6 +808,17 @@ class TestOutcomeModelGuards(balance.testutil.BalanceTestCase):
         with self.assertRaisesRegex(ValueError, "binary 0/1"):
             fit_outcome_model(covars_R, y, sample_weight=w_R)
 
+    def test_classifier_rejects_nonbinary_numeric_outcomes(self) -> None:
+        covars = pd.DataFrame({"x": np.arange(6, dtype=float)})
+        for labels in ([1, 1, 2, 2, 3, 3], [1, 1, 1, 2, 2, 2]):
+            outcomes = pd.DataFrame({"y": labels})
+            with self.subTest(labels=labels):
+                with self.assertRaisesRegex(ValueError, "binary 0/1"):
+                    fit_outcome_model(covars, outcomes, model=LogisticRegression())
+
+                fitted = fit_outcome_model(covars, outcomes, model=LinearRegression())
+                self.assertEqual(fitted["prediction_kind"]["y"], "regression")
+
     def test_single_class_outcome_raises(self) -> None:
         covars_R, _, w_R = _make_regression_data()
         y = pd.DataFrame({"happy": np.zeros(len(covars_R), dtype=int)})
@@ -759,6 +872,32 @@ class TestFitWeightColumn(balance.testutil.BalanceTestCase):
         )
         self.assertEqual(model["fit_weight"]["column"], "weight")
         self.assertFalse(model["fit_weight"]["uniform"])
+
+    def test_fit_weight_uniformity_is_invariant_to_scaling(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0]})
+        outcomes = pd.DataFrame({"y": [2.0, 4.0, 6.0, 12.0]})
+        target = pd.DataFrame({"x": [0.5, 1.5]})
+        for weights, uniform in (([1.0, 2.0, 1.0, 20.0], False), ([1.0] * 4, True)):
+            with self.subTest(uniform=uniform):
+                sample_weight = np.asarray(weights)
+                baseline = fit_outcome_model(
+                    covars,
+                    outcomes,
+                    model=LinearRegression(),
+                    sample_weight=sample_weight,
+                )
+                scaled = fit_outcome_model(
+                    covars,
+                    outcomes,
+                    model=LinearRegression(),
+                    sample_weight=sample_weight * 1e-12,
+                )
+                self.assertIs(baseline["fit_weight"]["uniform"], uniform)
+                self.assertIs(scaled["fit_weight"]["uniform"], uniform)
+                np.testing.assert_allclose(
+                    predict_outcome(scaled, target)["y"],
+                    predict_outcome(baseline, target)["y"],
+                )
 
     def test_fit_weight_column_none_for_unnamed_or_unweighted(self) -> None:
         covars_R, outcomes_R, w_R = _make_regression_data()

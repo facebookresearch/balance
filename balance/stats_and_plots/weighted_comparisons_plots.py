@@ -38,12 +38,7 @@ from balance.stats_and_plots.weighted_stats import (
     _relative_frequencies,
     weighted_quantile,
 )
-from balance.util import (
-    _assert_type,
-    _safe_show_legend,
-    choose_variables,
-    rm_mutual_nas,
-)
+from balance.util import _safe_show_legend, choose_variables, rm_mutual_nas
 from matplotlib.colors import rgb2hex
 
 logger: logging.Logger = logging.getLogger(__package__)
@@ -246,11 +241,13 @@ def plot_bar(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.
         names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']
@@ -348,11 +345,13 @@ def plot_hist_kde(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.
         names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']
@@ -508,11 +507,13 @@ def plot_qq(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`weighted_quantile`.
             Uses the last df item in the list as the target.
@@ -542,6 +543,9 @@ def plot_qq(
             # plot_qq(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=None, weighted=False)
             plot_qq(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=None, weighted=True)
     """
+    if not dfs:
+        raise ValueError("At least one dataset is required for a Q-Q plot.")
+    axis = plt.gca() if axis is None else axis
     target = dfs[-1]  # assumes the last item is target
     dfs = dfs[:-1]  # assumes the non-last item are dfs to be compared to target
 
@@ -560,17 +564,14 @@ def plot_qq(
             _w if weighted else None,
         )
 
-        axis = sns.scatterplot(
+        sns.scatterplot(
             x=target_q.iloc[:, 0].values,
             y=sample_q.iloc[:, 0].values,
             label=names[ii],
             ax=axis,
         )
-    # pyrefly: ignore [bad-argument-type]
     set_xy_axes_to_use_the_same_lim(axis)
-    # pyrefly: ignore [missing-attribute]
     axis.plot(axis.get_xlim(), axis.get_ylim(), "--")
-    # pyrefly: ignore [missing-attribute]
     axis.set_title(f"quantile-quantile plot of covar '{column}' in target vs sample")
     _safe_show_legend(axis)
 
@@ -592,11 +593,13 @@ def plot_qq_categorical(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`weighted_quantile`.
             Uses the last df item in the list as the target.
@@ -637,6 +640,9 @@ def plot_qq_categorical(
             # With label trimming if the text is longer than 3.
             plot_qq_categorical(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=axs[2], weighted=True, label_threshold=3)
     """
+    if not dfs:
+        raise ValueError("At least one dataset is required for a Q-Q plot.")
+    axis = plt.gca() if axis is None else axis
     target = dfs[-1]["df"]
     target_weights = dfs[-1]["weight"] if weighted else None
     dfs = dfs[:-1]
@@ -654,10 +660,7 @@ def plot_qq_categorical(
         sample_points = sample_props.reindex(categories, fill_value=0.0)
         target_points = target_props.reindex(categories, fill_value=0.0)
 
-        axis = _assert_type(
-            sns.scatterplot(x=sample_points, y=target_points, label=names[ii], ax=axis),
-            plt.Axes,
-        )
+        sns.scatterplot(x=sample_points, y=target_points, label=names[ii], ax=axis)
 
         if len(categories) < label_threshold:
             for category, sample_prop, target_prop in zip(
@@ -665,13 +668,9 @@ def plot_qq_categorical(
             ):
                 axis.text(x=sample_prop, y=target_prop, s=str(category))
 
-    # pyrefly: ignore [missing-attribute]
     axis.set_ylim(-0.1, 1.1)
-    # pyrefly: ignore [missing-attribute]
     axis.set_xlim(-0.1, 1.1)
-    # pyrefly: ignore [missing-attribute]
     axis.plot(axis.get_xlim(), axis.get_ylim(), "--")
-    # pyrefly: ignore [missing-attribute]
     axis.set_title(
         f"proportion-proportion plot of covar '{column}' in target vs sample"
     )
@@ -697,11 +696,13 @@ def seaborn_plot_dist(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating by the column variable.
         names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']
@@ -719,10 +720,10 @@ def seaborn_plot_dist(
 
 
     Returns:
-        Union[List[plt.Axes], np.ndarray, None]: Returns None.
-        However, if return_axes is True then either it returns a list or an np.array of matplotlib AxesSubplot (plt.Subplot).
-        NOTE: There is no AxesSubplot class until one is invoked and created on the fly.
-            See details here: https://stackoverflow.com/a/11690800/256662
+        Union[List[plt.Axes], np.ndarray, None]: With ``return_axes=True``, a
+            list or array of matplotlib subplot axes. Otherwise, returns None.
+            Matplotlib creates the subplot class dynamically. See
+            https://stackoverflow.com/a/11690800/256662 for details.
 
     Examples:
         ::
@@ -1014,11 +1015,13 @@ def plotly_plot_density(
         **kwargs: Additional keyword arguments to pass to the update_layout method of the plotly figure object. (e.g.: width and height are 700 and 450, and could be set using the kwargs).
 
     Returns:
-        Optional[Dict[str, go.Figure]]: A dictionary containing plotly figures for each variable
-        in the given list if `return_dict_of_figures` is True. Otherwise, returns None.
+        Optional[Dict[str, go.Figure]]: A dictionary containing a Plotly figure
+            for each requested variable if ``return_dict_of_figures`` is True.
+            Otherwise, returns None.
 
     Examples:
-        ::
+        .. code-block:: python
+
             import numpy as np
             import pandas as pd
             from numpy import random
@@ -1309,12 +1312,9 @@ def plotly_plot_dist(
         dist_type (Optional[Literal["kde", "qq"]], optional): The type of plot to draw (relevant only for numerical variables). Defaults to None (which falls back to "kde").
         plot_it (bool, optional): If to plot the plots interactively instead of returning a dictionary. Defaults to True.
         return_dict_of_figures (bool, optional): If to return the dictionary containing the plots rather than just returning None. Defaults to False.
-            If returned - the dictionary is of plots.
-            Keys in this dictionary are the variable names for each plot.
-            Values are plotly plot objects plotted like:
-                plotly.offline.iplot(dict_of_all_plots['age'])
-            Or simply:
-                dict_of_all_plots['age']
+            Dictionary keys are variable names and values are Plotly figures.
+            Display a figure with ``plotly.offline.iplot(dict_of_all_plots['age'])``
+            or with ``dict_of_all_plots['age']``.
         ylim (Optional[Tuple[float, float]], optional): A tuple with two float values representing the lower and upper limits of the y-axis.
             If not provided, the y-axis range is determined automatically. Defaults to None.
             passed to bar plots only.
@@ -1484,11 +1484,13 @@ def plot_dist(
 
     Args:
         dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-            The structure is as follows:
-            [
-                {'df': pd.DataFrame(...), "weight": pd.Series(...)},
-                ...
-            ]
+            The structure is as follows::
+
+                [
+                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},
+                    ...
+                ]
+
             The 'df' is a DataFrame which includes the column name that was supplied through 'column'.
             The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.
         names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']

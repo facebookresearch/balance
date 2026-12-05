@@ -10,7 +10,7 @@ import functools
 import logging
 import math
 import sys
-from typing import Any, Callable, Dict, Literal, Tuple
+from typing import Any, Callable, cast, Dict, Literal, Tuple
 
 import numpy as np
 import numpy.typing as npt
@@ -116,11 +116,13 @@ def _quantile_with_method(
     """
 
     array_data = np.asarray(data, dtype=np.float64)
+    # NumPy's type stubs cover the keyword for the installed version only.
+    quantile = cast(Callable[..., np.float64], np.quantile)
     try:
-        return float(np.quantile(array_data, q, method=method))
+        return float(quantile(array_data, q, method=method))
     except TypeError:
         # Older NumPy versions (<1.22) use the ``interpolation`` kwarg.
-        return float(np.quantile(array_data, q, interpolation=method))
+        return float(quantile(array_data, q, interpolation=method))
 
 
 def _rescale_weights(weights: pd.Series, source: float, target: float) -> pd.Series:
@@ -145,6 +147,37 @@ def _rescale_weights(weights: pd.Series, source: float, target: float) -> pd.Ser
             exponents + (target_exponent - source_exponent),
         )
     return pd.Series(scaled, index=weights.index, name=weights.name)
+
+
+def _apply_weight_ratios(
+    weights: np.ndarray, numerators: np.ndarray, denominators: np.ndarray
+) -> np.ndarray:
+    """Multiply row weights by ratios without overflowing an intermediate."""
+    supported = (weights != 0) & (numerators != 0) & (denominators != 0)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        ratios = np.divide(
+            numerators,
+            denominators,
+            out=np.zeros_like(weights, dtype=float),
+            where=supported,
+        )
+        result = np.multiply(
+            weights, ratios, out=np.zeros_like(weights, dtype=float), where=supported
+        )
+        unstable = supported & (
+            (np.abs(ratios) < sys.float_info.min) | ~np.isfinite(result)
+        )
+        if unstable.any():
+            weight_mantissa, weight_exponent = np.frexp(weights[unstable])
+            numerator_mantissa, numerator_exponent = np.frexp(numerators[unstable])
+            denominator_mantissa, denominator_exponent = np.frexp(
+                denominators[unstable]
+            )
+            result[unstable] = np.ldexp(
+                weight_mantissa * (numerator_mantissa / denominator_mantissa),
+                weight_exponent + numerator_exponent - denominator_exponent,
+            )
+    return result
 
 
 def trim_weights(
@@ -173,11 +206,12 @@ def trim_weights(
     above.
 
     Behavior:
-    - Single value (e.g., 0.1): Winsorizes below 10th AND above 90th percentile
-    - Tuple (lower, upper): Winsorizes independently on each side
-      - (0.1, 0): Only winsorizes below 10th percentile
-      - (0, 0.1): Only winsorizes above 90th percentile
-      - (0.01, 0.05): Winsorizes below 1st AND above 95th percentile
+
+    - A single value of 0.1 winsorizes below the 10th and above the 90th percentile.
+    - A tuple specifies the lower and upper tails independently.
+    - The tuple ``(0.1, 0)`` winsorizes only below the 10th percentile.
+    - The tuple ``(0, 0.1)`` winsorizes only above the 90th percentile.
+    - The tuple ``(0.01, 0.05)`` winsorizes below the 1st and above the 95th percentile.
 
     Important implementation detail: Percentile limits are automatically adjusted
     upward slightly (via _validate_limit) to ensure at least one value gets
@@ -198,9 +232,8 @@ def trim_weights(
             weight_trimming_percentile. Defaults to None.
         weight_trimming_percentile (float | tuple[float, float] | None, optional):
             Percentile limits for winsorization. Value(s) must be between 0 and 1.
-            - Single float: Symmetric winsorization on both tails
-            - tuple[float, float]: (lower_percentile, upper_percentile) for
-              independent control of each tail
+            A single float applies symmetrically to both tails. A tuple
+            ``(lower_percentile, upper_percentile)`` controls each tail independently.
             Mutually exclusive with weight_trimming_mean_ratio. Defaults to None.
         verbose (bool, optional): Whether to log details about the trimming process.
             Defaults to False.
@@ -221,25 +254,25 @@ def trim_weights(
         pd.Series (of type float64): Trimmed weights with the same index as input
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.adjustment import trim_weights
-        weights = pd.Series(range(1, 101))
-        symmetric = trim_weights(
-            weights,
-            weight_trimming_percentile=0.01,
-            keep_sum_of_weights=False,
-        )
-        symmetric.equals(pd.Series(range(1, 101)).clip(3, 98).astype(float))
-        # True
-        upper = trim_weights(
-            weights,
-            weight_trimming_percentile=(0.0, 0.05),
-            keep_sum_of_weights=False,
-        )
-        upper.equals(pd.Series(range(1, 101)).clip(upper=94).astype(float))
-        # True
+            import pandas as pd
+            from balance.adjustment import trim_weights
+            weights = pd.Series(range(1, 101))
+            symmetric = trim_weights(
+                weights,
+                weight_trimming_percentile=0.01,
+                keep_sum_of_weights=False,
+            )
+            symmetric.equals(pd.Series(range(1, 101)).clip(3, 98).astype(float))
+            # True
+            upper = trim_weights(
+                weights,
+                weight_trimming_percentile=(0.0, 0.05),
+                keep_sum_of_weights=False,
+            )
+            upper.equals(pd.Series(range(1, 101)).clip(upper=94).astype(float))
+            # True
     """
 
     original_name = getattr(weights, "name", None)
@@ -355,7 +388,9 @@ def trim_weights(
                 f"({upper_bound}). Use smaller percentile limits."
             )
 
-        weights = weights.clip(lower=lower_bound, upper=upper_bound)
+        weights = balance_util._assert_type(
+            weights.clip(lower=lower_bound, upper=upper_bound), pd.Series
+        )
 
     if keep_sum_of_weights:
         trimmed_mean = float(np.mean(weights))
@@ -369,17 +404,12 @@ def trim_weights(
 
     if target_sum_weights is not None:
         target_total = float(target_sum_weights)
-        # pyrefly: ignore [missing-attribute]
         current_total = float(weights.sum())
         if current_total == 0.0:
             raise ValueError("Cannot normalise weights because their sum is zero.")
         weights = _rescale_weights(weights, current_total, target_total)
 
-    # pyrefly: ignore [missing-attribute]
-    weights = weights.rename(original_name)
-
-    # pyrefly: ignore [bad-return]
-    return weights
+    return weights.rename(original_name)
 
 
 def _trim_weights_on_support(
@@ -395,6 +425,18 @@ def _trim_weights_on_support(
     restored = pd.Series(0.0, index=weights.index, name=weights.name)
     restored.iloc[supported] = trimmed.to_numpy()
     return restored
+
+
+def _trim_propensity_weights(
+    weights: pd.Series, supported: np.ndarray, **options: Any
+) -> pd.Series:
+    """Keep zero design weights at zero when trimming propensity weights."""
+    if options.get("weight_trimming_percentile") is not None:
+        return _trim_weights_on_support(weights, supported, **options)
+    # The mean-ratio cap uses the full sample mean, including zero weights.
+    if not supported.all():
+        weights = weights.where(supported, 0.0)
+    return trim_weights(weights, **options)
 
 
 def _check_single_trimming_option(
@@ -423,6 +465,45 @@ def _check_single_trimming_option(
             "weight_trimming_mean_ratio=None to winsorize with "
             "weight_trimming_percentile."
         )
+
+
+_CELL_MISSING_LABEL = "__NaN__"
+_CELL_LITERAL_PREFIX = "__balance_cell_literal__"
+
+
+def _escape_cell_literal(value: Any) -> Any:
+    """Reserve a label for missing cells while keeping literal labels distinct."""
+    if isinstance(value, str) and (
+        value == _CELL_MISSING_LABEL or value.startswith(_CELL_LITERAL_PREFIX)
+    ):
+        return _CELL_LITERAL_PREFIX + value
+    return value
+
+
+def _reject_ambiguous_legacy_cells(
+    sample: pd.DataFrame,
+    target: pd.DataFrame,
+    columns: list[str],
+    is_transfer: bool,
+) -> None:
+    """Legacy cell labels cannot identify which rows a stored marker represents."""
+    for column in columns:
+        if column not in sample or column not in target:
+            continue
+        sample_has_literal = sample[column].eq(_CELL_MISSING_LABEL).any()
+        sample_has_missing = sample[column].isna().any()
+        if is_transfer:
+            ambiguous = sample_has_literal or sample_has_missing
+        else:
+            ambiguous = (
+                sample_has_literal or target[column].eq(_CELL_MISSING_LABEL).any()
+            ) and (sample_has_missing or target[column].isna().any())
+        if ambiguous:
+            raise ValueError(
+                f"Legacy weighting model has ambiguous missing-cell labels for "
+                f"'{column}'. Re-fit to distinguish missing values from "
+                f"the literal '{_CELL_MISSING_LABEL}'."
+            )
 
 
 def default_transformations(
@@ -499,19 +580,17 @@ def apply_transformations(
     transformations: Dict[str, Callable[..., Any]] | str | None,
     drop: bool = True,
 ) -> Tuple[pd.DataFrame, ...]:
-    """Apply the transformations specified in transformations to all of the dfs
-        - if a column specified in `transformations` does not exist in the dataframes,
-        it is added
-        - if a column is not specified in `transformations`, it is dropped,
-        unless drop==False
-        - the dfs are concatenated together before transformations are applied,
-        so functions like `max` are relative to the column in all dfs. A column
-        is stored as object if numeric promotion would round its integer values.
-        - Cannot transform the same variable twice, or add a variable and then transform it
-        (i.e. the definition of the added variable should include the transformation)
-        - if you get a cryptic error about mismatched data types, make sure your
-        transformations are not being treated as additions because of missing
-        columns (use `_set_warnings("DEBUG")` to check)
+    """Apply the specified transformations to all input DataFrames.
+
+    - A column specified in ``transformations`` is added if it is absent from the inputs.
+    - Columns outside ``transformations`` are dropped unless ``drop=False``.
+    - DataFrames are concatenated first, so functions such as ``max`` operate on
+      values from all inputs. Columns use object dtype when numeric promotion
+      would round their integer values.
+    - Each variable can be transformed once. To transform a new variable,
+      include the transformation in its definition.
+    - If data types mismatch, use ``_set_warnings("DEBUG")`` to check whether
+      missing input columns caused transformations to be treated as additions.
 
     Args:
         dfs (Tuple[pd.DataFrame, ...]): The DataFrames on which to operate
@@ -530,7 +609,7 @@ def apply_transformations(
         Tuple[pd.DataFrame, ...]: tuple of pd.DataFrames
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             from balance.adjustment import apply_transformations
             import pandas as pd
@@ -541,10 +620,10 @@ def apply_transformations(
                 {'d': lambda x: x*2, 'f': lambda x: x.d+x.e}
             )
 
-                # (   f  d
-                #  0  5  2
-                #  1  7  4
-                #  2  9  6,)
+            # (   f  d
+            #  0  5  2
+            #  1  7  4
+            #  2  9  6,)
 
     """
     if not isinstance(dfs, tuple):

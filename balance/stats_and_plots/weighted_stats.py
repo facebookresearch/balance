@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import math
 from fractions import Fraction
-from typing import Any, Literal, Optional, Tuple, Union
+from typing import Any, cast, Literal, Optional, Tuple, Union
 
 import numpy as np
 import numpy.typing as npt
@@ -113,7 +113,7 @@ def _prepare_weighted_stat_args(
     return pd.DataFrame(v), pd.Series(w)
 
 
-_Moment = Literal["mean", "variance", "variance_of_mean"]
+_Moment = Literal["mean", "variance", "standard_deviation", "variance_of_mean"]
 
 
 def _exact_fraction(
@@ -138,23 +138,39 @@ def _exact_weighted_moment(
 
     exact_values = [_exact_fraction(value) for value in values.tolist()]
     exact_weights = [_exact_fraction(weight) for weight in weights.tolist()]
-    total = sum(exact_weights)
-    mean = sum(x * w for x, w in zip(exact_values, exact_weights)) / total
-    if moment == "variance":
-        correction = total - sum(w**2 for w in exact_weights) / total
+    zero = Fraction(0)
+    total = sum(exact_weights, zero)
+    mean = sum((x * w for x, w in zip(exact_values, exact_weights)), zero) / total
+    if moment == "variance" or moment == "standard_deviation":
+        correction = total - sum((w**2 for w in exact_weights), zero) / total
         if correction == 0:
             return float("nan")
         result = (
-            sum(w * (x - mean) ** 2 for x, w in zip(exact_values, exact_weights))
+            sum(
+                (w * (x - mean) ** 2 for x, w in zip(exact_values, exact_weights)), zero
+            )
             / correction
         )
     elif moment == "variance_of_mean":
         result = (
-            sum((w * (x - mean)) ** 2 for x, w in zip(exact_values, exact_weights))
+            sum(
+                ((w * (x - mean)) ** 2 for x, w in zip(exact_values, exact_weights)),
+                zero,
+            )
             / total**2
         )
     else:
         result = mean
+    if moment == "standard_deviation" and result > 0:
+        # Bring the variance into floating-point range before taking its root.
+        exponent = (
+            int(result.numerator).bit_length() - int(result.denominator).bit_length()
+        ) // 2
+        scaled_variance = result / Fraction(4) ** exponent
+        try:
+            return math.ldexp(math.sqrt(float(scaled_variance)), exponent)
+        except OverflowError:
+            return math.inf
     try:
         return float(result)
     except OverflowError:
@@ -198,7 +214,7 @@ def _weighted_moment(
         means = (
             arithmetic_values.multiply(arithmetic_weights, axis="index").sum() / totals
         )
-        if moment == "variance":
+        if moment == "variance" or moment == "standard_deviation":
             correction = totals**2 - observed_weights.pow(2).sum()
             weighted_squares = (
                 (arithmetic_values - means)
@@ -206,6 +222,8 @@ def _weighted_moment(
                 .multiply(arithmetic_weights, axis="index")
             )
             result = (totals / correction) * weighted_squares.sum()
+            if moment == "standard_deviation":
+                result = np.sqrt(result)
         elif moment == "variance_of_mean":
             weighted_residuals = (arithmetic_values - means).multiply(
                 arithmetic_weights, axis="index"
@@ -300,14 +318,16 @@ def _weighted_moment(
         ]
 
     for position in affected_positions:
-        exact = _exact_weighted_moment(values.iloc[:, position], weights, moment)
+        exact = _exact_weighted_moment(
+            values.iloc[:, position], weights, cast(_Moment, moment)
+        )
         if exact is not None:
             result.iloc[position] = exact
     return result
 
 
 def weighted_mean(
-    v: list[Any] | pd.Series | pd.DataFrame | np.matrix,
+    v: list[Any] | pd.Series | pd.DataFrame | npt.NDArray | np.matrix,
     w: list[Any] | pd.Series | npt.NDArray | None = None,
     inf_rm: bool = False,
 ) -> pd.Series:
@@ -322,7 +342,7 @@ def weighted_mean(
     Uses :func:`_prepare_weighted_stat_args`.
 
     Args:
-        v (Union[ List, pd.Series, pd.DataFrame, np.matrix, ]): values to average.
+        v (Union[List, pd.Series, pd.DataFrame, np.ndarray, np.matrix]): values to average.
             Missing values (None, np.nan, or pd.NA) and their weights are omitted
             separately for each column. Real zeros remain observations.
         w (Union[ List, pd.Series], optional): weights. Defaults to None.
@@ -330,14 +350,13 @@ def weighted_mean(
         inf_rm (bool, optional): whether to remove infinite (from weights or values) from the computation. Defaults to False.
 
     Returns:
-        pd.Series(dtype=np.float64): The weighted mean.
-        If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.
-        If inf_rm=False then:
-            If v has Inf then the output will be Inf.
-            If w has Inf then the output will be np.nan.
+        pd.Series: The weighted mean of each column, as ``np.float64``.
+            With ``inf_rm=False``, infinite values in ``v`` produce ``Inf``
+            and infinite weights in ``w`` produce ``np.nan``.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
+
             from balance.stats_and_plots.weighted_stats import weighted_mean
 
             weighted_mean(pd.Series((1, 2, 3, 4)))
@@ -375,22 +394,23 @@ def var_of_weighted_mean(
 
     Uses :func:`_prepare_weighted_stat_args`.
 
-    v (Union[List, pd.Series, pd.DataFrame, np.matrix]): A series of values.
-        Missing values and their weights are omitted separately for each column,
-        using the same observed rows as weighted_mean. Real zeros are retained.
-    w (Optional[Union[List, pd.Series, np.ndarray]]): A series of weights to be used with `v`.
-        Missing weights are omitted. If None, all values will be weighted equally.
-    inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.
+    Args:
+        v (Union[List, pd.Series, pd.DataFrame, np.matrix]): A series of values.
+            Missing values and their weights are omitted separately for each
+            column, using the same observed rows as :func:`weighted_mean`.
+            Real zeros are retained.
+        w (Optional[Union[List, pd.Series, np.ndarray]]): Weights for ``v``.
+            Missing weights are omitted. If None, all values are weighted equally.
+        inf_rm (bool, optional): Whether to omit infinite values and weights.
+            Defaults to False.
 
     Returns:
-        pd.Series: The variance of the weighted mean. If `v` is a DataFrame with several columns, the pd.Series will have a value for the weighted variance of each column. The values are of data type `np.float64`.
-        If `inf_rm` is False:
-            If `v` has infinite values, the output will be `Inf`.
-            If `w` has infinite values, the output will be `np.nan`.
-
+        pd.Series: The variance of the weighted mean of each column, as
+            ``np.float64``. With ``inf_rm=False``, infinite values in ``v``
+            produce ``Inf`` and infinite weights in ``w`` produce ``np.nan``.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             from balance.stats_and_plots.weighted_stats import var_of_weighted_mean
 
@@ -434,20 +454,26 @@ def ci_of_weighted_mean(
 
     If no weights are supplied, it assumes that all values have equal weights of 1.0.
 
-    v (Union[List[float], pd.Series, pd.DataFrame, np.ndarray]): A series of values. If v is a DataFrame, the weighted mean and its confidence interval will be calculated for each column using the same set of weights from `w`.
-    w (Optional[Union[List[float], pd.Series, np.ndarray]]): A series of weights to be used with `v`. If None, all values will be weighted equally.
-    conf_level (float, optional): Confidence level for the interval, between 0 and 1. Defaults to 0.95.
-    round_ndigits (Optional[int], optional): Number of decimal places to round the confidence interval. If None, the values will not be rounded. Defaults to None.
-    inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.
+    Args:
+        v (Union[List[float], pd.Series, pd.DataFrame, np.ndarray]): Values to
+            summarize. For a DataFrame, each column uses the same weights ``w``.
+        w (Optional[Union[List[float], pd.Series, np.ndarray]]): Weights for
+            ``v``. If None, all values are weighted equally.
+        conf_level (float, optional): Confidence level between 0 and 1.
+            Defaults to 0.95.
+        round_ndigits (Optional[int], optional): Number of decimal places to
+            round the interval to. None keeps full precision. Defaults to None.
+        inf_rm (bool, optional): Whether to omit infinite values and weights.
+            Defaults to False.
 
     Returns:
-        pd.Series: The confidence interval of the weighted mean. If `v` is a DataFrame with several columns, the pd.Series will have a value for the confidence interval of each column. The values are of data type Tuple[np.float64, np.float64].
-        If `inf_rm` is False:
-            If `v` has infinite values, the output will be `Inf`.
-            If `w` has infinite values, the output will be `np.nan`.
+        pd.Series: A confidence interval for the weighted mean of each column,
+            given as a tuple of two ``np.float64`` values. With ``inf_rm=False``,
+            infinite values in ``v`` produce ``Inf`` and infinite weights in
+            ``w`` produce ``np.nan``.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             from balance.stats_and_plots.weighted_stats import ci_of_weighted_mean
 
@@ -528,19 +554,17 @@ def weighted_var(
         inf_rm (bool, optional): whether to remove infinite (from weights or values) from the computation. Defaults to False.
 
     Returns:
-        pd.Series[np.float64]: The weighted variance.
-        If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.
-        If inf_rm=False then:
-            If v has Inf then the output will be Inf.
-            If w has Inf then the output will be np.nan.
+        pd.Series: The weighted variance of each column, as ``np.float64``.
+            With ``inf_rm=False``, infinite values in ``v`` produce ``Inf`` and
+            infinite weights in ``w`` produce ``np.nan``.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.stats_and_plots.weighted_stats import weighted_var
-        weighted_var(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()
-        # [1.0]
+            import pandas as pd
+            from balance.stats_and_plots.weighted_stats import weighted_var
+            weighted_var(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()
+            # [1.0]
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
     return _weighted_moment(v, w, "variance")
@@ -561,17 +585,70 @@ def weighted_sd(
         inf_rm (bool, optional): Remove inf. Defaults to False.
 
     Returns:
-        pd.Series: np.sqrt of :func:`weighted_var` (np.float64)
+        pd.Series: The square root of the sample weighted variance. The result
+            can be representable even when :func:`weighted_var` overflows or underflows.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.stats_and_plots.weighted_stats import weighted_sd
-        weighted_sd(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()
-        # [1.0]
+            import pandas as pd
+            from balance.stats_and_plots.weighted_stats import weighted_sd
+            weighted_sd(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()
+            # [1.0]
     """
-    return pd.Series(np.sqrt(weighted_var(v, w, inf_rm)))
+    v, w = _prepare_weighted_stat_args(v, w, inf_rm)
+    return _weighted_moment(v, w, "standard_deviation")
+
+
+def _weighted_r2_vector(
+    values: list[Any] | pd.Series | npt.NDArray,
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Keep original integer values while converting inputs for finite checks."""
+    original = np.asarray(
+        values, dtype=None if isinstance(values, np.ndarray) else object
+    )
+    if original.ndim != 1:
+        raise ValueError("R² inputs must be one-dimensional.")
+    numeric = (
+        np.where(pd.isna(original), np.nan, original)
+        if original.dtype.kind == "O"
+        else original
+    )
+    return original, numeric.astype(float, copy=False)
+
+
+def _exact_weighted_r2(
+    observed: npt.NDArray, predicted: npt.NDArray, weights: npt.NDArray
+) -> float:
+    """Compute the score when float conversion or arithmetic can lose precision."""
+
+    def fractions(values: npt.NDArray) -> list[Fraction]:
+        return [
+            _exact_fraction(
+                value if isinstance(value, (int, np.integer)) else float(value)
+            )
+            for value in values
+        ]
+
+    exact_observed = fractions(observed)
+    exact_predicted = fractions(predicted)
+    exact_weights = fractions(weights)
+    mean = sum(
+        (w * y for w, y in zip(exact_weights, exact_observed)), Fraction(0)
+    ) / sum(exact_weights, Fraction(0))
+    residual = sum(
+        w * (y - predicted_y) ** 2
+        for w, y, predicted_y in zip(exact_weights, exact_observed, exact_predicted)
+    )
+    if residual == 0:
+        return 1.0
+    total = sum(w * (y - mean) ** 2 for w, y in zip(exact_weights, exact_observed))
+    if total == 0:
+        return 0.0
+    try:
+        return float(1 - residual / total)
+    except OverflowError:
+        return -math.inf
 
 
 def weighted_r2(
@@ -588,14 +665,14 @@ def weighted_r2(
     ``ȳ_w`` the :func:`weighted_mean` of ``y_true``.
 
     For a Gaussian/regression target this is also the (weighted) fraction of
-    deviance explained. When no weights are supplied (or all weights are equal)
-    this reduces to :func:`sklearn.metrics.r2_score`.
+    deviance explained. For a nonconstant target with uniform weights, this
+    uses the same formula as :func:`sklearn.metrics.r2_score`.
 
     See: https://en.wikipedia.org/wiki/Coefficient_of_determination
 
-    Rows that are missing (NaN) or infinite in any of ``y_true``, ``y_pred``, or
-    ``w`` are dropped before the computation (using :func:`rm_mutual_nas`),
-    matching the mutual-NA handling of the other weighted-stats helpers.
+    Rows that are missing or infinite in any of ``y_true``, ``y_pred``, or
+    ``w`` are dropped by position before the computation.
+    The score uses only positive-weight rows.
 
     Args:
         y_true (Union[List, pd.Series, np.ndarray]): the observed target values.
@@ -604,10 +681,12 @@ def weighted_r2(
         inf_rm (bool, optional): kept for signature parity with the other weighted-stats helpers. Infinite values in the inputs are always removed together with NaNs regardless of this flag. Defaults to False.
 
     Returns:
-        float: the weighted R². Matches :func:`sklearn.metrics.r2_score` on the degenerate ``SS_tot == 0`` case: returns ``1.0`` when the predictions are perfect (``SS_res == 0``) and ``0.0`` otherwise.
+        float: the weighted R². For constant observed values, returns ``1.0``
+        when the predictions are perfect and ``0.0`` otherwise. Returns NaN
+        when no positive-weight rows remain.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import pandas as pd
             from balance.stats_and_plots.weighted_stats import weighted_r2
@@ -627,25 +706,54 @@ def weighted_r2(
     if w is None:
         w = np.ones(len(y_true))
 
-    y_true, y_pred, w = rm_mutual_nas(
-        np.asarray(y_true, dtype=float),
-        np.asarray(y_pred, dtype=float),
-        np.asarray(w, dtype=float),
-    )
-    if len(y_true) == 0:
-        # Every row was NaN/inf in some input; R² is undefined for empty input.
+    inputs = tuple(_weighted_r2_vector(values) for values in (y_true, y_pred, w))
+    (original_true, y_true), (original_pred, y_pred), (original_weights, w) = inputs
+    if not len(y_true) == len(y_pred) == len(w):
+        raise ValueError("All arrays must be of same length")
+
+    finite = np.isfinite(y_true) & np.isfinite(y_pred) & np.isfinite(w)
+    if not finite.any():
         return float("nan")
-    _check_weights_are_valid(pd.Series(w))
+    _check_weights_are_valid(pd.Series(w[finite]))
+    contributing = finite & (w > 0)
+    if not contributing.any():
+        return float("nan")
 
-    y_bar = weighted_mean(pd.Series(y_true), pd.Series(w)).iloc[0]
-    ss_res = float(np.sum(w * (y_true - y_pred) ** 2))
-    ss_tot = float(np.sum(w * (y_true - y_bar) ** 2))
+    # Distinct integers at this scale can round to the same binary64 value.
+    if any(
+        original.dtype.kind in "iuO"
+        and any(
+            isinstance(value, (int, np.integer))
+            for value in original[contributing & (np.abs(numeric) >= 2.0**53)]
+        )
+        for original, numeric in inputs
+    ):
+        return _exact_weighted_r2(
+            original_true[contributing],
+            original_pred[contributing],
+            original_weights[contributing],
+        )
 
-    if ss_tot == 0:
-        # Matches sklearn.metrics.r2_score: a constant y_true yields 1.0 when the
-        # residuals are also zero (perfect prediction) and 0.0 otherwise.
-        return 1.0 if ss_res == 0 else 0.0
-    return 1.0 - ss_res / ss_tot
+    y_true, y_pred, w = y_true[contributing], y_pred[contributing], w[contributing]
+
+    if np.array_equal(y_true, y_pred):
+        return 1.0
+    if np.all(y_true == y_true[0]):
+        return 0.0
+
+    try:
+        with np.errstate(over="raise", under="raise", divide="raise", invalid="raise"):
+            # Center near the weighted mean before averaging to preserve small
+            # differences between large or closely spaced observations.
+            centered = y_true - y_true[np.argmax(w)]
+            mean = np.average(centered, weights=w)
+            ss_total = float(np.sum(w * (centered - mean) ** 2))
+            ss_residual = float(np.sum(w * (y_true - y_pred) ** 2))
+            if ss_total > 0:
+                return 1.0 - ss_residual / ss_total
+    except FloatingPointError:
+        pass
+    return _exact_weighted_r2(y_true, y_pred, w)
 
 
 def _weighted_quantile_column(
@@ -716,11 +824,11 @@ def weighted_quantile(
             is undefined and returned as NaN; weight validation emits a warning.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        from balance.stats_and_plots.weighted_stats import weighted_quantile
-        weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]
-        # 2.0
+            from balance.stats_and_plots.weighted_stats import weighted_quantile
+            weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]
+            # 2.0
     """
 
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
@@ -772,16 +880,21 @@ def descriptive_stats(
 
     Args:
         df (pd.DataFrame): Some DataFrame to get stats (mean, std, etc.) for.
-        weights (Union[ List, pd.Series, np.ndarray, ], optional): Weights to apply for the computation. Defaults to None.
+        weights (Union[ List, pd.Series, np.ndarray, ], optional): Weights paired
+            by position with the original rows of ``df``. Rows omitted by model
+            matrix preprocessing also omit their weights. Defaults to None.
         stat (str, optional): Which statistic to calculate on the data.
-            If mean - uses :func:`weighted_mean` (with inf_rm=True)
-            If std - uses :func:`weighted_sd` (with inf_rm=True)
-            If var_of_mean - uses :func:`var_of_weighted_mean` (with inf_rm=True)
-            If ci_of_mean - uses :func:`ci_of_weighted_mean` (with inf_rm=True)
-            If something else - tries to use :func:`statsmodels.stats.weightstats.DescrStatsW`.
-                This supports stat such as: std_mean, sum_weights, nobs, etc. See function documentation to see more.
-                (while removing mutual nan using :func:`rm_mutual_nas`)
-            Defaults to "mean".
+            Defaults to ``"mean"``. Supported statistics include:
+
+            - ``"mean"`` via :func:`weighted_mean`
+            - ``"std"`` via :func:`weighted_sd`
+            - ``"var_of_mean"`` via :func:`var_of_weighted_mean`
+            - ``"ci_of_mean"`` via :func:`ci_of_weighted_mean`
+
+            These four statistics use ``inf_rm=True``. Other supported
+            statistics, including ``std_mean``, ``sum_weights`` and ``nobs``,
+            use :class:`statsmodels.stats.weightstats.DescrStatsW` after
+            removing mutual missing values with :func:`rm_mutual_nas`.
         weighted (bool, optional): If stat is not "mean" or "std", if to use the weights with the DescrStatsW function.
             Defaults to True.
         numeric_only (bool, optional): Should the statistics be computed only on numeric columns?
@@ -801,7 +914,7 @@ def descriptive_stats(
         pd.DataFrame: Returns pd.DataFrame of the output (based on stat argument), for each of the columns in df.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             import numpy as np
             import pandas as pd
@@ -884,25 +997,22 @@ def descriptive_stats(
 
     """
     df = _assert_type(df, pd.DataFrame)
-    if formula is not None:
+    if formula is not None or (
+        not numeric_only and len(df.select_dtypes(np.number).columns) != len(df.columns)
+    ):
+        if weights is not None and len(weights) != len(df):
+            raise ValueError(
+                f"weights (w) and data (v) must have same number of rows, ({len(df)}, {len(weights)})"
+            )
         model_matrix_result = model_matrix(
             df, add_na=add_na, return_type="one", formula=formula
-        )["model_matrix"]
-        df = pd.DataFrame(model_matrix_result)
-    elif len(df.select_dtypes(np.number).columns) != len(df.columns):
-        # If we have non-numeric columns, and want faster results,
-        # then we can set numeric_only == True.
-        # This will skip the model_matrix computation for non-numeric variables.
-        if numeric_only:
-            # TODO: (p2) does this check takes a long time?
-            #       if it does - then maybe add an option of numeric_only = None
-            #       to just use df as is.
-            df = df.select_dtypes(include=[np.number])
-        else:
-            model_matrix_result = model_matrix(df, add_na=add_na, return_type="one")[
-                "model_matrix"
-            ]
-            df = pd.DataFrame(model_matrix_result)
+        )
+        sample_rows = _assert_type(model_matrix_result["sample_rows"], np.ndarray)
+        if weights is not None and sample_rows.shape[0] != len(df):
+            weights = pd.Series(weights).iloc[sample_rows]
+        df = _assert_type(model_matrix_result["model_matrix"], pd.DataFrame)
+    elif numeric_only:
+        df = df.select_dtypes(include=[np.number])
 
     if stat == "mean":
         return weighted_mean(df, weights, inf_rm=True).to_frame().transpose()
@@ -925,9 +1035,10 @@ def descriptive_stats(
             .transpose()
         )
 
-    # TODO: (p2) check which input DescrStatsW takes, not sure we need to run the next two lines.
+    # Match the positional pairing used by the other weighted statistics.
+    df = df.reset_index(drop=True)
     if weights is not None:
-        weights = pd.Series(weights)
+        weights = pd.Series(weights).reset_index(drop=True)
     # TODO: (p2) consider to remove the "weighted" argument, and just use
     #       whatever is passed to "weights" (if None, than make sure it's replaced with 1s)
     #  Fallback to statsmodels function
@@ -959,11 +1070,12 @@ def relative_frequency_table(
 
     Returns:
         pd.DataFrame: a pd.DataFrame with columns:
-            - `column`, the aggregation variable (named `category` if it is called `prop`), and,
-            -  'prop', the aggregated (weighted) proportion of rows from each group in 'column'.
+
+            - ``column``, the aggregation variable (named ``category`` if it is called ``prop``).
+            - ``prop``, the weighted proportion of rows from each group in ``column``.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
             from balance.stats_and_plots.weighted_stats import relative_frequency_table
             import pandas as pd
@@ -1022,6 +1134,6 @@ def _relative_frequencies(values: pd.Series, w: pd.Series | None) -> pd.Series:
         # Group totals can otherwise overflow even when all weights are finite.
         if largest_weight >= np.finfo(float).max / len(weights):
             _, exponent = np.frexp(largest_weight)
-            weights = np.ldexp(weights, -exponent)
+            weights = cast(pd.Series, np.ldexp(weights, -exponent))
     frequencies = weights.groupby(plot_data["category"], observed=True).sum()
     return (frequencies / sum(frequencies)).rename("prop")

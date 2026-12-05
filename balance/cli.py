@@ -13,6 +13,7 @@ import math
 from argparse import ArgumentParser, ArgumentTypeError, Namespace
 from functools import partial
 from numbers import Integral
+from os import PathLike
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Type
 
@@ -48,6 +49,24 @@ def _non_empty_str_arg(value: Any, arg_name: str) -> str:
 def _path_arg(value: Any, arg_name: str) -> Path:
     """Parse a path CLI argument and reject empty values."""
     return Path(_non_empty_str_arg(value, arg_name))
+
+
+def _same_output_destination(output: Any, diagnostics: Any) -> bool:
+    if output is diagnostics:
+        return True
+    if not isinstance(output, (str, PathLike)) or not isinstance(
+        diagnostics, (str, PathLike)
+    ):
+        return False
+
+    output_path = Path(output).resolve()
+    diagnostics_path = Path(diagnostics).resolve()
+    if output_path == diagnostics_path:
+        return True
+    try:
+        return output_path.samefile(diagnostics_path)
+    except FileNotFoundError:
+        return False
 
 
 def _supported_methods_help() -> str:
@@ -288,6 +307,7 @@ class BalanceCLI:
 
     Examples:
         .. code-block:: python
+
             from argparse import Namespace
 
             cli = BalanceCLI(Namespace(method="ipw"))
@@ -309,6 +329,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
 
                 cli = BalanceCLI(Namespace(method="ipw"))
@@ -344,6 +365,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
 
                 import pandas as pd
@@ -378,9 +400,9 @@ class BalanceCLI:
             keep_cols = self.keep_columns()
             if keep_cols is not None:
                 needed_columns.extend(keep_cols)
-        if self.has_keep_row_column():
-            # pyrefly: ignore [bad-argument-type]
-            needed_columns.append(self.keep_row_column())
+        keep_row_column = self.keep_row_column()
+        if keep_row_column is not None:
+            needed_columns.append(keep_row_column)
         if self.has_outcome_columns():
             outcome_columns = self.outcome_columns()
             if outcome_columns is not None:
@@ -413,6 +435,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(method="ipw")).method()
                 # 'ipw'
@@ -427,6 +450,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(sample_column="is_respondent")).sample_column()
                 # 'is_respondent'
@@ -441,6 +465,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(id_column="id")).id_column()
                 # 'id'
@@ -455,6 +480,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(weight_column="weight")).weight_column()
                 # 'weight'
@@ -469,6 +495,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(covariate_columns="x,y")).covariate_columns()
                 # ['x', 'y']
@@ -485,6 +512,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(
                     Namespace(covariate_columns_for_diagnostics="x,y")
@@ -506,6 +534,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(
                     Namespace(rows_to_keep_for_diagnostics="age >= 18")
@@ -522,6 +551,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(
                     Namespace(weights_impact_on_outcome_method="t_test")
@@ -541,6 +571,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(batch_columns="region")).has_batch_columns()
                 # True
@@ -555,6 +586,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(batch_columns="region,team")).batch_columns()
                 # ['region', 'team']
@@ -578,6 +610,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(keep_columns="id,weight")).has_keep_columns()
                 # True
@@ -598,6 +631,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(keep_columns="id,weight")).keep_columns()
                 # ['id', 'weight']
@@ -614,6 +648,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(keep_row_column="keep")).has_keep_row_column()
                 # True
@@ -628,6 +663,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(keep_row_column="keep")).keep_row_column()
                 # 'keep'
@@ -644,6 +680,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(outcome_columns="y")).has_outcome_columns()
                 # True
@@ -658,6 +695,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(outcome_columns="y,z")).outcome_columns()
                 # ['y', 'z']
@@ -677,6 +715,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(na_values="NULL, null")).na_values()
                 # ['NULL', 'null']
@@ -696,6 +735,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(na_values_columns="country")).na_values_columns()
                 # ['country']
@@ -713,6 +753,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(max_de=1.5)).max_de()
                 # 1.5
@@ -727,6 +768,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(lambda_min=1e-5)).lambda_min()
                 # 1e-05
@@ -741,6 +783,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(lambda_max=10.0)).lambda_max()
                 # 10.0
@@ -755,6 +798,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(num_lambdas=250)).num_lambdas()
                 # 250
@@ -771,6 +815,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(transformations="default")).transformations()
                 # 'default'
@@ -785,6 +830,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(formula="age + gender")).formula()
                 # 'age + gender'
@@ -799,6 +845,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(one_hot_encoding="False")).one_hot_encoding()
                 # False
@@ -813,6 +860,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(standardize_types="True")).standardize_types()
                 # True
@@ -827,6 +875,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 BalanceCLI(Namespace(weight_trimming_mean_ratio=20.0)).weight_trimming_mean_ratio()
                 # 20.0
@@ -849,6 +898,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 cli = BalanceCLI(
                     Namespace(ipw_logistic_regression_kwargs='{\"max_iter\": 100}')
@@ -881,6 +931,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 cli = BalanceCLI(
                     Namespace(ipw_logistic_regression_kwargs='{\"max_iter\": 100}')
@@ -904,6 +955,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 from argparse import Namespace
                 cli = BalanceCLI(Namespace(sample_column="is_respondent"))
@@ -957,6 +1009,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 from argparse import Namespace
 
@@ -1194,6 +1247,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 from argparse import Namespace
 
@@ -1238,6 +1292,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 import tempfile
                 from argparse import Namespace
@@ -1297,6 +1352,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 import tempfile
                 from argparse import Namespace
@@ -1338,8 +1394,12 @@ class BalanceCLI:
         Returns:
             None.
 
+        Raises:
+            ValueError: If both outputs share a destination.
+
         Examples:
             .. code-block:: python
+
                 import pandas as pd
                 from argparse import Namespace
                 from pathlib import Path
@@ -1356,17 +1416,25 @@ class BalanceCLI:
                 )
                 cli.write_outputs(output_df, diagnostics_df)
         """
-        # Write output
+        output_file = self.args.output_file
+        diagnostics_file = self.args.diagnostics_output_file
+        if diagnostics_file is not None and _same_output_destination(
+            output_file, diagnostics_file
+        ):
+            raise ValueError(
+                "--output_file and --diagnostics_output_file must refer to different files."
+            )
+
         output_df.to_csv(
-            path_or_buf=self.args.output_file,
+            path_or_buf=output_file,
             index=False,
             header=(not self.args.no_output_header),
             sep=self.args.sep_output_file,
         )
 
-        if self.args.diagnostics_output_file is not None:
+        if diagnostics_file is not None:
             diagnostics_df.to_csv(
-                path_or_buf=self.args.diagnostics_output_file,
+                path_or_buf=diagnostics_file,
                 index=False,
                 header=(not self.args.no_output_header),
                 sep=self.args.sep_diagnostics_output_file,
@@ -1380,6 +1448,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 cli = BalanceCLI(
                     Namespace(
@@ -1474,6 +1543,7 @@ class BalanceCLI:
 
         Examples:
             .. code-block:: python
+
                 from argparse import Namespace
                 cli = BalanceCLI(Namespace(method="ipw"))
                 callable(cli.main)
@@ -1645,6 +1715,7 @@ def add_arguments_to_parser(parser: ArgumentParser) -> ArgumentParser:
 
     Examples:
         .. code-block:: python
+
             from argparse import ArgumentParser
             parser = add_arguments_to_parser(ArgumentParser())
             isinstance(parser, ArgumentParser)
@@ -1963,6 +2034,7 @@ def make_parser() -> ArgumentParser:
 
     Examples:
         .. code-block:: python
+
             parser = make_parser()
             isinstance(parser, ArgumentParser)
             # True
@@ -1980,6 +2052,7 @@ def main() -> None:
 
     Examples:
         .. code-block:: python
+
             callable(main)
             # True
     """

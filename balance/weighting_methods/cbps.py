@@ -18,6 +18,7 @@ import statsmodels.api as sm
 from balance import adjustment as balance_adjustment, util as balance_util
 from balance.stats_and_plots.weights_stats import design_effect
 from balance.weighting_methods.ipw import _restore_dropped_rows
+from packaging.version import Version
 from scipy.sparse import csc_matrix
 from scipy.special import expit
 
@@ -413,6 +414,26 @@ def _reverse_svd_and_centralization(
     return beta_new
 
 
+def _constraint_tolerance(method: str, options: dict[str, Any] | None) -> float:
+    """Return the configured solver tolerance for constraint violations."""
+    if method.lower() == "cobyla":
+        # SciPy 1.16 switched COBYLA to PRIMA and reduced the default tolerance.
+        default = (
+            2e-4
+            if Version(scipy.__version__) < Version("1.16.0")
+            else np.sqrt(np.finfo(float).eps)
+        )
+        name = "catol"
+    else:
+        name, default = {
+            "slsqp": ("ftol", 1e-6),
+            "cobyqa": ("feasibility_tol", 1e-8),
+            "trust-constr": ("gtol", 1e-8),
+        }.get(method.lower(), ("feasibility_tol", 1e-8))
+    configured = (options or {}).get(name)
+    return float(default if configured is None else configured)
+
+
 def cbps(  # noqa
     sample_df: pd.DataFrame,
     sample_weights: pd.Series,
@@ -428,7 +449,7 @@ def cbps(  # noqa
     opt_method: str = "COBYLA",
     opt_opts: dict[str, Any] | None = None,
     weight_trimming_mean_ratio: None | float | int = 20,
-    weight_trimming_percentile: float | None = None,
+    weight_trimming_percentile: float | tuple[float, float] | None = None,
     random_seed: int = 2020,
     *args: Any,
     store_fit_metadata: bool = False,
@@ -462,10 +483,10 @@ def cbps(  # noqa
         balance_classes (bool, optional): whether to balance the sample and target size for running the model.
             True is preferable for imbalanced cases. Defaults to True.
         cbps_method (str, optional): method used for cbps. "over" fits an over-identified model that combines
-            the propensity score and covariate balancing conditions; "exact" fits a model that only c
-            ontains the covariate balancing conditions. Defaults to "over".
+            the propensity score and covariate balancing conditions. "exact" fits a model using only
+            the covariate balancing conditions. Defaults to "over".
         max_de (Optional[float], optional): upper bound for the design effect of the computed weights.
-            Default is None.
+            Must be finite and at least 1 when specified. Default is None.
         opt_method (str, optional): type of optimization solver. See :func:`scipy.optimize.minimize`
                    for other options. Defaults to "COBYLA".
         opt_opts (Optional[Dict], optional): A dictionary of solver options. Default is None. See :func:`scipy.optimize.minimize`
@@ -473,7 +494,7 @@ def cbps(  # noqa
         weight_trimming_mean_ratio (Union[None, float, int], optional): indicating the ratio from above according to which
             the weights are trimmed by mean(weights) * ratio. Defaults to 20.
             Set to None to use weight_trimming_percentile instead.
-        weight_trimming_percentile (Optional[float], optional): percentile limit(s) for winsorization
+        weight_trimming_percentile (float or (lower, upper) tuple, optional): percentile limit(s) for winsorization
             (see :func:`balance.adjustment.trim_weights`). Only one trimming option can be used,
             so passing it requires ``weight_trimming_mean_ratio=None``; otherwise a ValueError
             is raised. Defaults to None.
@@ -485,62 +506,60 @@ def cbps(  # noqa
             not provide one). Defaults to False.
 
     Raises:
-        Exception: _description_
-        Exception: _description_
-        Exception: _description_
-        Exception: _description_
+        ValueError: If constraints cannot be satisfied, trimming options conflict,
+            or row filtering leaves insufficient sample or target weight.
+        Exception: If the sample or target is empty, or the CBPS method is invalid.
 
     Returns:
-        Dict[str, Union[pd.Series, Dict]]: A dictionary includes:
-        "weight" --- The weights for the sample. Formula-omitted rows receive
+        dict: The ``weight`` entry contains the sample weights. Formula-omitted rows receive
             NaN weights at their original caller positions; raw-only
             ``na_action="drop"`` retains its historical compact return.
-        "model" -- dictionary with details about the fitted model:
-            X_matrix_columns, deviance, beta_optimal, balance_optimize_result,
-            gmm_optimize_result_glm_init, gmm_optimize_result_bal_init
-            It has the following shape:
-            "model": {
-                "method": "cbps",
-                "X_matrix_columns": X_matrix_columns_names,
-                "deviance": deviance,
-                "original_sum_weights": original_sum_weights,  # This can be used to reconstruct the propensity probablities
-                "beta_optimal": beta_opt,
-                "beta_init_glm": beta_0,  # The initial estimator by glm
-                "gmm_init": gmm_init,  # The rescaled initial estimator
-                # The following are the results of the optimizations
-                "rescale_initial_result": rescale_initial_result,
-                "balance_optimize_result": balance_optimize_result,
-                "gmm_optimize_result_glm_init": gmm_optimize_result_glm_init
-                if cbps_method == "over"
-                else None,
-                "gmm_optimize_result_bal_init": gmm_optimize_result_bal_init
-                if cbps_method == "over"
-                else None,
-            },
+            The ``model`` entry contains the model matrix columns, deviance,
+            fitted coefficients, original weight total for propensity
+            reconstruction, initial estimators, and optimization results.
+            The two GMM optimization results are ``None`` for the exact method.
+
+            .. code-block:: python
+
+                {
+                    "method": "cbps",
+                    "X_matrix_columns": X_matrix_columns_names,
+                    "deviance": deviance,
+                    "original_sum_weights": original_sum_weights,
+                    "beta_optimal": beta_opt,
+                    "beta_init_glm": beta_0,
+                    "gmm_init": gmm_init,
+                    "rescale_initial_result": rescale_initial_result,
+                    "balance_optimize_result": balance_optimize_result,
+                    "gmm_optimize_result_glm_init": gmm_optimize_result_glm_init,
+                    "gmm_optimize_result_bal_init": gmm_optimize_result_bal_init,
+                }
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.weighting_methods.cbps import cbps
-        sample_df = pd.DataFrame({"x": [0, 1, 0, 1]})
-        target_df = pd.DataFrame({"x": [0, 1, 0, 1]})
-        sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
-        target_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
-        result = cbps(
-            sample_df,
-            sample_weights,
-            target_df,
-            target_weights,
-            variables=["x"],
-            transformations=None,
-            balance_classes=False,
-        )
-        len(result["weight"]) == len(sample_df)
-        # True
+            import pandas as pd
+            from balance.weighting_methods.cbps import cbps
+            sample_df = pd.DataFrame({"x": [0, 1, 0, 1]})
+            target_df = pd.DataFrame({"x": [0, 1, 0, 1]})
+            sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
+            target_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
+            result = cbps(
+                sample_df,
+                sample_weights,
+                target_df,
+                target_weights,
+                variables=["x"],
+                transformations=None,
+                balance_classes=False,
+            )
+            len(result["weight"]) == len(sample_df)
+            # True
     """
 
     logger.info("Starting cbps function")
+    if max_de is not None and (not np.isfinite(max_de) or max_de < 1):
+        raise ValueError("CBPS max_de must be finite and at least 1.")
     balance_adjustment._check_single_trimming_option(
         "cbps", weight_trimming_mean_ratio, weight_trimming_percentile
     )
@@ -706,7 +725,7 @@ def cbps(  # noqa
             {
                 "type": "ineq",
                 "fun": lambda x: (
-                    max_de - compute_deff_from_beta(U, x, design_weights, in_pop)
+                    max_de - float(compute_deff_from_beta(U, x, design_weights, in_pop))
                 ),
             }
         ]
@@ -732,7 +751,7 @@ def cbps(  # noqa
         ),
         bounds=[(0.8, 1.1)],  # These are the bounds used in the R CBPS package
     )
-    if rescale_initial_result["success"] is np.bool_(False):
+    if not rescale_initial_result["success"]:
         logger.warning(
             f"Convergence of alpha_function has failed due to '{rescale_initial_result['message']}'"
         )
@@ -756,7 +775,7 @@ def cbps(  # noqa
         options=opt_opts,
         constraints=constraints,
     )
-    if balance_optimize_result["success"] is np.bool_(False):
+    if not balance_optimize_result["success"]:
         logger.warning(
             f"Convergence of bal_loss function has failed due to '{balance_optimize_result['message']}'"
         )
@@ -764,13 +783,20 @@ def cbps(  # noqa
 
     gmm_optimize_result_glm_init = None
     gmm_optimize_result_bal_init = None
+    constraint_failure = "Did not converge to a solution satisfying the constraints"
+    tolerance = (
+        _constraint_tolerance(opt_method, opt_opts) if max_de is not None else 0.0
+    )
+
+    def is_feasible(result: scipy.optimize.OptimizeResult) -> bool:
+        if max_de is None:
+            return result["success"] or constraint_failure not in result["message"]
+        deff = compute_deff_from_beta(U, result["x"], design_weights, in_pop)
+        return bool(np.isfinite(deff) and deff <= max_de + tolerance)
+
     if cbps_method == "exact":
-        if (
-            balance_optimize_result["success"] is np.bool_(False)
-            and "Did not converge to a solution satisfying the constraints"
-            in balance_optimize_result["message"]
-        ):
-            raise Exception("There is no solution satisfying the constraints.")
+        if not is_feasible(balance_optimize_result):
+            raise ValueError("There is no solution satisfying the constraints.")
         beta_opt = beta_balance
 
     # Step 3 - minimize gmm_loss from two starting points: beta_balance and gmm_init,
@@ -790,7 +816,7 @@ def cbps(  # noqa
             options=opt_opts,
             constraints=constraints,
         )
-        if gmm_optimize_result_glm_init["success"] is np.bool_(False):
+        if not gmm_optimize_result_glm_init["success"]:
             logger.warning(
                 f"Convergence of gmm_loss function with gmm_init start point has failed due to '{gmm_optimize_result_glm_init['message']}'"
             )
@@ -808,31 +834,19 @@ def cbps(  # noqa
             options=opt_opts,
             constraints=constraints,
         )
-        if gmm_optimize_result_bal_init["success"] is np.bool_(False):
+        if not gmm_optimize_result_bal_init["success"]:
             logger.warning(
                 f"Convergence of gmm_loss function with beta_balance start point has failed due to '{gmm_optimize_result_bal_init['message']}'"
             )
 
-        # If the constraints cannot be satisfied, exit the function
-        if (
-            gmm_optimize_result_glm_init["success"] is np.bool_(False)
-            and "Did not converge to a solution satisfying the constraints"
-            in gmm_optimize_result_glm_init["message"]
-            and gmm_optimize_result_bal_init["success"] is np.bool_(False)
-            and "Did not converge to a solution satisfying the constraints"
-            in gmm_optimize_result_bal_init["message"]
-        ):
-            raise Exception("There is no solution satisfying the constraints.")
-
-        # Choose beta that gives a smaller loss in GMM and that satisfy the constraints
-        if (
-            gmm_optimize_result_bal_init["fun"] < gmm_optimize_result_glm_init["fun"]
-            and "Did not converge to a solution satisfying the constraints"
-            not in gmm_optimize_result_bal_init["message"]
-        ):
-            beta_opt = gmm_optimize_result_bal_init["x"]
-        else:
-            beta_opt = gmm_optimize_result_glm_init["x"]
+        candidates = [
+            result
+            for result in (gmm_optimize_result_glm_init, gmm_optimize_result_bal_init)
+            if is_feasible(result)
+        ]
+        if not candidates:
+            raise ValueError("There is no solution satisfying the constraints.")
+        beta_opt = min(candidates, key=lambda result: result["fun"])["x"]
 
     else:
         raise Exception(f"cbps_method '{cbps_method}' is not a valid option")
@@ -855,8 +869,11 @@ def cbps(  # noqa
     )
 
     # trim weights
-    weights = balance_adjustment.trim_weights(
-        weights, weight_trimming_mean_ratio, weight_trimming_percentile
+    weights = balance_adjustment._trim_propensity_weights(
+        pd.Series(weights),
+        sample_weights.to_numpy() != 0,
+        weight_trimming_mean_ratio=weight_trimming_mean_ratio,
+        weight_trimming_percentile=weight_trimming_percentile,
     )
     # normalize to target size
     original_sum_weights = np.sum(weights)

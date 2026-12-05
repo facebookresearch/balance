@@ -508,12 +508,37 @@ class TestSampleFrameFromFrame(BalanceTestCase):
 
     def test_from_frame_preserves_exact_nullable_integer_weights(self) -> None:
         df = pd.DataFrame(
-            {"id": ["a", "b"], "weight": pd.array([2**53 + 1, 1], dtype="Int64")}
+            {
+                "id": ["a", "b"],
+                "x": [0.0, 1.0],
+                "weight": pd.array([2**53 + 1, 1], dtype="Int64"),
+            }
         )
 
         sample = SampleFrame.from_frame(df, id_column="id", weight_column="weight")
 
         pd.testing.assert_series_equal(sample.weight_series, df["weight"])
+        self.assertEqual(sample.covars().mean().loc["self", "x"], 1 / (2**53 + 2))
+
+    def test_from_frame_accepts_nullable_floating_point_weights(self) -> None:
+        for dtype in ("Float32", "Float64"):
+            for standardize_types in (False, True):
+                with self.subTest(dtype=dtype, standardize_types=standardize_types):
+                    df = pd.DataFrame(
+                        {
+                            "id": ["a", "b"],
+                            "x": [10.0, 20.0],
+                            "weight": pd.array([0.5, 1.5], dtype=dtype),
+                        }
+                    )
+                    sample = SampleFrame.from_frame(
+                        df,
+                        id_column="id",
+                        weight_column="weight",
+                        standardize_types=standardize_types,
+                    )
+                    pd.testing.assert_series_equal(sample.weight_series, df["weight"])
+                    self.assertEqual(sample.covars().mean().loc["self", "x"], 17.5)
 
     def test_from_frame_non_numeric_weight_raises(self) -> None:
         df = pd.DataFrame({"id": ["1", "2"], "x": [10, 20], "weight": ["a", "b"]})
@@ -1881,6 +1906,38 @@ class TestSampleFrameFitOutcomeModel(BalanceTestCase):
         sf.predict_outcomes(data=aligned, populate=True)
         assert sf.df_outcomes_hat is not None
         self.assertIn("happiness_hat", sf.df_outcomes_hat.columns)
+
+    def test_predict_outcomes_rejects_reordered_ids_with_matching_duplicate_index(
+        self,
+    ) -> None:
+        df = pd.DataFrame(
+            {
+                "id": ["a", "b", "c"],
+                "x": [10.0, 20.0, 30.0],
+                "y": [2.0, 6.0, 9.0],
+                "weight": [1.0, 1.0, 1.0],
+            },
+            index=[8, 8, 9],
+        )
+        sample = SampleFrame.from_frame(
+            df, id_column="id", weight_column="weight", outcome_columns="y"
+        )
+        sample.fit_outcome_model()
+        reordered = SampleFrame.from_frame(
+            df.iloc[[1, 0, 2]],
+            id_column="id",
+            weight_column="weight",
+            outcome_columns="y",
+        )
+        self.assertTrue(sample.df.index.equals(reordered.df.index))
+
+        with self.assertRaisesRegex(ValueError, "unit IDs in the same order"):
+            sample.predict_outcomes(data=reordered, populate=True)
+
+        self.assertIsNone(sample.df_outcomes_hat)
+        self.assertEqual(
+            len(sample.predict_outcomes(data=reordered, populate=False)), 3
+        )
 
     def test_binary_outcome_predict_proba(self) -> None:
         sf = self._make_sf(binary=True)

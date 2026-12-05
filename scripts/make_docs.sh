@@ -124,39 +124,57 @@ if [[ $ONLY_DOCUSAURUS == false ]]; then
   echo "Generating API reference via Sphinx"
   echo "-----------------------------------"
   cd sphinx || exit
-  make html
+  make html "SPHINXOPTS=${SPHINXOPTS:+$SPHINXOPTS }-W"
   cd .. || exit
 
   echo "--------------------------------------------"
   echo "Moving Sphinx artifacts to Docusaurus"
   echo "--------------------------------------------"
-  mkdir -p "website/static/api_reference/"
-  cp -r sphinx/_build/* website/static/api_reference/ || exit
+  api_reference="$website_dir/static/api_reference"
+  mkdir -p "$api_reference"
+  # Earlier builds copied Sphinx's cache into the public static directory.
+  if [[ -f "$api_reference/doctrees/environment.pickle" ]]; then
+    mv -- "$api_reference/doctrees" "$docs_backup/sphinx-doctrees"
+  fi
+  cp -r sphinx/_build/html "$api_reference/"
 
   echo "-----------------------------------"
   echo "Building tutorial HTML"
   echo "-----------------------------------"
   mkdir -p website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_quickstart.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_quickstart_cbps.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_quickstart_poststratify.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_quickstart_rake.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_transformations_and_formulas.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_ascii_plots.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_cli_tutorial.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/comparing_cbps_in_r_vs_python_using_sim_data.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_quickstart_new_api.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
-  jupyter nbconvert tutorials/balance_outcome_model.ipynb --execute --to html \
-    --output-dir website/static/html/tutorials
+  notebook_options=(
+    --execute --to html --output-dir website/static/html/tutorials
+    --template balance-lab "--TemplateExporter.extra_template_basedirs=$(pwd)/tutorials/_templates"
+  )
+  # Keep local notebook traffic on IPC when the installed ZeroMQ and the
+  # filesystem support it. The existing cleanup also removes socket files.
+  notebook_socket="$docs_backup/kernel"
+  if python - "$notebook_socket" >/dev/null 2>&1 <<'PY'
+import sys
+
+import zmq
+
+if not zmq.has("ipc"):
+    raise SystemExit(1)
+with zmq.Context() as context, context.socket(zmq.REP) as socket:
+    socket.bind(f"ipc://{sys.argv[1]}-probe")
+PY
+  then
+    notebook_options+=(--KernelManager.transport=ipc "--KernelManager.ip=$notebook_socket")
+  fi
+  for tutorial in \
+    balance_quickstart \
+    balance_quickstart_cbps \
+    balance_quickstart_poststratify \
+    balance_quickstart_rake \
+    balance_transformations_and_formulas \
+    balance_ascii_plots \
+    balance_cli_tutorial \
+    comparing_cbps_in_r_vs_python_using_sim_data \
+    balance_quickstart_new_api \
+    balance_outcome_model; do
+    jupyter nbconvert "tutorials/$tutorial.ipynb" "${notebook_options[@]}"
+  done
   # The balance_diff_diff_brfss tutorial requires the optional `diff_diff`
   # package (`pip install "balance[did]"`). Skip with a clear notice when
   # diff-diff is not installed so contributors running `make_docs.sh -n`
@@ -165,8 +183,7 @@ if [[ $ONLY_DOCUSAURUS == false ]]; then
   # the `[did]` extra (see `deploy-website.yml`'s install step and the
   # corresponding line in this file's docs-job in `build-and-test.yml`).
   if python -c "import diff_diff" >/dev/null 2>&1; then
-    jupyter nbconvert tutorials/balance_diff_diff_brfss.ipynb --execute --to html \
-      --output-dir website/static/html/tutorials
+    jupyter nbconvert tutorials/balance_diff_diff_brfss.ipynb "${notebook_options[@]}"
   else
     echo "Skipping tutorials/balance_diff_diff_brfss.ipynb: optional dependency 'diff_diff' is not installed. Install the 'did' extra to build this tutorial: pip install \"balance[did]\""
   fi
@@ -176,7 +193,7 @@ echo "-----------------------------------"
 echo "Getting Docusaurus deps"
 echo "-----------------------------------"
 cd website || exit
-yarn
+yarn install --frozen-lockfile
 
 echo "-----------------------------------"
 echo "Building static Docusaurus site"

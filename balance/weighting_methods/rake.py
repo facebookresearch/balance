@@ -155,6 +155,11 @@ def _rake_level_labels(series: pd.Series) -> pd.Series:
     return series.astype(str)
 
 
+def _rake_escaped_level_labels(series: pd.Series) -> pd.Series:
+    labels = _rake_level_labels(series).map(balance_adjustment._escape_cell_literal)
+    return labels.where(series.notna(), balance_adjustment._CELL_MISSING_LABEL)
+
+
 # Inner category-label keys below are typed ``Any`` rather than ``Hashable``:
 # ``Mapping``'s key type is invariant, so ``Mapping[Hashable, float]`` rejects the
 # ordinary ``dict[str, float]`` / ``dict[int, float]`` arguments callers pass.
@@ -411,123 +416,114 @@ def rake(
 
     Returns weights normalised to sum of target weights
 
-    Arguments:
-    sample_df --- (pandas dataframe) a dataframe representing the sample.
-    sample_weights --- (pandas series) design weights for sample.
-    target_df ---  (pandas dataframe or None) a dataframe representing the target.
-                   Required together with target_weights, unless target_margins
-                   is provided instead, in which case pass None.
-    target_weights --- (pandas series or None) design weights for target.
-                       Required together with target_df, unless target_margins
-                       is provided instead, in which case pass None.
-    target_margins --- (mapping, optional, keyword-only) known target marginal
-                       totals by variable and category. Each inner dictionary
-                       maps category labels to non-negative target weights,
-                       and every variable must sum to the same positive total.
-                       Pass ``target_df=None`` and ``target_weights=None``;
-                       the margins are realized into a synthetic target frame.
-    target_margins_max_length --- (int, optional, keyword-only) maximum number
-                                  of synthetic target rows, including zero-weight
-                                  rows retaining explicit zero-total categories.
-    variables ---  (list of strings) list of variables to include in the model.
-                   If None all joint variables of sample_df and target_df are used.
-    transformations --- (dict) what transformations to apply to data before fitting the model.
-                               Default is "default" (see apply_transformations function).
-    na_action --- (string) what to do with NAs. Default is "add_indicator", which adds NaN as a
-                  group (called "__NaN__") for each weighting variable (post-transformation);
-                  "drop" removes rows with any missing values on any variable from both sample
-                  and target.
-    max_iteration --- (int) maximum number of iterations for iterative proportional fitting algorithm
-    convergence_rate --- (float) convergence criteria; the maximum difference in proportions between
-                          sample and target marginal distribution on any covariate in order
-                          for algorithm to converge.
-    rate_tolerance --- (float) stopping criterion; if the convergence rate does not move more
-                               than this amount, the algorithm stops. It is reported as
-                               converged only if the final convergence rate is at most
-                               ``convergence_rate``; otherwise ``converged`` is 0 and a
-                               warning is logged.
-    weight_trimming_mean_ratio --- (float, int, optional) upper bound for weights expressed as a
-                                   multiple of the mean weight. Delegated to
-                                   :func:`balance.adjustment.trim_weights`.
-    weight_trimming_percentile --- (float or (lower, upper) tuple, optional) percentile limit(s) for winsorisation.
-                                   Delegated to :func:`balance.adjustment.trim_weights`.
-    keep_sum_of_weights --- (bool, optional) preserve the sum of weights during trimming before
-                            rescaling to the target total. Defaults to True.
-    store_fit_metadata --- (bool, optional, keyword-only)
-                           when True, persist fit-time artifacts in
-                           ``model`` for `BalanceFrame.predict_weights()`
-                           replay/transfer workflows. Defaults to False.
+    Args:
+        sample_df (pd.DataFrame): DataFrame representing the sample.
+        sample_weights (pd.Series): Design weights for the sample.
+        target_df (pd.DataFrame or None): DataFrame representing the target.
+            Required with ``target_weights`` unless ``target_margins`` is provided.
+        target_weights (pd.Series or None): Design weights for the target.
+            Required with ``target_df`` unless ``target_margins`` is provided.
+        target_margins (mapping, optional): Known target marginal totals by variable
+            and category. Each inner mapping assigns non-negative weights to
+            categories, and each variable must sum to the same positive total.
+            Pass ``target_df=None`` and ``target_weights=None`` to realize these
+            margins into a synthetic target frame. Keyword-only.
+        target_margins_max_length (int, optional): Maximum number of synthetic
+            target rows, including zero-weight rows for explicit zero-total
+            categories. Keyword-only.
+        variables (list of str or None): Model variables. The default uses all
+            variables common to the sample and target.
+        transformations (dict, str, or None): Transformations applied before
+            fitting. Defaults to ``"default"``. See
+            :func:`balance.adjustment.apply_transformations`.
+        na_action (str): Missing-value handling after transformation.
+            The default ``"add_indicator"`` groups missing values using the
+            ``"__NaN__"`` label. Use ``"drop"`` to omit rows with any missing
+            weighting variable from the sample and target.
+        max_iteration (int): Maximum number of iterative proportional fitting steps.
+        convergence_rate (float): Maximum proportional marginal deviation
+            that qualifies as convergence.
+        rate_tolerance (float): Stop when the change in convergence rate falls
+            within this tolerance. If the final rate exceeds
+            ``convergence_rate``, ``converged`` is 0 and a warning is logged.
+        weight_trimming_mean_ratio (float or int, optional): Upper bound as a
+            multiple of the mean weight. See :func:`balance.adjustment.trim_weights`.
+        weight_trimming_percentile (float or tuple, optional): Percentile
+            limits for winsorization. See :func:`balance.adjustment.trim_weights`.
+        keep_sum_of_weights (bool, optional): Preserve total weight during
+            trimming before rescaling to the target total. Defaults to True.
+        store_fit_metadata (bool, optional): Persist fit-time artifacts for
+            :meth:`balance.balance_frame.BalanceFrame.predict_weights`.
+            Keyword-only. Defaults to False.
 
     Returns:
-    A dictionary including:
-    "weight" --- The weights for the sample.
-    "model" --- parameters of the model: iterations (dataframe with iteration numbers and
-                convergence rate information at all steps), converged (Flag with the output
-                status: 0 for failure and 1 for success).
-                When ``store_fit_metadata=True`` it also includes fit-time
-                artifacts for ``BalanceFrame.predict_weights()`` reconstruction.
+        dict: The ``weight`` entry contains the sample weights. The ``model``
+            entry contains an ``iterations`` DataFrame with iteration numbers
+            and convergence rates, plus a ``converged`` flag of 0 for failure
+            or 1 for success. With ``store_fit_metadata=True``, ``model`` also
+            contains the artifacts needed to reconstruct the weights.
 
     Notes:
-    When exactly one adjustment variable is selected (either explicitly via
-    ``variables=[...]`` or implicitly because only one common variable exists),
-    this function delegates to :func:`balance.weighting_methods.poststratify.poststratify`.
-    In that fallback path, the returned model metadata records
-    ``method='poststratify'`` and the returned weight series is renamed to
-    ``rake_weight`` for API consistency. Because
-    ``BalanceFrame.predict_weights(data=...)`` dispatches by
-    ``model['method']``, delegated fits follow poststratify's transfer-scoring
-    capabilities/limitations rather than rake's.
+        When exactly one adjustment variable is selected (either explicitly via
+        ``variables=[...]`` or implicitly because only one common variable exists),
+        this function delegates to :func:`balance.weighting_methods.poststratify.poststratify`.
+        In that fallback path, the returned model metadata records
+        ``method='poststratify'`` and the returned weight series is renamed to
+        ``rake_weight`` for API consistency. Because
+        ``BalanceFrame.predict_weights(data=...)`` dispatches by
+        ``model['method']``, delegated fits follow poststratify's transfer-scoring
+        capabilities/limitations rather than rake's.
 
-    ``BalanceFrame.predict_weights()`` for rake reuses the fitted cell-ratio
-    surface from this function (effectively ``m_fit / m_sample`` per joint
-    cell) and applies it to design weights in the scoring sample. This is
-    exact in-place replay (same sample rows as fit), but for ``data=...`` it is
-    a transfer operation whose validity depends on the new sample having a
-    similar joint distribution over rake variables as the training sample.
-    If the joint distribution diverges, transferred rake weights can fail to
-    recover target marginals even though the same fitted model artifacts are
-    used. In that case, re-fit rake on the new sample against the same target.
-    For this reason, balance emits an unconditional warning on transferred
-    scoring (``predict_weights(data=...)``) when the fit is otherwise
-    replayable, and raises for known unreplayable cases — currently
-    ``transformations='default'`` and explicit dicts containing the known
-    data-dependent helpers (``quantize``, ``fct_lump``).
+        ``BalanceFrame.predict_weights()`` for rake reuses the fitted cell-ratio
+        surface from this function (effectively ``m_fit / m_sample`` per joint
+        cell) and applies it to design weights in the scoring sample. This is
+        exact in-place replay (same sample rows as fit), but for ``data=...`` it is
+        a transfer operation whose validity depends on the new sample having a
+        similar joint distribution over rake variables as the training sample.
+        If the joint distribution diverges, transferred rake weights can fail to
+        recover target marginals even though the same fitted model artifacts are
+        used. In that case, re-fit rake on the new sample against the same target.
+        For this reason, balance emits an unconditional warning on transferred
+        scoring (``predict_weights(data=...)``) when the fit is otherwise
+        replayable, and raises for known unreplayable cases — currently
+        ``transformations='default'`` and explicit dicts containing the known
+        data-dependent helpers (``quantize``, ``fct_lump``).
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import pandas as pd
-        from balance.weighting_methods.rake import rake
-        sample_df = pd.DataFrame({"x": ["a", "b"]})
-        target_df = pd.DataFrame({"x": ["a", "b"]})
-        sample_weights = pd.Series([1.0, 1.0])
-        target_weights = pd.Series([1.0, 1.0])
-        result = rake(sample_df, sample_weights, target_df, target_weights, variables=["x"])
-        result["weight"].tolist()
-        # [1.0, 1.0]
+            import pandas as pd
+            from balance.weighting_methods.rake import rake
+            sample_df = pd.DataFrame({"x": ["a", "b"]})
+            target_df = pd.DataFrame({"x": ["a", "b"]})
+            sample_weights = pd.Series([1.0, 1.0])
+            target_weights = pd.Series([1.0, 1.0])
+            result = rake(sample_df, sample_weights, target_df, target_weights, variables=["x"])
+            result["weight"].tolist()
+            # [1.0, 1.0]
 
-        # The same API can fit from known marginal target totals without a
-        # row-level target frame. All variables in target_margins must sum to
-        # the same total target weight.
-        sample_df = pd.DataFrame(
-            {
-                "gender": ["Female", "Male", "Male", "Female"],
-                "age_group": ["18-24", "18-24", "25-34", "45+"],
-            }
-        )
-        sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
-        result = rake(
-            sample_df,
-            sample_weights,
-            target_df=None,
-            target_weights=None,
-            target_margins={
-                "gender": {"Female": 60.0, "Male": 40.0},
-                "age_group": {"18-24": 50.0, "25-34": 25.0, "45+": 25.0},
-            },
-        )
-        round(float(result["weight"].sum()), 6)
-        # 100.0
+            # The same API can fit from known marginal target totals without a
+            # row-level target frame. All variables in target_margins must sum to
+            # the same total target weight.
+            sample_df = pd.DataFrame(
+                {
+                    "gender": ["Female", "Male", "Male", "Female"],
+                    "age_group": ["18-24", "18-24", "25-34", "45+"],
+                }
+            )
+            sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
+            result = rake(
+                sample_df,
+                sample_weights,
+                target_df=None,
+                target_weights=None,
+                target_margins={
+                    "gender": {"Female": 60.0, "Male": 40.0},
+                    "age_group": {"18-24": 50.0, "25-34": 25.0, "45+": 25.0},
+                },
+            )
+            round(float(result["weight"].sum()), 6)
+            # 100.0
     """
     balance_util._check_weighting_methods_input(sample_df, sample_weights, "sample")
     target_df, target_weights = _resolve_target_inputs(
@@ -641,32 +637,29 @@ def rake(
         if na_action == "drop"
         else None
     )
-    sample_df, sample_weights, target_df, target_weights = (
-        balance_util._apply_na_action_to_frame_pair(
-            sample_df,
-            sample_weights,
-            target_df,
-            target_weights,
-            na_action,
+    if na_action != "add_indicator":
+        sample_df, sample_weights, target_df, target_weights = (
+            balance_util._apply_na_action_to_frame_pair(
+                sample_df,
+                sample_weights,
+                target_df,
+                target_weights,
+                na_action,
+            )
         )
-    )
 
-    # Alphabetize variables to ensure consistency across covariate order
-    # (ipfn algorithm is iterative and variable order can matter on the margins)
-    alphabetized_variables = list(variables)
-    alphabetized_variables.sort()
+    # Transformations can drop or add variables. Keep IPF's margin order stable.
+    alphabetized_variables = sorted(sample_df.columns)
 
     logger.debug(
         f"Alphabetized variable order is as follows: {alphabetized_variables}."
     )
 
-    # Cast all data types as string to be explicit about each unique value
-    # being its own group and to handle that `fillna()` above creates
-    # series of type Object, which won't work for the ipfn script
+    # IPF uses string labels. Encode literal and imputed missing levels separately.
     categories = []
     for variable in alphabetized_variables:
-        target_df[variable] = _rake_level_labels(target_df[variable])
-        sample_df[variable] = _rake_level_labels(sample_df[variable])
+        target_df[variable] = _rake_escaped_level_labels(target_df[variable])
+        sample_df[variable] = _rake_escaped_level_labels(sample_df[variable])
 
         sample_var_set = set(sample_df[variable].unique())
         target_var_set = set(target_df[variable].unique())
@@ -689,11 +682,8 @@ def rake(
         f"Final covariates and levels that will be used in raking: {dict(zip(alphabetized_variables, categories))}."
     )
 
-    target_df = target_df.assign(weight=target_weights)
-    sample_df = sample_df.assign(weight=sample_weights)
-
-    sample_sum_weights = sample_df["weight"].sum()
-    target_sum_weights = target_df["weight"].sum()
+    sample_sum_weights = sample_weights.sum()
+    target_sum_weights = target_weights.sum()
     if not all(
         np.isfinite(total) and total > 0
         for total in (sample_sum_weights, target_sum_weights)
@@ -705,7 +695,16 @@ def rake(
     # Calculate {# covariates}-dimensional array representation of the sample
     # for the ipfn algorithm
 
-    grouped_sample_series = sample_df.groupby(alphabetized_variables)["weight"].sum()
+    # The sample weights and covariates share row order, including duplicate
+    # labels. Index groupers match by position without reserving a column name.
+    groupers = [pd.Index(sample_df[col]) for col in alphabetized_variables]
+    grouped_sample_series = sample_weights.groupby(groupers).sum()
+    if not isinstance(grouped_sample_series.index, pd.MultiIndex):
+        # A single transformed covariate gives groupby a plain Index. Match
+        # the joint index used for lookup even when only one level remains.
+        grouped_sample_series.index = pd.MultiIndex.from_arrays(
+            [grouped_sample_series.index], names=alphabetized_variables
+        )
     index = pd.MultiIndex.from_product(categories, names=alphabetized_variables)
     grouped_sample_full = grouped_sample_series.reindex(index, fill_value=0)
     m_sample = grouped_sample_full.to_numpy().reshape([len(c) for c in categories])
@@ -715,12 +714,18 @@ def rake(
     ipf_target_margins = []
     for col, cats in zip(alphabetized_variables, categories):
         sums = (
-            target_df.groupby(col)["weight"].sum()
-            / target_sum_weights
-            * sample_sum_weights
+            target_weights.groupby(pd.Index(target_df[col]))
+            .sum()
+            .reindex(cats, fill_value=0)
         )
-        sums = sums.reindex(cats, fill_value=0)
-        ipf_target_margins.append(sums.values)
+        # Each margin must have the same total after excluding target-only levels.
+        supported_total = sums.sum()
+        if not np.isfinite(supported_total) or supported_total <= 0:
+            raise ValueError(
+                f"Rake requires positive target weight on levels of '{col}' "
+                "present in the sample."
+            )
+        ipf_target_margins.append((sums / supported_total * sample_sum_weights).values)
 
     logger.debug(
         "Raking algorithm running following settings: "
@@ -760,19 +765,15 @@ def rake(
     sample_cells = pd.MultiIndex.from_frame(sample_df[alphabetized_variables])
     cell_fit = pd.Series(m_fit.flatten(), index=index).reindex(sample_cells).to_numpy()
     cell_sample_total = grouped_sample_full.reindex(sample_cells).to_numpy(dtype=float)
-    design_weights = sample_df["weight"].to_numpy(dtype=float)
+    design_weights = sample_weights.to_numpy(dtype=float)
     if np.any((cell_sample_total == 0) & (design_weights != 0)):
         raise ValueError(
             "Rake encountered nonzero weights in a cell with zero sample mass."
         )
-    design_share = np.divide(
-        design_weights,
-        cell_sample_total,
-        out=np.zeros_like(design_weights),
-        where=cell_sample_total != 0,
-    )
     raked_weight = pd.Series(
-        cell_fit * design_share,
+        balance_adjustment._apply_weight_ratios(
+            cell_fit, design_weights, cell_sample_total
+        ),
         index=sample_df.index,
         name="rake_weight",
     )
@@ -801,6 +802,7 @@ def rake(
                 "variables": alphabetized_variables,
                 "variables_before_transformations": list(variables),
                 "categories": categories,
+                "escaped_cell_labels": True,
                 "m_fit": m_fit,
                 "m_sample": m_sample,
                 "na_action": na_action,
@@ -980,8 +982,10 @@ def _apply_rake_predict_na_action(
     target_df: pd.DataFrame,
     target_weights: pd.Series,
     na_action: str,
+    escaped_cell_labels: bool,
 ) -> Tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series | None]:
     """Apply rake's stored NA policy to scoring frames."""
+    label = _rake_escaped_level_labels if escaped_cell_labels else _rake_level_labels
     if na_action == "drop":
         if len(sample_weights) != len(sample_df):
             keep = np.asarray(sample_df.notna().all(axis=1), dtype=bool)
@@ -1005,14 +1009,19 @@ def _apply_rake_predict_na_action(
             target_df, target_weights, "target"
         )
         return (
-            balance_util._assert_type(
-                sample_clean.apply(_rake_level_labels), pd.DataFrame
-            ),
+            balance_util._assert_type(sample_clean.apply(label), pd.DataFrame),
             sample_weights_clean,
             target_clean,
             dropped_target_weights,
         )
     if na_action == "add_indicator":
+        if escaped_cell_labels:
+            return (
+                balance_util._assert_type(sample_df.apply(label), pd.DataFrame),
+                sample_weights,
+                target_df,
+                None,
+            )
         sample_clean = pd.DataFrame(_safe_fillna_and_infer(sample_df, "__NaN__"))
         target_clean = pd.DataFrame(_safe_fillna_and_infer(target_df, "__NaN__"))
         return (
@@ -1105,9 +1114,26 @@ def _predict_weights_from_model(
     sample_weights = _resolve_rake_sample_weights(
         model, sample_weights_full, metadata.na_action, is_transfer
     )
+    escaped_cell_labels = bool(model.get("escaped_cell_labels", False))
+    if metadata.na_action == "add_indicator" and not escaped_cell_labels:
+        balance_adjustment._reject_ambiguous_legacy_cells(
+            sample_df,
+            target_df,
+            [
+                variable
+                for variable, categories in zip(metadata.variables, metadata.categories)
+                if balance_adjustment._CELL_MISSING_LABEL in categories
+            ],
+            is_transfer,
+        )
     sample_df, sample_weights, target_df, dropped_target_weights = (
         _apply_rake_predict_na_action(
-            sample_df, sample_weights, target_df, target_weights, metadata.na_action
+            sample_df,
+            sample_weights,
+            target_df,
+            target_weights,
+            metadata.na_action,
+            escaped_cell_labels,
         )
     )
     code_index = _rake_predict_code_index(
@@ -1144,14 +1170,10 @@ def _predict_weights_from_model(
             "zero fit-time sample mass (m_sample==0). Re-fit rake on data with "
             "compatible joint support."
         )
-    cell_ratios = np.divide(
-        m_fit_at_cells,
-        m_sample_at_cells,
-        out=np.zeros_like(design_weights),
-        where=m_sample_at_cells != 0,
-    )
     raw = pd.Series(
-        design_weights * cell_ratios,
+        balance_adjustment._apply_weight_ratios(
+            m_fit_at_cells, design_weights, m_sample_at_cells
+        ),
         index=sample_weights.index,
         dtype=float,
     )
@@ -1508,14 +1530,14 @@ def prepare_marginal_dist_for_raking(
         An additional "id" column is added with integer values as row identifiers.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        from balance.weighting_methods.rake import prepare_marginal_dist_for_raking
-        df = prepare_marginal_dist_for_raking(
-            {"A": {"a": 0.5, "b": 0.5}, "B": {"x": 0.2, "y": 0.8}}
-        )
-        df.columns.tolist()
-        # ['A', 'B', 'id']
+            from balance.weighting_methods.rake import prepare_marginal_dist_for_raking
+            df = prepare_marginal_dist_for_raking(
+                {"A": {"a": 0.5, "b": 0.5}, "B": {"x": 0.2, "y": 0.8}}
+            )
+            df.columns.tolist()
+            # ['A', 'B', 'id']
     """
     target_dict_from_marginals = _realize_dicts_of_proportions(
         dict_of_dicts, max_length=max_length

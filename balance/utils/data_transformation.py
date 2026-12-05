@@ -11,7 +11,7 @@ import logging
 import re
 import warnings
 from itertools import combinations
-from typing import Any, List, Tuple
+from typing import Any, Collection, List, Mapping, Tuple
 
 import numpy as np
 import pandas as pd
@@ -87,7 +87,12 @@ def _apply_na_action_to_frame_pair(
 
 
 def add_na_indicator(
-    df: pd.DataFrame, replace_val_obj: str = "_NA", replace_val_num: int = 0
+    df: pd.DataFrame,
+    replace_val_obj: str = "_NA",
+    replace_val_num: int = 0,
+    *,
+    unfilled_columns: Collection[str] = (),
+    categorical_na_markers: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     """If a column in the DataFrame contains NAs, replace these with 0 for
     numerical columns or "_NA" for non-numerical columns,
@@ -97,6 +102,9 @@ def add_na_indicator(
         df (pd.DataFrame): The input DataFrame
         replace_val_obj (str, optional): The value to put instead of nulls for object columns. Defaults to "_NA".
         replace_val_num (int, optional): The value to put instead of nulls for numeric columns. Defaults to 0.
+        unfilled_columns: Columns whose missing values remain for a native learner.
+            Indicators are still added for these columns.
+        categorical_na_markers: Optional fitted replacement labels by column.
 
     Raises:
         Exception: Can't add NA indicator to DataFrame which contains columns which start with '_is_na_'
@@ -124,20 +132,28 @@ def add_na_indicator(
     )
 
     for c in list(na_cols):
-        if replace_val_obj in set(df[c]):
+        if c in unfilled_columns:
+            continue
+        marker = (categorical_na_markers or {}).get(c, replace_val_obj)
+        if marker in set(df[c]):
             raise ValueError(
-                f"Can't add NA indicator to columns containing NAs and the value '{replace_val_obj}', "
+                f"Can't add NA indicator to columns containing NAs and the value '{marker}', "
                 f"i.e. column: {c}"
             )
         if c in categorical_cols or c in non_numeric_cols:
-            df[c] = _safe_fillna_and_infer(df[c], replace_val_obj)
+            df[c] = _safe_fillna_and_infer(df[c], marker)
         else:
             df[c] = _safe_fillna_and_infer(df[c], replace_val_num)
 
     return pd.concat((df, na_indicators), axis=1)
 
 
-def add_na_indicator_to_combined(df: pd.DataFrame) -> pd.DataFrame:
+def add_na_indicator_to_combined(
+    df: pd.DataFrame,
+    *,
+    unfilled_columns: Collection[str] = (),
+    categorical_na_markers: Mapping[str, str] | None = None,
+) -> pd.DataFrame:
     """Add NA indicator columns to a DataFrame, handling pre-existing ``_is_na_*`` columns.
 
     :func:`add_na_indicator` raises when the input already contains columns whose
@@ -148,6 +164,9 @@ def add_na_indicator_to_combined(df: pd.DataFrame) -> pd.DataFrame:
     Args:
         df (pd.DataFrame): The input DataFrame, which may or may not already
             contain ``_is_na_*`` columns.
+        unfilled_columns: Columns to mark with indicators while leaving their
+            missing values for a native learner.
+        categorical_na_markers: Optional fitted replacement labels by column.
 
     Returns:
         pd.DataFrame: The DataFrame with NA indicator columns added for every
@@ -182,10 +201,18 @@ def add_na_indicator_to_combined(df: pd.DataFrame) -> pd.DataFrame:
         if isinstance(col, str) and col.startswith(NA_INDICATOR_PREFIX)
     ]
     if not existing_indicator_cols:
-        return add_na_indicator(df)
+        return add_na_indicator(
+            df,
+            unfilled_columns=unfilled_columns,
+            categorical_na_markers=categorical_na_markers,
+        )
 
     base_cols = [col for col in df.columns if col not in existing_indicator_cols]
-    combined_base = add_na_indicator(df[base_cols])
+    combined_base = add_na_indicator(
+        df[base_cols],
+        unfilled_columns=unfilled_columns,
+        categorical_na_markers=categorical_na_markers,
+    )
     # add_na_indicator will create "_is_na_<col>" for every base column that has
     # NAs.  If the input already carried a matching indicator (e.g. "_is_na_foo"
     # exists and "foo" still has NAs), the newly created column would clash with
@@ -355,11 +382,12 @@ def row_pairwise_diffs(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: DataFrame with differences between all combinations of rows
     """
-    c = combinations(sorted(df.index), 2)
+    positions = sorted(range(len(df)), key=df.index.__getitem__)
     diffs = []
-    for j, i in c:
-        d = df.loc[i] - df.loc[j]
-        d = d.to_frame().transpose().assign(source=f"{i} - {j}").set_index("source")
+    for j, i in combinations(positions, 2):
+        d = df.iloc[i] - df.iloc[j]
+        source = f"{df.index[i]} - {df.index[j]}"
+        d = d.to_frame().transpose().assign(source=source).set_index("source")
         diffs.append(d)
     return pd.concat([df] + diffs)
 

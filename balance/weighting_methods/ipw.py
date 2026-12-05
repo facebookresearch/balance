@@ -113,7 +113,7 @@ def link_transform(pred: np.ndarray) -> np.ndarray:
     """
     pred = np.asarray(pred, dtype=float)
     # Clip probabilities to avoid dividing by zero or taking log of zero
-    eps = np.finfo(float).eps
+    eps = float(np.finfo(float).eps)
     pred = np.clip(pred, eps, 1 - eps)
     return np.log(pred / (1 - pred))
 
@@ -287,7 +287,7 @@ def weights_from_link(
     sample_weights: pd.Series,
     target_weights: pd.Series,
     weight_trimming_mean_ratio: None | float | int = None,
-    weight_trimming_percentile: float | None = None,
+    weight_trimming_percentile: float | tuple[float, float] | None = None,
     keep_sum_of_weights: bool = True,
 ) -> pd.Series:
     """Convert link predictions to weights, trim them, and normalize to the target total.
@@ -300,7 +300,7 @@ def weights_from_link(
         sample_weights (pd.Series): vector of sample weights
         target_weights (pd.Series): vector of sample weights
         weight_trimming_mean_ratio (Union[None, float, int], optional): to be used in :func:`trim_weights`. Defaults to None.
-        weight_trimming_percentile (Optional[float], optional): to be used in :func:`trim_weights`. Defaults to None.
+        weight_trimming_percentile (float or (lower, upper) tuple, optional): to be used in :func:`trim_weights`. Defaults to None.
         keep_sum_of_weights (bool, optional): to be used in :func:`trim_weights`. Defaults to True.
 
     Returns:
@@ -352,10 +352,11 @@ def weights_from_link(
         # Final target normalization supersedes preservation of this sum.
         keep_sum_of_weights = False
 
-    return balance_adjustment.trim_weights(
+    return balance_adjustment._trim_propensity_weights(
         weights,
-        weight_trimming_mean_ratio,
-        weight_trimming_percentile,
+        sample_values != 0,
+        weight_trimming_mean_ratio=weight_trimming_mean_ratio,
+        weight_trimming_percentile=weight_trimming_percentile,
         keep_sum_of_weights=keep_sum_of_weights,
         target_sum_weights=target_total,
     )
@@ -399,52 +400,53 @@ def choose_regularization(
         n_asmd_candidates (int, optional): number of candidates for grid search.. Defaults to 10.
 
     Returns:
-        Dict[str, Any]: Dict of the value of the chosen lambda, the value of trimming, model description.
-            Shape is
-                {
-                    "best": {"s": best.s.values, "trim": best.trim.values[0]},
-                    "perf": all_perf,
-                }
+        dict: The ``best`` entry contains the selected regularization index
+            (``s_index``) and trimming level (``trim``). The ``perf`` entry is
+            a DataFrame with the evaluated candidates and model performance.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import numpy as np
-        import pandas as pd
-        from balance.weighting_methods.ipw import choose_regularization
-        links = [np.zeros(2)]
-        lambdas = np.array([1.0])
-        sample_df = pd.DataFrame({"x": [0, 1]})
-        target_df = pd.DataFrame({"x": [0, 1]})
-        sample_weights = pd.Series([1.0, 1.0])
-        target_weights = pd.Series([1.0, 1.0])
-        result = choose_regularization(
-            links,
-            lambdas,
-            sample_df,
-            target_df,
-            sample_weights,
-            target_weights,
-            False,
-            max_de=2.0,
-            trim_options=(1.0,),
-            n_asmd_candidates=1,
-        )
-        sorted(result.keys())
-        # ['best', 'perf']
+            import numpy as np
+            import pandas as pd
+            from balance.weighting_methods.ipw import choose_regularization
+            links = [np.zeros(2)]
+            lambdas = np.array([1.0])
+            sample_df = pd.DataFrame({"x": [0, 1]})
+            target_df = pd.DataFrame({"x": [0, 1]})
+            sample_weights = pd.Series([1.0, 1.0])
+            target_weights = pd.Series([1.0, 1.0])
+            result = choose_regularization(
+                links,
+                lambdas,
+                sample_df,
+                target_df,
+                sample_weights,
+                target_weights,
+                False,
+                max_de=2.0,
+                trim_options=(1.0,),
+                n_asmd_candidates=1,
+            )
+            sorted(result.keys())
+            # ['best', 'perf']
     """
 
     logger.info("Starting choosing regularisation parameters")
-    # get all non-null links
-    links = [link for link in links if link is not None]
+    fitted_links = {i: link for i, link in enumerate(links) if link is not None}
+    if not fitted_links or not trim_options:
+        raise ValueError(
+            "IPW regularization requires a fitted model and at least one trimming option."
+        )
+    if n_asmd_candidates < 1:
+        raise ValueError("n_asmd_candidates must be positive.")
 
     # Grid search over regularisation parameter and weight trimming
     # First calculates design effects for all combinations, because this is cheap
     all_perf = []
     for wr in trim_options:
-        for i in range(len(links)):
+        for i, link in fitted_links.items():
             s = lambdas[i]
-            link = links[i]
             weights = weights_from_link(
                 link,
                 balance_classes,
@@ -468,6 +470,10 @@ def choose_regularization(
         .sort_values("design_effect")
         .tail(n_asmd_candidates)
     )
+    if best.empty:
+        raise ValueError(
+            f"No IPW regularization candidate has a design effect below max_de={max_de}."
+        )
     logger.debug(f"Regularisation with design effect below {max_de}: \n {best}")
 
     # Calculate ASMDS for best 10 candidates (assuming that higher DE means
@@ -477,7 +483,7 @@ def choose_regularization(
         wr = r.trim
         s_index = int(r.s_index)
         s = lambdas[s_index]
-        link = links[s_index]
+        link = fitted_links[s_index]
 
         weights = weights_from_link(
             link,
@@ -538,7 +544,7 @@ def ipw(
     variables: list[str] | None = None,
     model: str | ClassifierMixin | None = "sklearn",
     weight_trimming_mean_ratio: int | float | None = 20,
-    weight_trimming_percentile: float | None = None,
+    weight_trimming_percentile: float | tuple[float, float] | None = None,
     balance_classes: bool = True,
     transformations: str | None = "default",
     na_action: str = "add_indicator",
@@ -583,7 +589,7 @@ def ipw(
         weight_trimming_mean_ratio (Optional[Union[int, float]], optional): indicating the ratio from above according to which
             the weights are trimmed by mean(weights) * ratio.
             Defaults to 20. Set to None to use weight_trimming_percentile instead.
-        weight_trimming_percentile (Optional[float], optional): percentile limit(s) for winsorization
+        weight_trimming_percentile (float or (lower, upper) tuple, optional): percentile limit(s) for winsorization
             (see :func:`balance.adjustment.trim_weights`). Only one trimming option can be used,
             so passing it requires ``weight_trimming_mean_ratio=None``; otherwise a ValueError
             is raised. Ignored when ``max_de`` is set (trimming is then chosen by
@@ -730,7 +736,8 @@ def ipw(
             # Calculate difference
             comparison_df['Difference'] = comparison_df['HGB'] - comparison_df['Sklearn']
             # Print summary statistics
-            print("\nMean difference:", comparison_df['Difference'].mean())
+            print()
+            print("Mean difference:", comparison_df['Difference'].mean())
             print("Std difference:", comparison_df['Difference'].std())
 
         Output (values will vary by model and random seed)::
@@ -812,6 +819,7 @@ def ipw(
     balance_util._check_weighting_methods_input(target_df, target_weights, "target")
 
     variables = balance_util.choose_variables(sample_df, target_df, variables=variables)
+    variables_before_transformations = list(variables)
     logger.debug(f"Join variables for sample and target: {variables}")
 
     sample_df = sample_df.loc[:, variables]
@@ -1277,6 +1285,7 @@ def ipw(
         "na_action": na_action,
         "one_hot_encoding": one_hot_encoding,
         "transformations": transformations,
+        "variables_before_transformations": variables_before_transformations,
         "formula": resolved_formula,
         "regularisation_perf": regularisation_perf,
         "fit_scaler": fit_scaler,

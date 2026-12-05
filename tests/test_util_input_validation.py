@@ -508,6 +508,37 @@ class TestUtil(
         assert isinstance(result_3, pd.Series)
         self.assertEqual(result_3.to_dict(), {3: 4, 2: 3, 1: 2})
 
+    def test_rm_mutual_nas_preserves_series_metadata_and_integer_precision(
+        self,
+    ) -> None:
+        from balance.util import rm_mutual_nas
+
+        values = pd.Series(
+            [2**53 + 1, 1.5, None],
+            index=pd.Index(["unit", "rate", "missing"], name="row"),
+            dtype=object,
+            name="values",
+        )
+
+        pd.testing.assert_series_equal(rm_mutual_nas(values), values.iloc[:2])
+
+    def test_rm_mutual_nas_aligns_mixed_inputs_by_position(self) -> None:
+        from balance.util import rm_mutual_nas
+
+        values = pd.Series([10.0, np.nan, 30.0], index=["a", "a", "b"], name="value")
+        weights = np.array([7.0, 11.0, 13.0])
+
+        retained, selected_weights = rm_mutual_nas(values, weights)
+
+        pd.testing.assert_series_equal(retained, values.iloc[[0, 2]])
+        np.testing.assert_array_equal(selected_weights, [7.0, 13.0])
+
+    def test_rm_mutual_nas_accepts_only_none_inputs(self) -> None:
+        from balance.util import rm_mutual_nas
+
+        self.assertIsNone(rm_mutual_nas(None))
+        self.assertEqual(rm_mutual_nas(None, None), [None, None])
+
     def test_rm_mutual_nas_error_handling(self) -> None:
         """Test that rm_mutual_nas properly handles error conditions."""
         from balance.util import rm_mutual_nas
@@ -738,6 +769,18 @@ class TestUtil(
                 [np.array([3, 4]), np.array([9, 9])],
                 [1],
                 "Unhashable numpy array items",
+            ),
+            (
+                [np.array([1]), (1,)],
+                [(1,)],
+                [0],
+                "An array can match a tuple before the tuple's dictionary match",
+            ),
+            (
+                [(1,), np.array([1])],
+                [np.array([1])],
+                [0],
+                "A tuple can match an array before the array's fallback match",
             ),
             (
                 [shared_nan, 1.0],

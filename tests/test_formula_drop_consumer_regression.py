@@ -12,7 +12,10 @@ import numpy as np
 import pandas as pd
 from balance.balance_frame import BalanceFrame
 from balance.outcome_models import fit_outcome_model, predict_outcome
+from balance.sample_class import Sample
 from balance.sample_frame import SampleFrame
+from balance.stats_and_plots import weighted_comparisons_stats
+from balance.stats_and_plots.weighted_stats import descriptive_stats
 from balance.util import _assert_type
 from balance.weighting_methods.cbps import cbps
 from balance.weighting_methods.ipw import ipw
@@ -22,6 +25,100 @@ _FORMULA = "I(x ** (1/2))"
 
 
 class FormulaDropConsumerRegressionTest(unittest.TestCase):
+    def test_balance_df_mean_uses_original_rows_for_stored_and_explicit_formulas(
+        self,
+    ) -> None:
+        sample = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["s1", "s2", "s3"],
+                    "x": [4.0, -1.0, 9.0],
+                    "w": [1.0, 100.0, 3.0],
+                },
+                index=[7, 7, 2],
+            ),
+            id_column="id",
+            weight_column="w",
+        )
+        for stored_formula, explicit_formula in ((_FORMULA, None), ("x", _FORMULA)):
+            with self.subTest(explicit_formula=explicit_formula):
+                with self.assertLogs("balance.utils", "WARNING"):
+                    result = sample.covars(formula=stored_formula).mean(
+                        on_linked_samples=False, formula=explicit_formula
+                    )
+                self.assertEqual(result.iloc[0, 0], 2.75)
+
+    def test_balance_df_formula_diagnostics_use_retained_population_weights(
+        self,
+    ) -> None:
+        sample = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["s1", "s2", "s3", "s4"],
+                    "x": [-1.0, 0.0, 1.0, 1.0],
+                    "w": [100.0, 1.0, 2.0, 3.0],
+                }
+            ),
+            id_column="id",
+            weight_column="w",
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["t1", "t2", "t3", "t4"],
+                    "x": [0.0, -4.0, 1.0, 0.0],
+                    "w": [2.0, 100.0, 3.0, 1.0],
+                }
+            ),
+            id_column="id",
+            weight_column="w",
+        )
+        sample_covars = sample.covars(formula=_FORMULA)
+        target_covars = target.covars(formula=_FORMULA)
+        sample_retained = pd.DataFrame({"I(x ** (1 / 2))": [0.0, 1.0, 1.0]})
+        target_retained = pd.DataFrame({"I(x ** (1 / 2))": [0.0, 1.0, 0.0]})
+        for metric in ("kld", "asmd"):
+            with self.subTest(metric=metric):
+                with self.assertLogs("balance.utils", "WARNING"):
+                    result = getattr(sample_covars, metric)(
+                        on_linked_samples=False, target=target_covars
+                    )
+                expected = getattr(weighted_comparisons_stats, metric)(
+                    sample_retained, target_retained, [1, 2, 3], [2, 3, 1]
+                )
+                pd.testing.assert_series_equal(
+                    result.iloc[0], expected, check_names=False
+                )
+
+    def test_descriptive_stats_selects_formula_weights_by_position(self) -> None:
+        frame = pd.DataFrame({"x": [4.0, -1.0, 9.0]}, index=[7, 7, 2])
+        weights = pd.Series([1.0, 100.0, 3.0], index=[10, 20, 30])
+        for stat, expected in (("mean", 2.75), ("sum_weights", 4.0)):
+            with self.subTest(stat=stat), self.assertLogs("balance.utils", "WARNING"):
+                result = descriptive_stats(frame, weights, stat=stat, formula=_FORMULA)
+                self.assertEqual(result.iloc[0, 0], expected)
+
+    def test_descriptive_stats_uses_weights_before_raw_and_formula_drops(self) -> None:
+        frame = pd.DataFrame({"x": [4.0, np.nan, -1.0, 9.0]}, index=[7, 7, 2, 7])
+        with self.assertLogs("balance.utils", "WARNING"):
+            result = descriptive_stats(
+                frame, [1.0, 100.0, 200.0, 3.0], formula=_FORMULA, add_na=False
+            )
+        self.assertEqual(result.iloc[0, 0], 2.75)
+
+        with self.assertRaisesRegex(ValueError, "must have same number of rows"):
+            descriptive_stats(frame, [1.0, 3.0], formula=_FORMULA, add_na=False)
+
+    def test_descriptive_stats_uses_weights_for_default_categorical_encoding(
+        self,
+    ) -> None:
+        frame = pd.DataFrame(
+            {"group": ["A", None, "B"], "x": [2.0, 100.0, 3.0]}, index=[7, 7, 2]
+        )
+        result = descriptive_stats(frame, [1.0, 100.0, 3.0], add_na=False)
+        self.assertEqual(result.loc[0, "x"], 2.75)
+        self.assertEqual(result.loc[0, "group[B]"], 0.75)
+
     def _inputs(
         self, *, duplicate_index: bool = False, raw_missing: bool = True
     ) -> tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:

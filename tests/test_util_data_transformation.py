@@ -386,6 +386,15 @@ class TestUtil(
         )
         self.assertEqual(row_pairwise_diffs(d), e)
 
+    def test_row_pairwise_diffs_includes_rows_with_duplicate_labels(self) -> None:
+        df = pd.DataFrame({"x": [7, 1, 3]}, index=["b", "a", "a"])
+        expected = pd.DataFrame(
+            {"x": [7, 1, 3, 2, 6, 4]},
+            index=["b", "a", "a", "a - a", "b - a", "b - a"],
+        )
+
+        pd.testing.assert_frame_equal(row_pairwise_diffs(df), expected)
+
     def test_auto_spread(self) -> None:
         data = pd.DataFrame(
             {

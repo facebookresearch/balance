@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 import unittest
 import warnings
 from typing import Any, cast
@@ -2690,6 +2691,86 @@ class TestBalance_weighted_stats(
             weighted_r2(pd.Series([5.0, 5.0, 5.0]), pd.Series([4.0, 5.0, 6.0])), 0.0
         )
 
+    def test_weighted_r2_constant_fractional_target(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        observed = [0.1, 0.1, 0.1]
+        predicted = [0.2, 0.1, 0.1]
+        for weights in (None, [0.1, 0.3, 0.7]):
+            with self.subTest(weights=weights):
+                self.assertEqual(weighted_r2(observed, predicted, w=weights), 0.0)
+
+    def test_weighted_r2_constant_only_on_positive_weight_rows(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        observed = [1e200, 0.1, 0.1, 0.1]
+        weights = [0.0, 0.1, 0.3, 0.7]
+        self.assertEqual(weighted_r2(observed, [-1e200, 0.1, 0.1, 0.1], w=weights), 1.0)
+        self.assertEqual(weighted_r2(observed, [-1e200, 0.1, 0.2, 0.1], w=weights), 0.0)
+
+    def test_weighted_r2_all_zero_weights_returns_nan(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        with self.assertWarnsRegex(UserWarning, "All weights are zero"):
+            self.assertTrue(np.isnan(weighted_r2([0.1, 0.1], [0.1, 0.1], w=[0, 0])))
+
+    def test_weighted_r2_extreme_values_and_weights(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        for outcome_scale, weight_scale in (
+            (1e200, 1.0),
+            (1e-200, 1.0),
+            (1.0, 1e308),
+            (1e-200, 1e200),
+        ):
+            with self.subTest(outcome_scale=outcome_scale, weight_scale=weight_scale):
+                observed = [outcome_scale, 2 * outcome_scale, 3 * outcome_scale]
+                predicted = [outcome_scale, 2 * outcome_scale, 2 * outcome_scale]
+                self.assertAlmostEqual(
+                    weighted_r2(observed, predicted, w=[weight_scale] * 3),
+                    0.5,
+                    places=14,
+                )
+
+    def test_weighted_r2_distinguishes_adjacent_targets(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        lower, upper = 1.0, float(np.nextafter(1.0, 2.0))
+        self.assertEqual(weighted_r2([lower, upper], [upper, lower]), -3.0)
+
+    def test_weighted_r2_preserves_large_integer_targets_and_predictions(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        lower = 2**53
+        for observed, predicted in (
+            ([lower, lower + 1], [lower + 1, lower]),
+            (np.array([lower, lower + 1]), np.array([lower + 1, lower])),
+            (
+                pd.Series([2**63, 2**63 + 1, pd.NA], dtype="UInt64"),
+                pd.Series([2**63 + 1, 2**63, pd.NA], dtype="UInt64"),
+            ),
+        ):
+            with self.subTest(input_type=type(observed)):
+                self.assertEqual(weighted_r2(observed, predicted), -3.0)
+
+    def test_weighted_r2_drops_pandas_na_and_accepts_numeric_strings(self) -> None:
+        from balance.stats_and_plots.weighted_stats import weighted_r2
+
+        for observed, predicted, weights in (
+            (
+                ["1", pd.NA, "2", "10", "5"],
+                ["1", "99", "1", "30", pd.NA],
+                ["1", "1", "3", pd.NA, "1"],
+            ),
+            (
+                pd.Series([1, pd.NA, 2, 10, 5], dtype="Int64"),
+                pd.Series([1, 99, 1, 30, pd.NA], dtype="Float32"),
+                pd.Series([1, 1, 3, pd.NA, 1], dtype="Float64"),
+            ),
+        ):
+            with self.subTest(input_type=type(observed)):
+                self.assertEqual(weighted_r2(observed, predicted, w=weights), -3.0)
+
     def test_weighted_r2_drops_mutual_nas(self) -> None:
         """NaN / inf rows in any input are dropped before the computation."""
         from balance.stats_and_plots.weighted_stats import weighted_r2
@@ -2907,6 +2988,27 @@ class TestBalance_weighted_comparisons_stats(
         }
 
         self.assertEqual(outcome, expected)
+
+    def test_asmd_uses_standard_deviation_instead_of_overflowing_variance(self) -> None:
+        for scale in (1e200, 1e-200):
+            sample = pd.DataFrame({"x": [0.0, 2 * scale]})
+            target = pd.DataFrame({"x": [-scale, scale]})
+            for std_type in ("target", "pooled"):
+                with self.subTest(scale=scale, std_type=std_type):
+                    result = weighted_comparisons_stats.asmd(
+                        sample, target, std_type=std_type
+                    )
+                    self.assertAlmostEqual(result["x"], 1 / np.sqrt(2))
+
+    def test_asmd_is_finite_when_subtracting_means_would_overflow(self) -> None:
+        sample = pd.DataFrame({"x": [1e308, 1.5e308]})
+        target = pd.DataFrame({"x": [-1e308, -1.5e308]})
+        for std_type in ("sample", "target", "pooled"):
+            with self.subTest(std_type=std_type):
+                result = weighted_comparisons_stats.asmd(
+                    sample, target, std_type=std_type
+                )
+                self.assertAlmostEqual(result["x"], 5 * np.sqrt(2))
 
     def test_asmd(self) -> None:
         """Test calculation of Absolute Standardized Mean Differences (ASMD).
@@ -3349,6 +3451,45 @@ class TestKLDivergence(balance.testutil.BalanceTestCase):
         expected = 0.5 * np.log(0.5 / 0.25) + 0.5 * np.log(0.5 / 0.75)
 
         self.assertAlmostEqual(_kl_divergence_discrete(p, q), expected, places=6)
+
+    def test_discrete_kld_keeps_rare_positive_probabilities(self) -> None:
+        categories = pd.DataFrame({"x": ["popular", "rare"]})
+        sample_rare, target_rare = 1e-12, 1e-13
+        expected = (
+            math.log1p(target_rare)
+            - math.log1p(sample_rare)
+            + sample_rare / (1 + sample_rare) * math.log(sample_rare / target_rare)
+        )
+        result = weighted_comparisons_stats.kld(
+            categories, categories, [1, sample_rare], [1, target_rare]
+        )
+        np.testing.assert_allclose(result.tolist(), [expected, expected], rtol=1e-12)
+
+    def test_discrete_kld_smooths_sample_support_missing_from_target(self) -> None:
+        sample = pd.DataFrame({"x": ["a"]})
+        target = pd.DataFrame({"x": ["b"]})
+        expected = math.log1p(1e-12) - math.log(1e-12)
+        result = weighted_comparisons_stats.kld(sample, target)
+        np.testing.assert_allclose(result.tolist(), [expected, expected], rtol=1e-15)
+
+    def test_discrete_kld_is_invariant_to_large_weight_scaling(self) -> None:
+        sample = pd.DataFrame({"x": ["a", "a", "b"]})
+        target = pd.DataFrame({"x": ["a", "b"]})
+        result = weighted_comparisons_stats.kld(
+            sample, target, [1e308] * 3, [1e308] * 2
+        )
+        expected = weighted_comparisons_stats.kld(sample, target)
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_discrete_kld_validates_weights_before_aggregation(self) -> None:
+        sample = pd.DataFrame({"x": ["a", "a", "b"]})
+        target = pd.DataFrame({"x": ["a", "b"]})
+        for invalid_weight in (-1.0, np.nan, np.inf):
+            with self.subTest(invalid_weight=invalid_weight):
+                with self.assertRaisesRegex(ValueError, "finite and non-negative"):
+                    weighted_comparisons_stats.kld(
+                        sample, target, [invalid_weight, 2.0, 1.0]
+                    )
 
     def test_discrete_invalid_inputs(self) -> None:
         from balance.stats_and_plots.weighted_comparisons_stats import (
@@ -3964,6 +4105,67 @@ class TestKLDivergence(balance.testutil.BalanceTestCase):
         emd_result = weighted_comparisons_stats.emd(sample_df, target_df)
 
         self.assertAlmostEqual(emd_result["x"], 1.0, places=6)
+
+    def test_emd_numeric_preserves_distances_when_one_sample_looks_binary(self) -> None:
+        sample = pd.DataFrame({"x": [0.0, 8.0]})
+        target = pd.DataFrame({"x": [0.0, 100.0]})
+        result = weighted_comparisons_stats.emd(sample, target, sample_weights=[1, 0])
+
+        self.assertAlmostEqual(result["x"], 50.0)
+
+    def test_emd_numeric_preserves_large_integer_spacing(self) -> None:
+        sample = pd.DataFrame({"x": pd.Series([2**53], dtype="Int64")})
+        target = pd.DataFrame({"x": pd.Series([2**53 + 1], dtype="Int64")})
+
+        self.assertEqual(weighted_comparisons_stats.emd(sample, target)["x"], 1.0)
+
+    def test_emd_preserves_small_differences_in_normalized_weight_mass(self) -> None:
+        frame = pd.DataFrame({"x": [0.0, float(2**80)]})
+        for weights, reference, expected in (
+            ([1.0, 1.0 + 2.0**-52], [1.0, 1.0], float(2**26)),
+            (
+                pd.Series([2**53, 2**53 + 1], dtype="Int64"),
+                [2**53, 2**53],
+                float(2**25),
+            ),
+        ):
+            with self.subTest(weights=weights):
+                result = weighted_comparisons_stats.emd(
+                    frame, frame, weights, reference
+                )
+                self.assertAlmostEqual(result["x"] / expected, 1.0, places=14)
+
+    def test_emd_numeric_preserves_distant_low_weight_observations(self) -> None:
+        for bounds, expected in (
+            ([0.0, 1e100], 1e-100),
+            ([-1e308, 1e308], 2e108),
+        ):
+            with self.subTest(bounds=bounds):
+                sample = pd.DataFrame({"x": bounds})
+                target = pd.DataFrame({"x": bounds[:1]})
+                result = weighted_comparisons_stats.emd(
+                    sample, target, sample_weights=[1.0, 1e-200]
+                )
+                self.assertAlmostEqual(result["x"] / expected, 1.0, places=14)
+
+    def test_emd_categorical_uses_positive_weight_support(self) -> None:
+        sample = pd.DataFrame({"category": ["A", "B"]})
+        target = pd.DataFrame({"category": ["C", "B"]})
+
+        for sample_weights, target_weights, expected in (
+            ([1, 0], [1, 0], 1.0),
+            ([1, 1], [1, 0], 1.5),
+            ([1, 0], [1, 1], 1.5),
+        ):
+            with self.subTest(
+                sample_weights=sample_weights, target_weights=target_weights
+            ):
+                result = weighted_comparisons_stats.emd(
+                    sample, target, sample_weights, target_weights
+                )
+                self.assertEqual(
+                    result.to_dict(), {"category": expected, "mean(emd)": expected}
+                )
 
     def test_cvmd_discrete_matches_expected(self) -> None:
         sample_df = pd.DataFrame({"cat": ["A", "A", "B"]})
