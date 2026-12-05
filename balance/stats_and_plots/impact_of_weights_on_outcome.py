@@ -177,6 +177,117 @@ def _exact_scaled_total(
     return math.fsum(np.concatenate(terms))
 
 
+def _scaled_paired_differences(
+    outcomes: np.ndarray, baseline: np.ndarray, alternative: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Return ``y * (w1 - w0) / 2**e`` for one common binary exponent ``e``.
+
+    Combining the binary exponents before forming the paired differences keeps
+    the products and their variance within float64 at very large or small
+    scales. Also returns which differences are nonzero before scaling, and
+    ``e``.
+    """
+    outcome_fraction, outcome_exponent = np.frexp(outcomes)
+    weight_fraction, weight_exponent = np.frexp(alternative - baseline)
+    diff = outcome_fraction * weight_fraction
+    diff_exponents = outcome_exponent + weight_exponent
+    nonzero = diff != 0
+    nonzero_exponents = diff_exponents[nonzero]
+    common_exponent = int(nonzero_exponents.max()) if nonzero_exponents.size else 0
+    with np.errstate(under="ignore"):
+        diff = np.ldexp(diff, diff_exponents - common_exponent)
+    return diff, nonzero, common_exponent
+
+
+def _scaled_paired_mean(
+    diff: np.ndarray,
+    nonzero: np.ndarray,
+    common_exponent: int,
+    outcomes: np.ndarray,
+    baseline: np.ndarray,
+    alternative: np.ndarray,
+) -> tuple[float, Fraction | None, Fraction | None]:
+    """Mean of the scaled paired differences, summed exactly when they cancel.
+
+    Returns the scaled mean, plus the exact unscaled and scaled means when the
+    exact sum was needed (otherwise ``None``).
+    """
+    n_obs = len(diff)
+    scaled_total = math.fsum(diff)
+    scaled_mean = scaled_total / n_obs
+    if not nonzero.any():
+        return scaled_mean, None, None
+    # Cancellation can expose terms lost in the common scale or in the rounded
+    # products. In those cases sum the original binary64 inputs exactly.
+    cancels = abs(scaled_total) <= n_obs * sys.float_info.epsilon
+    exact_total = None
+    if cancels:
+        exact_total = _exact_scaled_total(
+            outcomes, baseline, alternative, common_exponent
+        )
+        if exact_total is not None:
+            scaled_mean = exact_total / n_obs
+    if np.any(np.abs(diff[nonzero]) < sys.float_info.min) or (
+        cancels
+        and (
+            exact_total is None
+            or 0 < abs(math.ldexp(scaled_mean, common_exponent)) < sys.float_info.min
+        )
+    ):
+        exact_mean = _exact_paired_mean(outcomes, baseline, alternative)
+        exact_scaled_mean = exact_mean / Fraction(2) ** common_exponent
+        return float(exact_scaled_mean), exact_mean, exact_scaled_mean
+    return scaled_mean, None, None
+
+
+def _is_same_weighting(
+    outcomes: np.ndarray, baseline: np.ndarray, alternative: np.ndarray
+) -> bool:
+    """Whether two normalized weightings differ only by rounding.
+
+    Each weight vector is normalized separately, so proportional weightings
+    (e.g. w1 = 3 * w0) still differ by a few units in the last place. Do not
+    t-test that rounding noise as if it were a weighting effect.
+    """
+    return bool(
+        np.all(
+            (
+                np.abs(alternative - baseline)
+                <= _SAME_WEIGHTING_RTOL * np.maximum(baseline, alternative)
+            )
+            | (outcomes == 0)
+        )
+    )
+
+
+def _paired_t_test(
+    diff: np.ndarray,
+    scaled_mean: float,
+    exact_scaled_mean: Fraction | None,
+    same_weighting: bool,
+    conf_level: float,
+) -> tuple[float, float, float, float]:
+    """Return the t statistic, p-value and interval of the scaled differences."""
+    n_obs = len(diff)
+    if n_obs < 2:
+        return np.nan, np.nan, np.nan, np.nan
+    # Subtracting the first difference makes exactly constant differences all zero.
+    diff_std = float(np.std(diff - diff[0], ddof=1))
+    if diff_std == 0.0 or same_weighting:
+        return np.nan, np.nan, scaled_mean, scaled_mean
+    standard_error = float(diff_std / np.sqrt(n_obs))
+    t_stat = (
+        float(exact_scaled_mean / Fraction(standard_error))
+        if exact_scaled_mean is not None
+        else scaled_mean / standard_error
+    )
+    p_value = 2.0 * stats.t.sf(abs(t_stat), n_obs - 1)
+    # The tail probability can round to 0.5, where isf may be slightly negative.
+    t_crit = max(stats.t.isf((1 - conf_level) / 2, df=n_obs - 1), 0.0)
+    margin = t_crit * standard_error
+    return t_stat, p_value, scaled_mean - margin, scaled_mean + margin
+
+
 def weights_impact_on_outcome_ss(
     y: Iterable[float] | pd.Series | np.ndarray,
     w0: Iterable[float] | pd.Series | np.ndarray,
@@ -239,79 +350,19 @@ def weights_impact_on_outcome_ss(
     mean_yw0 = float(weighted_mean(y_values, w0_values).iloc[0])
     mean_yw1 = float(weighted_mean(y_values, w1_values).iloc[0])
 
-    # Combine binary exponents before forming the paired differences so the
-    # products and their variance fit in float64 at very large or small scales.
-    outcome_fraction, outcome_exponent = np.frexp(y_values)
-    weight_fraction, weight_exponent = np.frexp(w1_values - w0_values)
-    diff = outcome_fraction * weight_fraction
-    diff_exponents = outcome_exponent + weight_exponent
-    nonzero = diff != 0
-    nonzero_exponents = diff_exponents[nonzero]
-    common_exponent = int(nonzero_exponents.max()) if nonzero_exponents.size else 0
-    with np.errstate(under="ignore"):
-        diff = np.ldexp(diff, diff_exponents - common_exponent)
-    n_obs = len(diff)
-    scaled_total = math.fsum(diff)
-    scaled_mean = scaled_total / n_obs
-    exact_mean = exact_scaled_mean = None
-    # Cancellation can expose terms lost in the common scale or in the rounded
-    # products. In those cases sum the original binary64 inputs exactly.
-    exact_total = None
-    if nonzero_exponents.size and abs(scaled_total) <= n_obs * sys.float_info.epsilon:
-        exact_total = _exact_scaled_total(
-            y_values, w0_values, w1_values, common_exponent
-        )
-        if exact_total is not None:
-            scaled_mean = exact_total / n_obs
-    if nonzero_exponents.size and (
-        np.any(np.abs(diff[nonzero]) < sys.float_info.min)
-        or (
-            abs(scaled_total) <= n_obs * sys.float_info.epsilon
-            and (
-                exact_total is None
-                or 0
-                < abs(math.ldexp(scaled_mean, common_exponent))
-                < sys.float_info.min
-            )
-        )
-    ):
-        exact_mean = _exact_paired_mean(y_values, w0_values, w1_values)
-        exact_scaled_mean = exact_mean / Fraction(2) ** common_exponent
-        scaled_mean = float(exact_scaled_mean)
-
-    # Subtracting the first difference makes exactly constant differences all zero.
-    diff_std = float(np.std(diff - diff[0], ddof=1)) if n_obs > 1 else 0.0
-    # Each weight vector is normalized separately, so proportional weightings
-    # (e.g. w1 = 3 * w0) still differ by a few units in the last place. Do not
-    # t-test that rounding noise as if it were a weighting effect.
-    same_weighting = bool(
-        np.all(
-            (
-                np.abs(w1_values - w0_values)
-                <= _SAME_WEIGHTING_RTOL * np.maximum(w0_values, w1_values)
-            )
-            | (y_values == 0)
-        )
+    diff, nonzero, common_exponent = _scaled_paired_differences(
+        y_values, w0_values, w1_values
     )
-
-    if n_obs < 2:
-        t_stat, p_value = np.nan, np.nan
-        ci_lower, ci_upper = np.nan, np.nan
-    elif diff_std == 0.0 or same_weighting:
-        t_stat, p_value = np.nan, np.nan
-        ci_lower, ci_upper = scaled_mean, scaled_mean
-    else:
-        standard_error = float(diff_std / np.sqrt(n_obs))
-        t_stat = (
-            float(exact_scaled_mean / Fraction(standard_error))
-            if exact_scaled_mean is not None
-            else scaled_mean / standard_error
-        )
-        p_value = 2.0 * stats.t.sf(abs(t_stat), n_obs - 1)
-        # The tail probability can round to 0.5, where isf may be slightly negative.
-        t_crit = max(stats.t.isf((1 - conf_level) / 2, df=n_obs - 1), 0.0)
-        margin = t_crit * standard_error
-        ci_lower, ci_upper = scaled_mean - margin, scaled_mean + margin
+    scaled_mean, exact_mean, exact_scaled_mean = _scaled_paired_mean(
+        diff, nonzero, common_exponent, y_values, w0_values, w1_values
+    )
+    t_stat, p_value, ci_lower, ci_upper = _paired_t_test(
+        diff,
+        scaled_mean,
+        exact_scaled_mean,
+        _is_same_weighting(y_values, w0_values, w1_values),
+        conf_level,
+    )
 
     with np.errstate(over="ignore", under="ignore"):
         mean_diff, ci_lower, ci_upper = np.ldexp(
@@ -333,7 +384,7 @@ def weights_impact_on_outcome_ss(
             "diff_ci_upper": ci_upper,
             "t_stat": float(t_stat) if np.isfinite(t_stat) else np.nan,
             "p_value": float(p_value) if np.isfinite(p_value) else np.nan,
-            "n": n_obs,
+            "n": len(diff),
         }
     )
 
