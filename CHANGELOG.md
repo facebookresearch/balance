@@ -127,6 +127,13 @@
   Outcome models also keep a literal `_NA` category separate from missing
   values; native models still treat unfamiliar categories as missing.
 
+- **The CLI rejects a shared file for weights and diagnostics.** It
+  checks before weighting starts and again before writing diagnostics, so the
+  weights are never overwritten, even when two names point to the same file
+  (a link, a relative path, or a name that differs only by case on macOS or
+  Windows). Streams such as `/dev/stdout` and `/dev/null` can still receive
+  both outputs.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column

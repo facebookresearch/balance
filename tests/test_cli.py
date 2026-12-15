@@ -12,6 +12,7 @@ import os.path
 import tempfile
 import warnings
 from argparse import ArgumentTypeError, Namespace
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest import mock
 
@@ -448,6 +449,190 @@ class TestCli(
                 output_df,
             )
             self.assertIsNone(cli.args.diagnostics_output_file)
+
+    def test_write_outputs_rejects_two_paths_to_the_same_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            destination = directory / "output.csv"
+            nested = directory / "nested"
+            nested.mkdir()
+            cli = BalanceCLI(
+                Namespace(
+                    output_file=destination,
+                    diagnostics_output_file=nested / ".." / destination.name,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            )
+
+            with self.assertRaisesRegex(
+                ValueError, "--output_file and --diagnostics_output_file"
+            ):
+                cli.write_outputs(pd.DataFrame({"weight": [2.0]}), pd.DataFrame())
+
+            self.assertFalse(destination.exists())
+
+    def test_write_outputs_rejects_hard_links_without_truncating(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            destination = Path(temp_dir) / "output.csv"
+            destination.write_text("original\n", encoding="utf-8")
+            diagnostics = destination.with_name("diagnostics.csv")
+            os.link(destination, diagnostics)
+            cli = BalanceCLI(
+                Namespace(
+                    output_file=destination,
+                    diagnostics_output_file=diagnostics,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            )
+
+            with self.assertRaisesRegex(ValueError, "--diagnostics_output_file"):
+                cli.write_outputs(pd.DataFrame({"weight": [2.0]}), pd.DataFrame())
+
+            self.assertEqual(destination.read_text(encoding="utf-8"), "original\n")
+
+    def test_write_outputs_allows_one_stream_for_both_outputs(self) -> None:
+        # A buffer, a device, or a pipe such as /dev/stdout receives both
+        # outputs in order, so none of these is a shared file to reject.
+        weights = pd.DataFrame({"weight": [2.0]})
+        diagnostics = pd.DataFrame({"metric": ["size"]})
+        expected_lines = ["weight", "2.0", "metric", "size"]
+
+        def write_both(destination: Any) -> None:
+            BalanceCLI(
+                Namespace(
+                    output_file=destination,
+                    diagnostics_output_file=destination,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            ).write_outputs(weights, diagnostics)
+
+        with self.subTest(destination="buffer"):
+            buffer = io.StringIO()
+            write_both(buffer)
+            self.assertEqual(buffer.getvalue().splitlines(), expected_lines)
+
+        if os.name == "posix" and os.path.isdir("/dev/fd"):
+            with self.subTest(destination=os.devnull):
+                write_both(Path(os.devnull))
+
+            with self.subTest(destination="pipe"):
+                read_fd, write_fd = os.pipe()
+                try:
+                    write_both(Path(f"/dev/fd/{write_fd}"))
+                finally:
+                    os.close(write_fd)
+                with open(read_fd, encoding="utf-8") as pipe:
+                    self.assertEqual(pipe.read().splitlines(), expected_lines)
+
+    def test_write_outputs_rejects_a_home_relative_name_for_the_same_file(
+        self,
+    ) -> None:
+        # pandas writes "~/weights.csv" into the home directory.
+        weights = pd.DataFrame({"weight": [2.0]})
+        diagnostics = pd.DataFrame({"metric": ["size"]})
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+                output_file = Path(home) / "weights.csv"
+                cli = BalanceCLI(
+                    Namespace(
+                        output_file=Path("~") / "weights.csv",
+                        diagnostics_output_file=output_file,
+                        no_output_header=False,
+                        sep_output_file=",",
+                        sep_diagnostics_output_file=",",
+                    )
+                )
+                with self.assertRaisesRegex(ValueError, "--diagnostics_output_file"):
+                    cli.write_outputs(weights, diagnostics)
+                if output_file.exists():
+                    self.assertEqual(pd.read_csv(output_file)["weight"].tolist(), [2.0])
+
+    def test_write_outputs_compares_names_that_differ_by_case_or_separator(
+        self,
+    ) -> None:
+        weights = pd.DataFrame({"weight": [2.0]})
+        diagnostics = pd.DataFrame({"metric": ["size"]})
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "probe").touch()
+            case_insensitive = (directory / "PROBE").exists()
+            output_file = directory / "Weights.csv"
+            diagnostics_file = directory / "weights.csv"
+            cli = BalanceCLI(
+                Namespace(
+                    output_file=output_file,
+                    diagnostics_output_file=diagnostics_file,
+                    no_output_header=False,
+                    sep_output_file=",",
+                    sep_diagnostics_output_file=",",
+                )
+            )
+
+            if case_insensitive:
+                # macOS and Windows: one file, so the weights must survive.
+                with self.assertRaisesRegex(ValueError, "--diagnostics_output_file"):
+                    cli.write_outputs(weights, diagnostics)
+                if output_file.exists():
+                    self.assertEqual(pd.read_csv(output_file)["weight"].tolist(), [2.0])
+            else:
+                # Linux: two files, so both are written.
+                cli.write_outputs(weights, diagnostics)
+                self.assertEqual(pd.read_csv(output_file)["weight"].tolist(), [2.0])
+                self.assertEqual(
+                    pd.read_csv(diagnostics_file)["metric"].tolist(), ["size"]
+                )
+
+            if os.altsep is not None:
+                # Windows also accepts "/" as a separator.
+                cli.args.output_file = directory / "output.csv"
+                cli.args.diagnostics_output_file = str(
+                    directory / "output.csv"
+                ).replace(os.sep, os.altsep)
+                with self.assertRaisesRegex(ValueError, "--diagnostics_output_file"):
+                    cli.write_outputs(weights, diagnostics)
+
+    def test_main_rejects_shared_destination_before_weighting(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            input_file = directory / "input.csv"
+            pd.DataFrame(
+                {
+                    "id": [1, 2],
+                    "x": [0.0, 1.0],
+                    "weight": [1.0, 1.0],
+                    "is_respondent": [1, 0],
+                }
+            ).to_csv(input_file, index=False)
+            output_file = directory / "output.csv"
+            args = make_parser().parse_args(
+                [
+                    "--input_file",
+                    str(input_file),
+                    "--output_file",
+                    str(output_file),
+                    "--diagnostics_output_file",
+                    str(directory / "." / "output.csv"),
+                    "--covariate_columns",
+                    "x",
+                    "--method",
+                    "null",
+                ]
+            )
+            cli = BalanceCLI(args)
+            cli.update_attributes_for_main_used_by_adjust()
+
+            with mock.patch.object(BalanceCLI, "process_batch") as process_batch:
+                with self.assertRaisesRegex(ValueError, "--diagnostics_output_file"):
+                    cli.main()
+
+            process_batch.assert_not_called()
+            self.assertFalse(output_file.exists())
 
     def test_write_outputs_writes_adjusted_and_diagnostics_with_custom_seps(
         self,
