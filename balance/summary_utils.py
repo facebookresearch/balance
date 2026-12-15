@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sized
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -148,16 +148,13 @@ def _concat_metric_val_var(
         {"metric": [metric] * len(vals), "val": list(vals), "var": list(vars)}
     )
 
-    # Append rows to diagnostics with column alignment
-    if diagnostics.empty:
-        if diagnostics.columns.empty:
-            return rows.reset_index(drop=True)
-        # pyrefly: ignore [bad-argument-type]
-        rows = rows.reindex(columns=diagnostics.columns, fill_value=pd.NA)
+    if diagnostics.empty and diagnostics.columns.empty:
         return rows.reset_index(drop=True)
 
-    # pyrefly: ignore [bad-argument-type]
-    rows = rows.reindex(columns=diagnostics.columns, fill_value=pd.NA)
+    # pandas accepts its missing-value sentinel even though its stubs omit it.
+    rows = rows.reindex(columns=diagnostics.columns, fill_value=cast(Any, pd.NA))
+    if diagnostics.empty:
+        return rows.reset_index(drop=True)
     return pd.concat((diagnostics, rows), ignore_index=True)
 
 

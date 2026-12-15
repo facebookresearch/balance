@@ -279,14 +279,13 @@ class KishStats(NamedTuple):
     * ``ess  = n / deff``        (effective sample size)
     * ``essp = 1 / deff``        (effective sample proportion in ``[0, 1]``)
 
-    Attributes:
-        deff: Kish's design effect.
-        ess: Kish's effective sample size.
-        essp: Kish's effective sample proportion.
     """
 
+    #: Kish's design effect.
     deff: float
+    #: Kish's effective sample size.
     ess: float
+    #: Kish's effective sample proportion.
     essp: float
 
 
@@ -435,11 +434,11 @@ def nonparametric_skew(
             nonparametric_skew(pd.Series((-1,1,1, 1)))   #-0.5
 
     """
-    w = _weights_to_series(w)
-    _check_weights_series_are_valid(w, require_positive=True)
-    if (len(w) == 1) or (w.std() == 0):
+    weights = _weights_to_series(w)
+    _check_weights_series_are_valid(weights, require_positive=True)
+    if (len(weights) == 1) or (weights.std() == 0):
         return float(0)
-    return (w.mean() - w.median()) / w.std()
+    return (weights.mean() - weights.median()) / weights.std()
 
 
 @overload

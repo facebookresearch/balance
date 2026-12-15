@@ -177,6 +177,12 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
         self.assertEqual(weighted_var(values, weights).iloc[0], float(2**137))
         self.assertEqual(var_of_weighted_mean(values, weights).iloc[0], float(2**135))
 
+    def test_standard_deviation_stays_in_range_when_variance_does_not(self) -> None:
+        for scale in (1e200, 1e-200):
+            with self.subTest(scale=scale):
+                result = weighted_stats.weighted_sd([-scale, scale]).iloc[0]
+                self.assertAlmostEqual(result / scale, np.sqrt(2))
+
     def test_frequency_table_can_normalize_overflowing_group_totals(self) -> None:
         values = pd.Series(["a", "a", "b"])
         result = relative_frequency_table(values, w=pd.Series([1e308] * 3))

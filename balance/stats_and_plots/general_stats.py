@@ -26,44 +26,42 @@ def relative_response_rates(
             If some df is provided - then it is assumed that df is a subset of df_target, and the
             response rate is calculated as the fraction of notnull values in df from (divided by)
             the number of notnull values in df_target.
-        per_column (bool, optional): Default is True.
-            The per_column argument is relevant only if df_target is other than None (i.e.: trying to compare df to some df_target).
-            If per_column is True (default) - it indicates that the relative response rates of columns in df will be
-                by comparing each column in df to the same column in target.
-                If this is True, the columns in df and df_target must be identical.
-            If per_column is False then df is compared to the overall number of nonnull rows in the target df.
+        per_column (bool, optional): Applies when ``df_target`` is provided.
+            When True, compare each column in ``df`` with the corresponding
+            column in ``df_target``. The frames must have identical columns.
+            When False, compare ``df`` with the overall number of non-null rows
+            in ``df_target``. Defaults to True.
 
     Returns:
-        pd.DataFrame: A column per column in the original df, and two rows:
-            One row with number of non-null observations, and
-            A second row with the proportion of non-null observations.
+        pd.DataFrame: One column per input column and two rows containing the
+            count and proportion of non-null observations.
 
     Examples:
-    .. code-block:: python
+        .. code-block:: python
 
-        import numpy as np
-        import pandas as pd
-        from balance.stats_and_plots.general_stats import relative_response_rates
-        df = pd.DataFrame(
-            {
-                "col1": [1, 2, 3, 4, 5],
-                "col2": [1, 2, np.nan, 4, 5],
-                "col3": [1, np.nan, np.nan, 4, 5],
-            }
-        )
-        relative_response_rates(df).to_dict()
-        # {'col1': {'n': 5.0, '%': 100.0}, 'col2': {'n': 4.0, '%': 80.0}, 'col3': {'n': 3.0, '%': 60.0}}
-        df_target = pd.DataFrame(
-            {
-                "col1": [1, 2, 3, 4, 5, 6, 7, 8],
-                "col2": [1, 2, 3, 4, 5, 6, np.nan, np.nan],
-            }
-        )
-        df_subset = pd.DataFrame({"col1": [1, 2, 3, 4], "col2": [1, 2, np.nan, 4]})
-        relative_response_rates(df_subset, df_target, per_column=True).to_dict()
-        # {'col1': {'n': 4.0, '%': 50.0}, 'col2': {'n': 3.0, '%': 50.0}}
-        relative_response_rates(df_subset, df_target, per_column=False).to_dict()
-        # {'col1': {'n': 4.0, '%': 66.66666666666666}, 'col2': {'n': 3.0, '%': 50.0}}
+            import numpy as np
+            import pandas as pd
+            from balance.stats_and_plots.general_stats import relative_response_rates
+            df = pd.DataFrame(
+                {
+                    "col1": [1, 2, 3, 4, 5],
+                    "col2": [1, 2, np.nan, 4, 5],
+                    "col3": [1, np.nan, np.nan, 4, 5],
+                }
+            )
+            relative_response_rates(df).to_dict()
+            # {'col1': {'n': 5.0, '%': 100.0}, 'col2': {'n': 4.0, '%': 80.0}, 'col3': {'n': 3.0, '%': 60.0}}
+            df_target = pd.DataFrame(
+                {
+                    "col1": [1, 2, 3, 4, 5, 6, 7, 8],
+                    "col2": [1, 2, 3, 4, 5, 6, np.nan, np.nan],
+                }
+            )
+            df_subset = pd.DataFrame({"col1": [1, 2, 3, 4], "col2": [1, 2, np.nan, 4]})
+            relative_response_rates(df_subset, df_target, per_column=True).to_dict()
+            # {'col1': {'n': 4.0, '%': 50.0}, 'col2': {'n': 3.0, '%': 50.0}}
+            relative_response_rates(df_subset, df_target, per_column=False).to_dict()
+            # {'col1': {'n': 4.0, '%': 66.66666666666666}, 'col2': {'n': 3.0, '%': 50.0}}
     """
     df_n_notnull_rows = df.notnull().sum()
 
