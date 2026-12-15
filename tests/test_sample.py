@@ -23,6 +23,7 @@ import logging
 from copy import deepcopy
 from textwrap import dedent
 from typing import Any, Callable
+from unittest.mock import patch
 
 import balance.testutil
 import IPython.display
@@ -2502,7 +2503,7 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
 
         penalty_rows = [idx for idx in diagnostics.index if idx[0] == "ipw_penalty"]
         self.assertEqual(len(penalty_rows), 1)
-        self.assertEqual(penalty_rows[0][1], str(fit_params.get("penalty")))
+        self.assertEqual(penalty_rows[0][1], "l2")
         self.assertEqual(diagnostics[penalty_rows[0]], 0)
 
         solver_rows = [idx for idx in diagnostics.index if idx[0] == "ipw_solver"]
@@ -2540,11 +2541,10 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
         adjusted = self._make_adjusted_ipw_sample()
 
         fit = self._get_ipw_fit(adjusted)
-        original_solver = getattr(fit, "solver", None)
-        original_penalty = getattr(fit, "penalty", None)
-        try:
-            fit.solver = 123
-            fit.penalty = None
+        with (
+            patch.object(fit, "solver", 123),
+            patch.object(fit, "penalty", None, create=True),
+        ):
             diagnostics = adjusted.diagnostics()
             self.assertEqual(
                 len(diagnostics[diagnostics["metric"] == "ipw_solver"]),
@@ -2554,9 +2554,6 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
                 len(diagnostics[diagnostics["metric"] == "ipw_penalty"]),
                 0,
             )
-        finally:
-            fit.solver = original_solver
-            fit.penalty = original_penalty
 
     def test_diagnostics_coerces_non_scalar_tol_and_l1_ratio(self) -> None:
         """Non-scalar values for tol/l1_ratio should be coerced to NaN."""
