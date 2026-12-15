@@ -8258,6 +8258,61 @@ class TestBalanceFrameSetFittedOutcomeModel(BalanceTestCase):
         )
         pd.testing.assert_frame_equal(shared.df_outcomes_hat, original_predictions)
 
+    @pytest.mark.requires_sklearn_1_4
+    @unittest.skipUnless(_SKLEARN_1_4_AVAILABLE, "requires sklearn >= 1.4")
+    def test_transfer_distinguishes_literal_na_from_missing_target_categories(
+        self,
+    ) -> None:
+        fitted = SampleFrame.from_frame(
+            pd.DataFrame(
+                {
+                    "id": [f"r{i}" for i in range(90)],
+                    "group": pd.Categorical(
+                        ["_NA", "other", None] * 30, categories=["_NA", "other"]
+                    ),
+                    "y": [3.0, 50.0, -20.0] * 30,
+                    "weight": [1.0] * 90,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+            outcome_columns="y",
+        ).fit_outcome_model(use_model_matrix=False)
+        target = SampleFrame.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["a", "b", "c", "d"],
+                    "group": pd.Categorical(
+                        ["_NA", "other", None, "novel"],
+                        categories=["novel", "other", "_NA", "unused"],
+                    ),
+                    "weight": [1.0] * 4,
+                }
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        scored = BalanceFrame(sample=target, target=target).set_fitted_outcome_model(
+            fitted, inplace=False
+        )
+        source_model = _assert_type(fitted.outcome_model)
+        transferred_model = _assert_type(scored.outcome_model)
+
+        predictions = scored.predict_outcomes(on="target")
+
+        self.assertIs(transferred_model["fit"]["y"], source_model["fit"]["y"])
+        self.assertIsNot(
+            transferred_model["preprocessing_state"],
+            source_model["preprocessing_state"],
+        )
+        np.testing.assert_allclose(
+            predictions["y_hat"].to_numpy(), [3.0, 50.0, -20.0, -20.0], atol=0.01
+        )
+        self.assertIsNone(target.df_outcomes_hat)
+        pd.testing.assert_frame_equal(
+            _assert_type(scored.target).df_outcomes_hat, predictions
+        )
+
 
 class TestSampleSetFittedOutcomeModelMRO(BalanceTestCase):
     """set_fitted_outcome_model reached via the Sample MRO facade."""

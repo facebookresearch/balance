@@ -17,7 +17,9 @@ import pytest
 from balance import Sample
 from balance.balance_frame import BalanceFrame
 from balance.outcome_models import (
+    aipw_point_estimate,
     bootstrap_outcome_estimate,
+    cross_fitted_aipw_point_estimate,
     fit_outcome_model,
     predict_outcome,
 )
@@ -60,6 +62,145 @@ def _interval(frame: BalanceFrame) -> pd.DataFrame:
     return _assert_type(frame.outcomes_hat()).mean_with_ci(
         n_bootstrap=5, random_seed=11, round_ndigits=8
     )
+
+
+class OutcomeColumnLabelsTest(unittest.TestCase):
+    def test_integer_outcome_label_is_used_as_a_string_key(self) -> None:
+        covars = pd.DataFrame({"x": np.arange(6, dtype=float)})
+        outcomes = pd.DataFrame({7: 1.0 + 2.0 * covars["x"]})
+        target = pd.DataFrame({"x": [0.5, 2.5, 4.5]})
+        weights, target_weights = np.ones(6), np.full(3, 2.0)
+        fit_kwargs = {"model": {"7": LinearRegression()}}
+
+        fitted = fit_outcome_model(covars, outcomes, **fit_kwargs)
+        np.testing.assert_allclose(predict_outcome(fitted, target)["7"], [2, 6, 10])
+
+        estimate = aipw_point_estimate(
+            covars, outcomes, weights, target, target_weights, fitted
+        )
+        self.assertAlmostEqual(estimate["7"], 6.0)
+        cross_fitted = cross_fitted_aipw_point_estimate(
+            covars,
+            outcomes,
+            weights,
+            target,
+            target_weights,
+            fit_kwargs=fit_kwargs,
+            n_folds=3,
+        )
+        self.assertAlmostEqual(cross_fitted["7"], 6.0)
+        bootstrap = bootstrap_outcome_estimate(
+            covars,
+            outcomes,
+            weights,
+            target,
+            target_weights,
+            fit_kwargs=fit_kwargs,
+            n_bootstrap=5,
+        )
+        self.assertAlmostEqual(bootstrap["7"]["estimate"], 6.0)
+        self.assertEqual(outcomes.columns.tolist(), [7])
+
+    def test_outcome_labels_must_stay_unique_as_strings(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
+        outcomes = pd.DataFrame({7: [2.0, 4.0, 6.0], "7": [3.0, 6.0, 9.0]})
+        with self.assertRaisesRegex(ValueError, "unique outcome column names"):
+            fit_outcome_model(covars, outcomes, model=LinearRegression())
+
+    def test_learner_map_can_use_the_integer_outcome_label(self) -> None:
+        # Outcome column 7 is stored as "7"; a learner map keyed by the
+        # caller's own label 7 must still find its estimator.
+        covars = pd.DataFrame({"x": np.arange(6, dtype=float)})
+        outcomes = pd.DataFrame({7: 1.0 + 2.0 * covars["x"]})
+        target = pd.DataFrame({"x": [0.5, 2.5, 4.5]})
+        fit_kwargs: dict[str, Any] = {"model": {7: LinearRegression()}}
+
+        fitted = fit_outcome_model(covars, outcomes, **fit_kwargs)
+        np.testing.assert_allclose(predict_outcome(fitted, target)["7"], [2, 6, 10])
+        cross_fitted = cross_fitted_aipw_point_estimate(
+            covars,
+            outcomes,
+            np.ones(6),
+            target,
+            np.full(3, 2.0),
+            fit_kwargs=fit_kwargs,
+            n_folds=3,
+        )
+        self.assertAlmostEqual(cross_fitted["7"], 6.0)
+
+        # Keys 7 and "7" name the same stored outcome, so the map is ambiguous.
+        with self.assertRaisesRegex(ValueError, "several estimators"):
+            fit_outcome_model(
+                covars, outcomes, model={7: LinearRegression(), "7": LinearRegression()}
+            )
+
+    def test_frame_aipw_uses_an_integer_label_from_a_subset_of_outcomes(
+        self,
+    ) -> None:
+        # The frame has outcomes 7 and "z", but the model is fit on 7 only.
+        x = np.arange(6, dtype=float)
+        outcome_labels: list[Any] = [7, "z"]
+        sample = Sample.from_frame(
+            pd.DataFrame(
+                {"id": list("abcdef"), "x": x, "weight": np.ones(6), 7: 1 + 2 * x}
+            ).assign(z=x),
+            id_column="id",
+            weight_column="weight",
+            outcome_columns=outcome_labels,
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {"id": list("qrs"), "x": [0.5, 2.5, 4.5], "weight": np.full(3, 2.0)}
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        frame = (
+            sample.set_target(target)
+            .adjust(method="null")
+            .fit_outcome_model(outcome_columns=[7], model=LinearRegression())
+        )
+
+        preds = frame.predict_outcomes(on="target", populate=False)
+        self.assertEqual(preds.columns.tolist(), ["7_hat"])
+        np.testing.assert_allclose(preds["7_hat"], [2, 6, 10])
+        for n_folds in (None, 3):
+            with self.subTest(n_folds=n_folds):
+                result = frame.aipw(n_folds=n_folds)
+                self.assertEqual(result.index.tolist(), ["7"])
+                self.assertAlmostEqual(result["7"], 6.0)
+
+    def test_aipw_checks_labels_only_for_fitted_outcomes(self) -> None:
+        x = np.arange(6, dtype=float)
+        outcomes = pd.DataFrame({"y": 1.0 + 2.0 * x, 7: x, "7": 2.0 * x})
+        outcome_labels: list[Any] = ["y", 7, "7"]
+        sample = Sample.from_frame(
+            outcomes.assign(id=list("abcdef"), x=x, weight=np.ones(6)),
+            id_column="id",
+            weight_column="weight",
+            outcome_columns=outcome_labels,
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {"id": list("qrs"), "x": [0.5, 2.5, 4.5], "weight": np.full(3, 2.0)}
+            ),
+            id_column="id",
+            weight_column="weight",
+        )
+        frame = (
+            sample.set_target(target)
+            .adjust(method="null")
+            .fit_outcome_model(outcome_columns=["y"], model={"y": LinearRegression()})
+        )
+
+        preds = frame.predict_outcomes(on="target", populate=False)
+        self.assertEqual(preds.columns.tolist(), ["y_hat"])
+        np.testing.assert_allclose(preds["y_hat"], [2, 6, 10])
+        for n_folds in (None, 3):
+            with self.subTest(n_folds=n_folds):
+                result = frame.aipw(n_folds=n_folds)
+                self.assertEqual(result.index.tolist(), ["y"])
+                self.assertAlmostEqual(result["y"], 6.0)
 
 
 class OutcomeFitProvenanceTest(unittest.TestCase):

@@ -5,6 +5,13 @@
 - **Added support for Python 3.15.** CI tests it on Linux, macOS, and Windows.
   The optional `did` extra uses diff-diff 4.x on Python 3.15.
 
+## Breaking Changes
+
+- **An explicit classifier needs an outcome coded 0/1 or boolean.**
+  Outcomes such as 1/2 or 0/1/2 now raise an error. Before, the model
+  returned the most likely class as if it were the average, which biased
+  estimates. Recode a two-level outcome as 0/1, or use a regressor.
+
 ## New Features
 
 - **The CLI can choose which strings count as missing.** By default, the CLI
@@ -102,6 +109,23 @@
 - **Covariate checks keep a literal `_NA` separate from missing values.**
   KLD, EMD, CVMD, KS and `summary()` no longer fail with "Can't add NA
   indicator" when a covariate holds both the text `_NA` and missing values.
+
+- **Outcome models accept non-string outcome names.** A name such as `7`
+  is stored as `"7"`; a learner map may use either form, and names must stay
+  unique after this conversion. Fitting, prediction, AIPW and bootstrap
+  intervals work with these names, including AIPW when the model covers only
+  some of a frame's outcomes. Very small but unequal fit weights are no longer
+  treated as equal.
+
+- **Numerical change:** **Cross-fitted AIPW handles more data.** Folds are
+  formed among the rows the formula keeps, so estimates change when a formula
+  drops responder rows. Categories seen only in responders with some missing
+  outcomes are allowed, and averaging fold predictions no longer overflows.
+  With native-categorical learners (the default on scikit-learn 1.4 or
+  later), cross-fitting and bootstrap intervals no longer fail when a fold or
+  resample has no missing values in a covariate that is missing elsewhere.
+  Outcome models also keep a literal `_NA` category separate from missing
+  values; native models still treat unfamiliar categories as missing.
 
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
