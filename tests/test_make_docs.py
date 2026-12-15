@@ -5,9 +5,12 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -26,6 +29,29 @@ _PROBE_RUNNER = (
 )
 # Linux limit for a Unix socket path, including the terminating NUL byte.
 _LINUX_SOCKET_PATH_BYTES = 108
+
+
+def _is_running(pid: int) -> bool:
+    """Whether a process exists and has not exited (a zombie has exited)."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:
+        return False
+    return stat.rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+
+
+def _kill_if_running(pid: int) -> None:
+    if _is_running(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
+def _can_run_real_notebooks() -> bool:
+    """Whether nbconvert 6 or later and a Python kernel are installed."""
+    try:
+        major = int(importlib.metadata.version("nbconvert").split(".")[0])
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return major >= 6 and importlib.util.find_spec("ipykernel") is not None
 
 
 class TutorialNotebookTest(unittest.TestCase):
@@ -266,6 +292,13 @@ class MakeDocsTest(unittest.TestCase):
                         sockets.append(socket)
                     else:
                         self.assertEqual(ipc_paths, [])
+                    connection_files = [
+                        Path(arg.split("=", 1)[1])
+                        for arg in args
+                        if arg.startswith("--KernelManager.connection_file=")
+                    ]
+                    self.assertEqual(len(connection_files), 1)
+                    self.assertEqual(connection_files[0].parent.parent, backup_parent)
                 for path in self.synced_pages:
                     self.assertEqual(path.read_bytes(), self.content)
                 self.assertEqual(list(backup_parent.iterdir()), [])
@@ -318,6 +351,164 @@ class MakeDocsTest(unittest.TestCase):
                 )
                 for path in self.synced_pages:
                     self.assertEqual(path.read_bytes(), self.content)
+
+    def test_make_docs_stops_a_running_notebook_when_interrupted(self) -> None:
+        self._write_full_build_commands()
+        # A notebook that would run for 15 more seconds unless told to stop.
+        self._write_command(
+            "jupyter",
+            "trap 'touch notebook-stopped; exit 143' TERM\n"
+            'kill -s "$BALANCE_DOCS_TEST_SIGNAL" "$PPID"\n'
+            "for _ in $(seq 150); do sleep 0.1; done\n"
+            "touch notebook-finished\n",
+        )
+        backup_parent = self.root / "backups"
+        backup_parent.mkdir()
+
+        for signal_name, status in (("TERM", 143), ("INT", 130), ("HUP", 129)):
+            with self.subTest(signal=signal_name):
+                (self.root / "notebook-stopped").unlink(missing_ok=True)
+                started = time.monotonic()
+                result = self._run_docs(
+                    full_build=True,
+                    TMPDIR=str(backup_parent),
+                    BALANCE_DOCS_TEST_SIGNAL=signal_name,
+                )
+                elapsed = time.monotonic() - started
+
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertLess(elapsed, 10)
+                self.assertTrue((self.root / "notebook-stopped").exists())
+                self.assertFalse((self.root / "notebook-finished").exists())
+                self.assertEqual(list(backup_parent.iterdir()), [])
+                self.assertFalse(
+                    (self.root / "website/.balance-docs-build.lock").exists()
+                )
+                for path in self.synced_pages:
+                    self.assertEqual(path.read_bytes(), self.content)
+
+    def test_make_docs_stops_the_kernel_of_an_interrupted_notebook(self) -> None:
+        self._write_full_build_commands()
+        # Like nbconvert, this notebook exits on SIGTERM without stopping its
+        # kernel, whose command line names the connection file.
+        self._write_command(
+            "jupyter",
+            'for arg in "$@"; do\n'
+            '  [[ "$arg" == --KernelManager.connection_file=* ]] && file="${arg#*=}"\n'
+            "done\n"
+            'bash -c "$BALANCE_DOCS_TEST_KERNEL" kernel -f "$file" >/dev/null 2>&1 &\n'
+            "until [[ -s kernel-pid ]]; do sleep 0.01; done\n"
+            'kill -s TERM "$PPID"\n'
+            "wait\n",
+        )
+        kernels = {
+            "stops on SIGTERM": "trap 'touch kernel-stopped; exit 143' TERM",
+            "ignores SIGTERM": "trap '' TERM",
+        }
+        for name, trap in kernels.items():
+            with self.subTest(kernel=name):
+                for marker in ("kernel-pid", "kernel-stopped"):
+                    (self.root / marker).unlink(missing_ok=True)
+                kernel = f"{trap}; echo $$ > kernel-pid; while :; do sleep 0.1; done"
+
+                started = time.monotonic()
+                result = self._run_docs(
+                    full_build=True, BALANCE_DOCS_TEST_KERNEL=kernel
+                )
+                elapsed = time.monotonic() - started
+
+                kernel_pid = int((self.root / "kernel-pid").read_text())
+                self.addCleanup(_kill_if_running, kernel_pid)
+                self.assertEqual(result.returncode, 143, result.stderr)
+                self.assertFalse(_is_running(kernel_pid))
+                self.assertEqual(
+                    (self.root / "kernel-stopped").exists(), name == "stops on SIGTERM"
+                )
+                self.assertLess(elapsed, 15)
+                self.assertFalse(
+                    (self.root / "website/.balance-docs-build.lock").exists()
+                )
+                for path in self.synced_pages:
+                    self.assertEqual(path.read_bytes(), self.content)
+
+    @unittest.skipUnless(
+        _can_run_real_notebooks(), "requires nbconvert 6 or later and ipykernel"
+    )
+    def test_make_docs_stops_a_real_kernel_when_interrupted(self) -> None:
+        self._write_full_build_commands()
+        # Run nbconvert from this interpreter, which has the packages checked above.
+        self._write_command(
+            "jupyter",
+            '[[ "$1" == nbconvert ]] && shift\n'
+            'exec "$BALANCE_DOCS_TEST_PYTHON" -m nbconvert "$@"\n',
+        )
+        tutorials = self.root / "tutorials"
+        shutil.copytree(_TUTORIALS / "_templates", tutorials / "_templates")
+        kernel_pid_file = self.root / "kernel-pid"
+        source = (
+            "import os, time\n"
+            "with open(os.environ['BALANCE_DOCS_TEST_KERNEL_PID'], 'w') as f:\n"
+            "    f.write(str(os.getpid()))\n"
+            "time.sleep(60)\n"
+        )
+        cell = {"cell_type": "code", "execution_count": None, "id": "sleep"}
+        notebook = {
+            "cells": [{**cell, "metadata": {}, "outputs": [], "source": source}],
+            "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3"}},
+            "nbformat": 4,
+            "nbformat_minor": 5,
+        }
+        (tutorials / "balance_quickstart.ipynb").write_text(json.dumps(notebook))
+        backup_parent = self.root / "backups"
+        backup_parent.mkdir()
+
+        with open(self.root / "build.log", "wb") as log:
+            build = subprocess.Popen(
+                self.command[:-1],
+                cwd=self.root,
+                env={
+                    **self.env,
+                    "TMPDIR": str(backup_parent),
+                    "BALANCE_DOCS_TEST_PYTHON": sys.executable,
+                    "BALANCE_DOCS_TEST_KERNEL_PID": str(kernel_pid_file),
+                },
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            self.addCleanup(build.kill)
+            deadline = time.monotonic() + 120
+            while not kernel_pid_file.exists() or not kernel_pid_file.read_text():
+                self.assertIsNone(build.poll(), (self.root / "build.log").read_text())
+                self.assertLess(time.monotonic(), deadline, "the kernel did not start")
+                time.sleep(0.05)
+            kernel_pid = int(kernel_pid_file.read_text())
+            self.addCleanup(_kill_if_running, kernel_pid)
+
+            build.send_signal(signal.SIGTERM)
+            returncode = build.wait(timeout=30)
+
+        self.assertEqual(returncode, 143, (self.root / "build.log").read_text())
+        self.assertFalse(_is_running(kernel_pid))
+        self.assertEqual(list(backup_parent.iterdir()), [])
+        self.assertFalse((self.root / "website/.balance-docs-build.lock").exists())
+        for path in self.synced_pages:
+            self.assertEqual(path.read_bytes(), self.content)
+
+    def test_make_docs_fails_with_the_status_of_a_failed_notebook(self) -> None:
+        self._write_full_build_commands()
+        self._write_command("jupyter", "exit 7\n")
+        backup_parent = self.root / "backups"
+        backup_parent.mkdir()
+
+        result = self._run_docs(full_build=True, TMPDIR=str(backup_parent))
+
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertFalse((self.root / "website/yarn-called").exists())
+        self.assertEqual(list(backup_parent.iterdir()), [])
+        self.assertFalse((self.root / "website/.balance-docs-build.lock").exists())
+        for path in self.synced_pages:
+            self.assertEqual(path.read_bytes(), self.content)
 
     def test_make_docs_restores_synced_pages(self) -> None:
         backup_parent = self.root / "backups"

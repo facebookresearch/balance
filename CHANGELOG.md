@@ -351,6 +351,13 @@
 
 ## CI & Packaging
 
+- **Interrupting the documentation build stops a running tutorial notebook
+  and its kernel.** Before, the build waited for the notebook to finish, so a
+  stuck notebook left the pages half-updated and the build locked. Now it
+  stops the notebook and its kernel, kills them if they are still running
+  after 3 seconds, and then restores the pages and removes the lock. The
+  kernel's connection file no longer stays behind in the temporary directory.
+
 - **The documentation build runs notebook kernels over local IPC when
   ZeroMQ supports it and the socket path fits;** otherwise it uses TCP. Each
   build uses a private socket directory and removes it during cleanup,
