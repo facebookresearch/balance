@@ -134,6 +134,12 @@
   Windows). Streams such as `/dev/stdout` and `/dev/null` can still receive
   both outputs.
 
+- **Diff-diff fits work with diff-diff 3.3 through 4.x.** DiD, static
+  TWFE and 2x2x2 TripleDifference pass the 0/1 post column under the name the
+  installed release accepts (`time` in older releases, `post` in newer ones).
+  The history filter keeps columns named in estimator-specific fit arguments,
+  such as a TripleDifference `partition` column, and formula covariates.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column
