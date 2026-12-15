@@ -76,7 +76,7 @@ We strongly recommend adding unit testing when introducing new code. To run all 
 * We require docstrings on all public functions and classes (those not prepended with `_`).
 * We use the [Google docstring style](https://sphinxcontrib-napoleon.readthedocs.io/en/latest/example_google.html) & use Sphinx to compile API reference documentation.
 * Our [website](https://import-balance.org) leverages Docusaurus 2.0 + Sphinx + Jupyter notebook for generating our documentation content.
-* To rule out parsing errors, we suggesting [installing sphinx](https://www.sphinx-doc.org/en/master/usage/installation.html) and running `make html` from the balance/sphinx folder.
+* To check for parsing errors, install the development dependencies and run `make html SPHINXOPTS=-W` from `sphinx/`.
 
 ## Website Development
 
@@ -92,16 +92,15 @@ balance's website is also open source and part of this repository. balance lever
 
 To install the necessary dependencies for website development, run the following from the repo root:
 ```
-python -m pip install git+https://github.com/bbalasub1/glmnet_python.git@1.0
-python -m pip install .[dev]
+python -m pip install -e '.[dev,did]'
 ```
 
 ### Adding Notebook Tutorials
 All our notebook tutorials are housed under the [tutorials](https://github.com/facebookresearch/balance/tree/main/tutorials) folder at the root of the repo. We use these notebooks as the source of truth for the "Tutorials" section of the website, executing & generating HTML pages for each notebook.
 
 To add a new tutorial:
-1. Check in your notebook (.ipynb) to our [tutorials](https://github.com/facebookresearch/balance/tree/main/tutorials) folder. We strongly suggest clearing notebook output cells.
-2. Extend the "Building tutorial HTML" section of [`scripts/make_docs.sh`](https://github.com/facebookresearch/balance/blob/main/scripts/make_docs.sh) to execute & generate HTML for the new tutorial e.g. `jupyter nbconvert tutorials/my_tutorial.ipynb --execute --to html --output-dir website/static/html/tutorials`.
+1. Check in your notebook (.ipynb) to our [tutorials](https://github.com/facebookresearch/balance/tree/main/tutorials) folder. We strongly suggest clearing notebook output cells. For a cell that renders a chart as an image, add a description to the cell's `metadata.alt` field.
+2. Add the notebook's filename without `.ipynb` to the tutorial list in the "Building tutorial HTML" section of [`scripts/make_docs.sh`](https://github.com/facebookresearch/balance/blob/main/scripts/make_docs.sh).
 3. Introduce a new .mdx page under the [website/docs/tutorials](https://github.com/facebookresearch/balance/tree/main/website/docs/tutorials) folder for the new tutorial. Use HTMLLoader to load the generated HTML e.g. `<HTMLLoader docFile={useBaseUrl('html/tutorials/my_tutorial.html')}/>`. [quickstart.mdx](https://github.com/facebookresearch/balance/blob/main/website/docs/tutorials/quickstart.mdx) is a good reference for the setup
 
 To test the setup, see the [`Building & Testing Website Changes`](#building--testing-website-changes) section below.
@@ -119,6 +118,9 @@ cd website
 yarn serve
 ```
 Once the local webserver is up, you'll get a link you can follow to visit the newly-built site. See [Docusaurus docs](https://docusaurus.io/docs/deployment#testing-build-locally) for more info.
+
+The build uses the checked-in Yarn lockfile. When changing website dependencies,
+run `yarn install` in `website/` to update the lockfile before building.
 
 ## Deployment
 We rely on Github Actions to run our CI/CD. The workflow files can be found [here](https://fburl.com/5kwhksbu).

@@ -25,9 +25,11 @@ def load_sim_data(
     This function generates reproducible simulated datasets using fixed random seeds
     to ensure consistent results across multiple calls and different environments.
 
-    Version 01 returns two dataframes containing the columns gender ("Male", "Female" and nan),
-    age_group ("18-24", "25-34", "35-44", "45+"), income (some numbers from a normal distribution), and id.
-    The sample_df also has a column called happiness with a value from 0 to 100 that depends on the covariates.
+    Version 01 returns two DataFrames with columns ``id``, ``gender`` ("Male", "Female",
+    or missing), ``age_group`` ("18-24", "25-34", "35-44", or "45+"), ``income``
+    (squared normal draws), and ``happiness`` (a score between 0 and 100).
+    Happiness depends on age group and gender and includes an independently generated
+    random component.
 
     The target_df DataFrame has 10000 rows, and sample_df has 1000 rows.
 
@@ -50,7 +52,6 @@ def load_sim_data(
     ) -> npt.NDArray[np.floating]:
         # females are happier
         # older people are happier
-        # people with higher income are happier
         out = (
             rng.normal(40, 10, size=n)
             + np.where(df.gender == "Female", 1, 0) * rng.normal(20, 1, size=n)

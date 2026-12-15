@@ -107,6 +107,8 @@ jobs:
 
       - name: Execute the tutorial notebook
         if: steps.check-notebook.outputs.exists == 'true'
+        env:
+          PYTHONWARNINGS: 'error::UserWarning,error::FutureWarning'
         run: |
           # `allow_errors=True` so nbconvert always writes the executed
           # notebook even when a cell raises. The next step (Sanity-scan)
@@ -122,9 +124,22 @@ jobs:
           # `python -m jupyter nbconvert` (not bare `jupyter`) for the
           # same reason as the install step above — pin the binary to
           # the matrix-installed interpreter.
+          # Use a private, absolute IPC path shared by the client and kernel.
+          socket_dir=""
+          cleanup() {
+            rc=$?
+            set +e
+            if [[ -n "$socket_dir" ]]; then rm -rf -- "$socket_dir"; fi
+            exit "$rc"
+          }
+          for sig in 1 2 3 13 15; do eval "trap 'exit $((sig + 128))' $sig"; done
+          trap cleanup EXIT
+          socket_dir=$(mktemp -d)
           python -m jupyter nbconvert --to notebook --execute \
             --ExecutePreprocessor.timeout=300 \
             --ExecutePreprocessor.allow_errors=True \
+            --KernelManager.transport=ipc \
+            --KernelManager.ip="$socket_dir/kernel" \
             --output /tmp/balance_diff_diff_brfss.executed.ipynb \
             tutorials/balance_diff_diff_brfss.ipynb
 

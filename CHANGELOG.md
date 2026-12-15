@@ -351,6 +351,19 @@
 
 ## CI & Packaging
 
+- **The documentation build runs notebook kernels over local IPC when
+  ZeroMQ supports it and the socket path fits;** otherwise it uses TCP. Each
+  build uses a private socket directory and removes it during cleanup,
+  including after an interrupt. The API quickstart and BRFSS tutorials load
+  plotly so their interactive charts appear in the HTML export, and static
+  chart images in exported tutorials carry text descriptions. The API
+  reference build fails on Sphinx warnings and publishes only the rendered
+  HTML, and the website installs its dependencies from the checked-in
+  lockfile. Tutorial notebooks use explicit ID and weight columns, the
+  quickstart, new API, ASCII plots and BRFSS tutorials no longer hide
+  warnings, and tutorial CI treats `UserWarning` and `FutureWarning` as
+  errors.
+
 - **Package builds use SPDX license metadata** and include both license files.
 - **Documentation builds restore the original source pages** on success or failure.
   Concurrent builds in the same checkout are rejected before modifying pages,
