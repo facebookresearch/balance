@@ -155,7 +155,7 @@
 <span class="sd">    """</span>
     <span class="n">pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="c1"># Clip probabilities to avoid dividing by zero or taking log of zero</span>
-    <span class="n">eps</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">eps</span>
+    <span class="n">eps</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">eps</span><span class="p">)</span>
     <span class="n">pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">pred</span><span class="p">,</span> <span class="n">eps</span><span class="p">,</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">eps</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">pred</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pred</span><span class="p">))</span></div>
 
@@ -335,7 +335,7 @@
     <span class="n">sample_weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
     <span class="n">target_weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
     <span class="n">weight_trimming_mean_ratio</span><span class="p">:</span> <span class="kc">None</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">keep_sum_of_weights</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Convert link predictions to weights, trim them, and normalize to the target total.</span>
@@ -348,7 +348,7 @@
 <span class="sd">        sample_weights (pd.Series): vector of sample weights</span>
 <span class="sd">        target_weights (pd.Series): vector of sample weights</span>
 <span class="sd">        weight_trimming_mean_ratio (Union[None, float, int], optional): to be used in :func:`trim_weights`. Defaults to None.</span>
-<span class="sd">        weight_trimming_percentile (Optional[float], optional): to be used in :func:`trim_weights`. Defaults to None.</span>
+<span class="sd">        weight_trimming_percentile (float or (lower, upper) tuple, optional): to be used in :func:`trim_weights`. Defaults to None.</span>
 <span class="sd">        keep_sum_of_weights (bool, optional): to be used in :func:`trim_weights`. Defaults to True.</span>
 
 <span class="sd">    Returns:</span>
@@ -400,10 +400,11 @@
         <span class="c1"># Final target normalization supersedes preservation of this sum.</span>
         <span class="n">keep_sum_of_weights</span> <span class="o">=</span> <span class="kc">False</span>
 
-    <span class="k">return</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
+    <span class="k">return</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_propensity_weights</span><span class="p">(</span>
         <span class="n">weights</span><span class="p">,</span>
-        <span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
-        <span class="n">weight_trimming_percentile</span><span class="p">,</span>
+        <span class="n">sample_values</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
+        <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
         <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="n">keep_sum_of_weights</span><span class="p">,</span>
         <span class="n">target_sum_weights</span><span class="o">=</span><span class="n">target_total</span><span class="p">,</span>
     <span class="p">)</span></div>
@@ -422,9 +423,18 @@
     <span class="n">target_weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span>
     <span class="n">balance_classes</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
     <span class="n">max_de</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.5</span><span class="p">,</span>
-    <span class="n">trim_options</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span>
-        <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span>
-    <span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mf">2.5</span><span class="p">,</span> <span class="mf">1.25</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.125</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">),</span>
+    <span class="n">trim_options</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="mi">20</span><span class="p">,</span>
+        <span class="mi">10</span><span class="p">,</span>
+        <span class="mi">5</span><span class="p">,</span>
+        <span class="mf">2.5</span><span class="p">,</span>
+        <span class="mf">1.25</span><span class="p">,</span>
+        <span class="mf">0.5</span><span class="p">,</span>
+        <span class="mf">0.25</span><span class="p">,</span>
+        <span class="mf">0.125</span><span class="p">,</span>
+        <span class="mf">0.05</span><span class="p">,</span>
+        <span class="mf">0.01</span><span class="p">,</span>
+    <span class="p">),</span>
     <span class="n">n_asmd_candidates</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Searches through the regularisation parameters of the model and weight</span>
@@ -450,52 +460,53 @@
 <span class="sd">        n_asmd_candidates (int, optional): number of candidates for grid search.. Defaults to 10.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Dict[str, Any]: Dict of the value of the chosen lambda, the value of trimming, model description.</span>
-<span class="sd">            Shape is</span>
-<span class="sd">                {</span>
-<span class="sd">                    "best": {"s": best.s.values, "trim": best.trim.values[0]},</span>
-<span class="sd">                    "perf": all_perf,</span>
-<span class="sd">                }</span>
+<span class="sd">        dict: The ``best`` entry contains the selected regularization index</span>
+<span class="sd">            (``s_index``) and trimming level (``trim``). The ``perf`` entry is</span>
+<span class="sd">            a DataFrame with the evaluated candidates and model performance.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        import numpy as np</span>
-<span class="sd">        import pandas as pd</span>
-<span class="sd">        from balance.weighting_methods.ipw import choose_regularization</span>
-<span class="sd">        links = [np.zeros(2)]</span>
-<span class="sd">        lambdas = np.array([1.0])</span>
-<span class="sd">        sample_df = pd.DataFrame({"x": [0, 1]})</span>
-<span class="sd">        target_df = pd.DataFrame({"x": [0, 1]})</span>
-<span class="sd">        sample_weights = pd.Series([1.0, 1.0])</span>
-<span class="sd">        target_weights = pd.Series([1.0, 1.0])</span>
-<span class="sd">        result = choose_regularization(</span>
-<span class="sd">            links,</span>
-<span class="sd">            lambdas,</span>
-<span class="sd">            sample_df,</span>
-<span class="sd">            target_df,</span>
-<span class="sd">            sample_weights,</span>
-<span class="sd">            target_weights,</span>
-<span class="sd">            False,</span>
-<span class="sd">            max_de=2.0,</span>
-<span class="sd">            trim_options=(1.0,),</span>
-<span class="sd">            n_asmd_candidates=1,</span>
-<span class="sd">        )</span>
-<span class="sd">        sorted(result.keys())</span>
-<span class="sd">        # ['best', 'perf']</span>
+<span class="sd">            import numpy as np</span>
+<span class="sd">            import pandas as pd</span>
+<span class="sd">            from balance.weighting_methods.ipw import choose_regularization</span>
+<span class="sd">            links = [np.zeros(2)]</span>
+<span class="sd">            lambdas = np.array([1.0])</span>
+<span class="sd">            sample_df = pd.DataFrame({"x": [0, 1]})</span>
+<span class="sd">            target_df = pd.DataFrame({"x": [0, 1]})</span>
+<span class="sd">            sample_weights = pd.Series([1.0, 1.0])</span>
+<span class="sd">            target_weights = pd.Series([1.0, 1.0])</span>
+<span class="sd">            result = choose_regularization(</span>
+<span class="sd">                links,</span>
+<span class="sd">                lambdas,</span>
+<span class="sd">                sample_df,</span>
+<span class="sd">                target_df,</span>
+<span class="sd">                sample_weights,</span>
+<span class="sd">                target_weights,</span>
+<span class="sd">                False,</span>
+<span class="sd">                max_de=2.0,</span>
+<span class="sd">                trim_options=(1.0,),</span>
+<span class="sd">                n_asmd_candidates=1,</span>
+<span class="sd">            )</span>
+<span class="sd">            sorted(result.keys())</span>
+<span class="sd">            # ['best', 'perf']</span>
 <span class="sd">    """</span>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Starting choosing regularisation parameters"</span><span class="p">)</span>
-    <span class="c1"># get all non-null links</span>
-    <span class="n">links</span> <span class="o">=</span> <span class="p">[</span><span class="n">link</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">links</span> <span class="k">if</span> <span class="n">link</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">fitted_links</span> <span class="o">=</span> <span class="p">{</span><span class="n">i</span><span class="p">:</span> <span class="n">link</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">link</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">links</span><span class="p">)</span> <span class="k">if</span> <span class="n">link</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">}</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">fitted_links</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">trim_options</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"IPW regularization requires a fitted model and at least one trimming option."</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">n_asmd_candidates</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"n_asmd_candidates must be positive."</span><span class="p">)</span>
 
     <span class="c1"># Grid search over regularisation parameter and weight trimming</span>
     <span class="c1"># First calculates design effects for all combinations, because this is cheap</span>
     <span class="n">all_perf</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">wr</span> <span class="ow">in</span> <span class="n">trim_options</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">links</span><span class="p">)):</span>
+        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">fitted_links</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
             <span class="n">s</span> <span class="o">=</span> <span class="n">lambdas</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
-            <span class="n">link</span> <span class="o">=</span> <span class="n">links</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
             <span class="n">weights</span> <span class="o">=</span> <span class="n">weights_from_link</span><span class="p">(</span>
                 <span class="n">link</span><span class="p">,</span>
                 <span class="n">balance_classes</span><span class="p">,</span>
@@ -519,6 +530,10 @@
         <span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"design_effect"</span><span class="p">)</span>
         <span class="o">.</span><span class="n">tail</span><span class="p">(</span><span class="n">n_asmd_candidates</span><span class="p">)</span>
     <span class="p">)</span>
+    <span class="k">if</span> <span class="n">best</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"No IPW regularization candidate has a design effect below max_de=</span><span class="si">{</span><span class="n">max_de</span><span class="si">}</span><span class="s2">."</span>
+        <span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Regularisation with design effect below </span><span class="si">{</span><span class="n">max_de</span><span class="si">}</span><span class="s2">: </span><span class="se">\n</span><span class="s2"> </span><span class="si">{</span><span class="n">best</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="c1"># Calculate ASMDS for best 10 candidates (assuming that higher DE means</span>
@@ -528,7 +543,7 @@
         <span class="n">wr</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">trim</span>
         <span class="n">s_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">s_index</span><span class="p">)</span>
         <span class="n">s</span> <span class="o">=</span> <span class="n">lambdas</span><span class="p">[</span><span class="n">s_index</span><span class="p">]</span>
-        <span class="n">link</span> <span class="o">=</span> <span class="n">links</span><span class="p">[</span><span class="n">s_index</span><span class="p">]</span>
+        <span class="n">link</span> <span class="o">=</span> <span class="n">fitted_links</span><span class="p">[</span><span class="n">s_index</span><span class="p">]</span>
 
         <span class="n">weights</span> <span class="o">=</span> <span class="n">weights_from_link</span><span class="p">(</span>
             <span class="n">link</span><span class="p">,</span>
@@ -592,7 +607,7 @@
     <span class="n">variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">ClassifierMixin</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"sklearn"</span><span class="p">,</span>
     <span class="n">weight_trimming_mean_ratio</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
-    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">balance_classes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">transformations</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">,</span>
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"add_indicator"</span><span class="p">,</span>
@@ -637,7 +652,7 @@
 <span class="sd">        weight_trimming_mean_ratio (Optional[Union[int, float]], optional): indicating the ratio from above according to which</span>
 <span class="sd">            the weights are trimmed by mean(weights) * ratio.</span>
 <span class="sd">            Defaults to 20. Set to None to use weight_trimming_percentile instead.</span>
-<span class="sd">        weight_trimming_percentile (Optional[float], optional): percentile limit(s) for winsorization</span>
+<span class="sd">        weight_trimming_percentile (float or (lower, upper) tuple, optional): percentile limit(s) for winsorization</span>
 <span class="sd">            (see :func:`balance.adjustment.trim_weights`). Only one trimming option can be used,</span>
 <span class="sd">            so passing it requires ``weight_trimming_mean_ratio=None``; otherwise a ValueError</span>
 <span class="sd">            is raised. Ignored when ``max_de`` is set (trimming is then chosen by</span>
@@ -784,7 +799,8 @@
 <span class="sd">            # Calculate difference</span>
 <span class="sd">            comparison_df['Difference'] = comparison_df['HGB'] - comparison_df['Sklearn']</span>
 <span class="sd">            # Print summary statistics</span>
-<span class="sd">            print("\nMean difference:", comparison_df['Difference'].mean())</span>
+<span class="sd">            print()</span>
+<span class="sd">            print("Mean difference:", comparison_df['Difference'].mean())</span>
 <span class="sd">            print("Std difference:", comparison_df['Difference'].std())</span>
 
 <span class="sd">        Output (values will vary by model and random seed)::</span>
@@ -866,6 +882,7 @@
     <span class="n">balance_util</span><span class="o">.</span><span class="n">_check_weighting_methods_input</span><span class="p">(</span><span class="n">target_df</span><span class="p">,</span> <span class="n">target_weights</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">)</span>
 
     <span class="n">variables</span> <span class="o">=</span> <span class="n">balance_util</span><span class="o">.</span><span class="n">choose_variables</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span><span class="n">variables</span><span class="p">)</span>
+    <span class="n">variables_before_transformations</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">variables</span><span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Join variables for sample and target: </span><span class="si">{</span><span class="n">variables</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">variables</span><span class="p">]</span>
@@ -1331,6 +1348,7 @@
         <span class="s2">"na_action"</span><span class="p">:</span> <span class="n">na_action</span><span class="p">,</span>
         <span class="s2">"one_hot_encoding"</span><span class="p">:</span> <span class="n">one_hot_encoding</span><span class="p">,</span>
         <span class="s2">"transformations"</span><span class="p">:</span> <span class="n">transformations</span><span class="p">,</span>
+        <span class="s2">"variables_before_transformations"</span><span class="p">:</span> <span class="n">variables_before_transformations</span><span class="p">,</span>
         <span class="s2">"formula"</span><span class="p">:</span> <span class="n">resolved_formula</span><span class="p">,</span>
         <span class="s2">"regularisation_perf"</span><span class="p">:</span> <span class="n">regularisation_perf</span><span class="p">,</span>
         <span class="s2">"fit_scaler"</span><span class="p">:</span> <span class="n">fit_scaler</span><span class="p">,</span>

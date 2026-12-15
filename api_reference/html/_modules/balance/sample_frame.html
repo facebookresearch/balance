@@ -444,8 +444,10 @@
         <span class="k">try</span><span class="p">:</span>
             <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">weight_dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
-            <span class="c1"># Exact integer weights may still have a pandas extension dtype.</span>
-            <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_integer_dtype</span><span class="p">(</span><span class="n">weight_dtype</span><span class="p">)</span>
+            <span class="c1"># Pandas nullable weights can use an integer or floating dtype.</span>
+            <span class="n">is_numeric</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_integer_dtype</span><span class="p">(</span>
+                <span class="n">weight_dtype</span>
+            <span class="p">)</span> <span class="ow">or</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_float_dtype</span><span class="p">(</span><span class="n">weight_dtype</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">is_numeric</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Weights must be numeric"</span><span class="p">)</span>
 
@@ -1847,10 +1849,8 @@
 <span class="sd">        Args:</span>
 <span class="sd">            data: Optional ``SampleFrame`` whose covariates to score.  Defaults</span>
 <span class="sd">                to ``None``, meaning predict on this frame's own covariates.</span>
-<span class="sd">                When scoring a *different* frame, prefer ``populate=False``:</span>
-<span class="sd">                persisting predictions row-indexed by ``data`` onto this frame</span>
-<span class="sd">                would row-misalign (they are reindexed to this frame, NaN-padding</span>
-<span class="sd">                or dropping non-matching rows).</span>
+<span class="sd">                To persist predictions onto this frame, the scored data must</span>
+<span class="sd">                have the same row index and unit IDs in the same order.</span>
 <span class="sd">            populate: Whether to persist the predictions onto this frame as</span>
 <span class="sd">                ``&lt;outcome&gt;_hat`` columns. Defaults to ``True`` when scoring this</span>
 <span class="sd">                frame (``data=None``) and ``False`` when ``data=`` is given, since a</span>
@@ -1882,7 +1882,8 @@
             <span class="n">predict_outcome</span> <span class="k">as</span> <span class="n">_predict_outcome</span><span class="p">,</span>
         <span class="p">)</span>
 
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">fitted_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_outcome_model</span>
+        <span class="k">if</span> <span class="n">fitted_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"no outcome model has been fit; call fit_outcome_model(...) "</span>
                 <span class="s2">"(or fit_predict_outcomes(...)) before predict_outcomes()."</span>
@@ -1893,46 +1894,58 @@
         <span class="k">if</span> <span class="n">populate</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">populate</span> <span class="o">=</span> <span class="n">data</span> <span class="ow">is</span> <span class="kc">None</span>
 
-        <span class="c1"># populate=True writes predictions (indexed like the scored frame) onto</span>
-        <span class="c1"># THIS frame via add_outcomes_hat_column, which assigns equal-length</span>
-        <span class="c1"># values positionally. If `data` has this frame's length but a different</span>
-        <span class="c1"># row index/order that would silently misassign, so require an exact</span>
-        <span class="c1"># index match when persisting a different frame's predictions.</span>
-        <span class="k">if</span> <span class="n">populate</span> <span class="ow">and</span> <span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span><span class="p">):</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">populate</span>
+            <span class="ow">and</span> <span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="ow">and</span> <span class="p">(</span>
+                <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+                <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">id_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="n">data</span><span class="o">.</span><span class="n">id_series</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
+        <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"predict_outcomes(data=..., populate=True) requires `data` to have "</span>
-                <span class="s2">"the same row index as this frame; otherwise the predictions "</span>
-                <span class="s2">"(indexed like `data`) would be misassigned onto this frame's rows. "</span>
-                <span class="s2">"Pass populate=False and use the returned predictions, or attach "</span>
-                <span class="s2">"them to `data` via data.add_outcomes_hat_column(...)."</span>
+                <span class="s2">"the same row index and unit IDs in the same order as this frame. "</span>
+                <span class="s2">"Pass populate=False to return predictions without assigning them."</span>
             <span class="p">)</span>
 
         <span class="n">source</span><span class="p">:</span> <span class="n">SampleFrame</span> <span class="o">=</span> <span class="n">data</span> <span class="k">if</span> <span class="n">data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span>
         <span class="n">covars</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">df_covars</span>
 
-        <span class="n">predictions</span> <span class="o">=</span> <span class="n">_predict_outcome</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_outcome_model</span><span class="p">,</span> <span class="n">covars</span><span class="p">)</span>
+        <span class="n">predictions</span> <span class="o">=</span> <span class="n">_predict_outcome</span><span class="p">(</span><span class="n">fitted_model</span><span class="p">,</span> <span class="n">covars</span><span class="p">)</span>
         <span class="n">result</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
             <span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">col</span><span class="si">}</span><span class="s2">_hat"</span><span class="p">:</span> <span class="n">values</span> <span class="k">for</span> <span class="n">col</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">predictions</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span>
             <span class="n">index</span><span class="o">=</span><span class="n">covars</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
         <span class="p">)</span>
 
         <span class="k">if</span> <span class="n">populate</span><span class="p">:</span>
-            <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-                <span class="n">column_name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">column_name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_column_roles</span><span class="p">[</span><span class="s2">"outcomes_hat"</span><span class="p">]:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_drop_single_outcomes_hat_column</span><span class="p">(</span><span class="n">column_name</span><span class="p">)</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">add_outcomes_hat_column</span><span class="p">(</span><span class="n">column_name</span><span class="p">,</span> <span class="n">result</span><span class="p">[</span><span class="n">column_name</span><span class="p">])</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_populate_outcome_predictions</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">result</span></div>
 
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_drop_single_outcomes_hat_column</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Drop one registered ``outcomes_hat`` column from the frame in place."""</span>
-        <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_column_roles</span><span class="p">[</span><span class="s2">"outcomes_hat"</span><span class="p">]:</span>
-            <span class="k">return</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_df</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="n">name</span><span class="p">])</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_column_roles</span><span class="p">[</span><span class="s2">"outcomes_hat"</span><span class="p">]</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_prediction_metadata</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_populate_outcome_predictions</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">predictions</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Write predictions in row order and replace any earlier predictions."""</span>
+        <span class="n">prediction_columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">column</span><span class="p">)</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">predictions</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+        <span class="n">existing</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_column_roles</span><span class="p">[</span><span class="s2">"outcomes_hat"</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">prediction_columns</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">columns</span> <span class="ow">and</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">existing</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">' already exists in the DataFrame. Choose a different name."</span>
+                <span class="p">)</span>
+
+        <span class="n">replaced</span> <span class="o">=</span> <span class="p">[</span><span class="n">column</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">existing</span> <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">prediction_columns</span><span class="p">]</span>
+        <span class="n">updated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">replaced</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">prediction_columns</span><span class="p">:</span>
+            <span class="n">updated</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">_df</span> <span class="o">=</span> <span class="n">updated</span>
+        <span class="n">existing</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">column</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">existing</span> <span class="k">if</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">replaced</span>
+        <span class="p">]</span> <span class="o">+</span> <span class="n">prediction_columns</span>
+        <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">replaced</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_prediction_metadata</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 
 <div class="viewcode-block" id="SampleFrame.fit_predict_outcomes">
 <a class="viewcode-back" href="../../balance.sample_frame.html#balance.sample_frame.SampleFrame.fit_predict_outcomes">[docs]</a>

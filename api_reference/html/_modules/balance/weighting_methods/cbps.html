@@ -44,6 +44,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">importlib.metadata</span><span class="w"> </span><span class="kn">import</span> <span class="n">version</span> <span class="k">as</span> <span class="n">importlib_version</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -55,6 +56,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance</span><span class="w"> </span><span class="kn">import</span> <span class="n">adjustment</span> <span class="k">as</span> <span class="n">balance_adjustment</span><span class="p">,</span> <span class="n">util</span> <span class="k">as</span> <span class="n">balance_util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weights_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">design_effect</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods.ipw</span><span class="w"> </span><span class="kn">import</span> <span class="n">_restore_dropped_rows</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">packaging.version</span><span class="w"> </span><span class="kn">import</span> <span class="n">Version</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">scipy.sparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">csc_matrix</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">scipy.special</span><span class="w"> </span><span class="kn">import</span> <span class="n">expit</span>
 
@@ -471,6 +473,26 @@
     <span class="k">return</span> <span class="n">beta_new</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_constraint_tolerance</span><span class="p">(</span><span class="n">method</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">options</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the configured solver tolerance for constraint violations."""</span>
+    <span class="k">if</span> <span class="n">method</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"cobyla"</span><span class="p">:</span>
+        <span class="c1"># SciPy 1.16 switched COBYLA to PRIMA and reduced the default tolerance.</span>
+        <span class="n">default</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="mf">2e-4</span>
+            <span class="k">if</span> <span class="n">Version</span><span class="p">(</span><span class="n">importlib_version</span><span class="p">(</span><span class="s2">"scipy"</span><span class="p">))</span> <span class="o">&lt;</span> <span class="n">Version</span><span class="p">(</span><span class="s2">"1.16.0"</span><span class="p">)</span>
+            <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">eps</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="s2">"catol"</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">name</span><span class="p">,</span> <span class="n">default</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"slsqp"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"ftol"</span><span class="p">,</span> <span class="mf">1e-6</span><span class="p">),</span>
+            <span class="s2">"cobyqa"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"feasibility_tol"</span><span class="p">,</span> <span class="mf">1e-8</span><span class="p">),</span>
+            <span class="s2">"trust-constr"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"gtol"</span><span class="p">,</span> <span class="mf">1e-8</span><span class="p">),</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">method</span><span class="o">.</span><span class="n">lower</span><span class="p">(),</span> <span class="p">(</span><span class="s2">"feasibility_tol"</span><span class="p">,</span> <span class="mf">1e-8</span><span class="p">))</span>
+    <span class="n">configured</span> <span class="o">=</span> <span class="p">(</span><span class="n">options</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">default</span> <span class="k">if</span> <span class="n">configured</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">configured</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="cbps">
 <a class="viewcode-back" href="../../../balance.weighting_methods.cbps.html#balance.weighting_methods.cbps.cbps">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cbps</span><span class="p">(</span>  <span class="c1"># noqa</span>
@@ -488,7 +510,7 @@
     <span class="n">opt_method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"COBYLA"</span><span class="p">,</span>
     <span class="n">opt_opts</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">weight_trimming_mean_ratio</span><span class="p">:</span> <span class="kc">None</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
-    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">random_seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2020</span><span class="p">,</span>
     <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">store_fit_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
@@ -522,10 +544,10 @@
 <span class="sd">        balance_classes (bool, optional): whether to balance the sample and target size for running the model.</span>
 <span class="sd">            True is preferable for imbalanced cases. Defaults to True.</span>
 <span class="sd">        cbps_method (str, optional): method used for cbps. "over" fits an over-identified model that combines</span>
-<span class="sd">            the propensity score and covariate balancing conditions; "exact" fits a model that only c</span>
-<span class="sd">            ontains the covariate balancing conditions. Defaults to "over".</span>
+<span class="sd">            the propensity score and covariate balancing conditions. "exact" fits a model using only</span>
+<span class="sd">            the covariate balancing conditions. Defaults to "over".</span>
 <span class="sd">        max_de (Optional[float], optional): upper bound for the design effect of the computed weights.</span>
-<span class="sd">            Default is None.</span>
+<span class="sd">            Must be finite and at least 1 when specified. Default is None.</span>
 <span class="sd">        opt_method (str, optional): type of optimization solver. See :func:`scipy.optimize.minimize`</span>
 <span class="sd">                   for other options. Defaults to "COBYLA".</span>
 <span class="sd">        opt_opts (Optional[Dict], optional): A dictionary of solver options. Default is None. See :func:`scipy.optimize.minimize`</span>
@@ -533,7 +555,7 @@
 <span class="sd">        weight_trimming_mean_ratio (Union[None, float, int], optional): indicating the ratio from above according to which</span>
 <span class="sd">            the weights are trimmed by mean(weights) * ratio. Defaults to 20.</span>
 <span class="sd">            Set to None to use weight_trimming_percentile instead.</span>
-<span class="sd">        weight_trimming_percentile (Optional[float], optional): percentile limit(s) for winsorization</span>
+<span class="sd">        weight_trimming_percentile (float or (lower, upper) tuple, optional): percentile limit(s) for winsorization</span>
 <span class="sd">            (see :func:`balance.adjustment.trim_weights`). Only one trimming option can be used,</span>
 <span class="sd">            so passing it requires ``weight_trimming_mean_ratio=None``; otherwise a ValueError</span>
 <span class="sd">            is raised. Defaults to None.</span>
@@ -545,62 +567,60 @@
 <span class="sd">            not provide one). Defaults to False.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        Exception: _description_</span>
-<span class="sd">        Exception: _description_</span>
-<span class="sd">        Exception: _description_</span>
-<span class="sd">        Exception: _description_</span>
+<span class="sd">        ValueError: If constraints cannot be satisfied, trimming options conflict,</span>
+<span class="sd">            or row filtering leaves insufficient sample or target weight.</span>
+<span class="sd">        Exception: If the sample or target is empty, or the CBPS method is invalid.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Dict[str, Union[pd.Series, Dict]]: A dictionary includes:</span>
-<span class="sd">        "weight" --- The weights for the sample. Formula-omitted rows receive</span>
+<span class="sd">        dict: The ``weight`` entry contains the sample weights. Formula-omitted rows receive</span>
 <span class="sd">            NaN weights at their original caller positions; raw-only</span>
 <span class="sd">            ``na_action="drop"`` retains its historical compact return.</span>
-<span class="sd">        "model" -- dictionary with details about the fitted model:</span>
-<span class="sd">            X_matrix_columns, deviance, beta_optimal, balance_optimize_result,</span>
-<span class="sd">            gmm_optimize_result_glm_init, gmm_optimize_result_bal_init</span>
-<span class="sd">            It has the following shape:</span>
-<span class="sd">            "model": {</span>
-<span class="sd">                "method": "cbps",</span>
-<span class="sd">                "X_matrix_columns": X_matrix_columns_names,</span>
-<span class="sd">                "deviance": deviance,</span>
-<span class="sd">                "original_sum_weights": original_sum_weights,  # This can be used to reconstruct the propensity probablities</span>
-<span class="sd">                "beta_optimal": beta_opt,</span>
-<span class="sd">                "beta_init_glm": beta_0,  # The initial estimator by glm</span>
-<span class="sd">                "gmm_init": gmm_init,  # The rescaled initial estimator</span>
-<span class="sd">                # The following are the results of the optimizations</span>
-<span class="sd">                "rescale_initial_result": rescale_initial_result,</span>
-<span class="sd">                "balance_optimize_result": balance_optimize_result,</span>
-<span class="sd">                "gmm_optimize_result_glm_init": gmm_optimize_result_glm_init</span>
-<span class="sd">                if cbps_method == "over"</span>
-<span class="sd">                else None,</span>
-<span class="sd">                "gmm_optimize_result_bal_init": gmm_optimize_result_bal_init</span>
-<span class="sd">                if cbps_method == "over"</span>
-<span class="sd">                else None,</span>
-<span class="sd">            },</span>
+<span class="sd">            The ``model`` entry contains the model matrix columns, deviance,</span>
+<span class="sd">            fitted coefficients, original weight total for propensity</span>
+<span class="sd">            reconstruction, initial estimators, and optimization results.</span>
+<span class="sd">            The two GMM optimization results are ``None`` for the exact method.</span>
+
+<span class="sd">            .. code-block:: python</span>
+
+<span class="sd">                {</span>
+<span class="sd">                    "method": "cbps",</span>
+<span class="sd">                    "X_matrix_columns": X_matrix_columns_names,</span>
+<span class="sd">                    "deviance": deviance,</span>
+<span class="sd">                    "original_sum_weights": original_sum_weights,</span>
+<span class="sd">                    "beta_optimal": beta_opt,</span>
+<span class="sd">                    "beta_init_glm": beta_0,</span>
+<span class="sd">                    "gmm_init": gmm_init,</span>
+<span class="sd">                    "rescale_initial_result": rescale_initial_result,</span>
+<span class="sd">                    "balance_optimize_result": balance_optimize_result,</span>
+<span class="sd">                    "gmm_optimize_result_glm_init": gmm_optimize_result_glm_init,</span>
+<span class="sd">                    "gmm_optimize_result_bal_init": gmm_optimize_result_bal_init,</span>
+<span class="sd">                }</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        import pandas as pd</span>
-<span class="sd">        from balance.weighting_methods.cbps import cbps</span>
-<span class="sd">        sample_df = pd.DataFrame({"x": [0, 1, 0, 1]})</span>
-<span class="sd">        target_df = pd.DataFrame({"x": [0, 1, 0, 1]})</span>
-<span class="sd">        sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])</span>
-<span class="sd">        target_weights = pd.Series([1.0, 1.0, 1.0, 1.0])</span>
-<span class="sd">        result = cbps(</span>
-<span class="sd">            sample_df,</span>
-<span class="sd">            sample_weights,</span>
-<span class="sd">            target_df,</span>
-<span class="sd">            target_weights,</span>
-<span class="sd">            variables=["x"],</span>
-<span class="sd">            transformations=None,</span>
-<span class="sd">            balance_classes=False,</span>
-<span class="sd">        )</span>
-<span class="sd">        len(result["weight"]) == len(sample_df)</span>
-<span class="sd">        # True</span>
+<span class="sd">            import pandas as pd</span>
+<span class="sd">            from balance.weighting_methods.cbps import cbps</span>
+<span class="sd">            sample_df = pd.DataFrame({"x": [0, 1, 0, 1]})</span>
+<span class="sd">            target_df = pd.DataFrame({"x": [0, 1, 0, 1]})</span>
+<span class="sd">            sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])</span>
+<span class="sd">            target_weights = pd.Series([1.0, 1.0, 1.0, 1.0])</span>
+<span class="sd">            result = cbps(</span>
+<span class="sd">                sample_df,</span>
+<span class="sd">                sample_weights,</span>
+<span class="sd">                target_df,</span>
+<span class="sd">                target_weights,</span>
+<span class="sd">                variables=["x"],</span>
+<span class="sd">                transformations=None,</span>
+<span class="sd">                balance_classes=False,</span>
+<span class="sd">            )</span>
+<span class="sd">            len(result["weight"]) == len(sample_df)</span>
+<span class="sd">            # True</span>
 <span class="sd">    """</span>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Starting cbps function"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">max_de</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">max_de</span><span class="p">)</span> <span class="ow">or</span> <span class="n">max_de</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"CBPS max_de must be finite and at least 1."</span><span class="p">)</span>
     <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_check_single_trimming_option</span><span class="p">(</span>
         <span class="s2">"cbps"</span><span class="p">,</span> <span class="n">weight_trimming_mean_ratio</span><span class="p">,</span> <span class="n">weight_trimming_percentile</span>
     <span class="p">)</span>
@@ -766,7 +786,7 @@
             <span class="p">{</span>
                 <span class="s2">"type"</span><span class="p">:</span> <span class="s2">"ineq"</span><span class="p">,</span>
                 <span class="s2">"fun"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="p">(</span>
-                    <span class="n">max_de</span> <span class="o">-</span> <span class="n">compute_deff_from_beta</span><span class="p">(</span><span class="n">U</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">design_weights</span><span class="p">,</span> <span class="n">in_pop</span><span class="p">)</span>
+                    <span class="n">max_de</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">compute_deff_from_beta</span><span class="p">(</span><span class="n">U</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">design_weights</span><span class="p">,</span> <span class="n">in_pop</span><span class="p">))</span>
                 <span class="p">),</span>
             <span class="p">}</span>
         <span class="p">]</span>
@@ -792,7 +812,7 @@
         <span class="p">),</span>
         <span class="n">bounds</span><span class="o">=</span><span class="p">[(</span><span class="mf">0.8</span><span class="p">,</span> <span class="mf">1.1</span><span class="p">)],</span>  <span class="c1"># These are the bounds used in the R CBPS package</span>
     <span class="p">)</span>
-    <span class="k">if</span> <span class="n">rescale_initial_result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">rescale_initial_result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"Convergence of alpha_function has failed due to '</span><span class="si">{</span><span class="n">rescale_initial_result</span><span class="p">[</span><span class="s1">'message'</span><span class="p">]</span><span class="si">}</span><span class="s2">'"</span>
         <span class="p">)</span>
@@ -816,7 +836,7 @@
         <span class="n">options</span><span class="o">=</span><span class="n">opt_opts</span><span class="p">,</span>
         <span class="n">constraints</span><span class="o">=</span><span class="n">constraints</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">if</span> <span class="n">balance_optimize_result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">balance_optimize_result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"Convergence of bal_loss function has failed due to '</span><span class="si">{</span><span class="n">balance_optimize_result</span><span class="p">[</span><span class="s1">'message'</span><span class="p">]</span><span class="si">}</span><span class="s2">'"</span>
         <span class="p">)</span>
@@ -824,13 +844,20 @@
 
     <span class="n">gmm_optimize_result_glm_init</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">gmm_optimize_result_bal_init</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">constraint_failure</span> <span class="o">=</span> <span class="s2">"Did not converge to a solution satisfying the constraints"</span>
+    <span class="n">tolerance</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_constraint_tolerance</span><span class="p">(</span><span class="n">opt_method</span><span class="p">,</span> <span class="n">opt_opts</span><span class="p">)</span> <span class="k">if</span> <span class="n">max_de</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mf">0.0</span>
+    <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">is_feasible</span><span class="p">(</span><span class="n">result</span><span class="p">:</span> <span class="n">scipy</span><span class="o">.</span><span class="n">optimize</span><span class="o">.</span><span class="n">OptimizeResult</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">max_de</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">or</span> <span class="n">constraint_failure</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">result</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span>
+        <span class="n">deff</span> <span class="o">=</span> <span class="n">compute_deff_from_beta</span><span class="p">(</span><span class="n">U</span><span class="p">,</span> <span class="n">result</span><span class="p">[</span><span class="s2">"x"</span><span class="p">],</span> <span class="n">design_weights</span><span class="p">,</span> <span class="n">in_pop</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">deff</span><span class="p">)</span> <span class="ow">and</span> <span class="n">deff</span> <span class="o">&lt;=</span> <span class="n">max_de</span> <span class="o">+</span> <span class="n">tolerance</span><span class="p">)</span>
+
     <span class="k">if</span> <span class="n">cbps_method</span> <span class="o">==</span> <span class="s2">"exact"</span><span class="p">:</span>
-        <span class="k">if</span> <span class="p">(</span>
-            <span class="n">balance_optimize_result</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
-            <span class="ow">and</span> <span class="s2">"Did not converge to a solution satisfying the constraints"</span>
-            <span class="ow">in</span> <span class="n">balance_optimize_result</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span>
-        <span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">Exception</span><span class="p">(</span><span class="s2">"There is no solution satisfying the constraints."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">is_feasible</span><span class="p">(</span><span class="n">balance_optimize_result</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"There is no solution satisfying the constraints."</span><span class="p">)</span>
         <span class="n">beta_opt</span> <span class="o">=</span> <span class="n">beta_balance</span>
 
     <span class="c1"># Step 3 - minimize gmm_loss from two starting points: beta_balance and gmm_init,</span>
@@ -850,7 +877,7 @@
             <span class="n">options</span><span class="o">=</span><span class="n">opt_opts</span><span class="p">,</span>
             <span class="n">constraints</span><span class="o">=</span><span class="n">constraints</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="k">if</span> <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"Convergence of gmm_loss function with gmm_init start point has failed due to '</span><span class="si">{</span><span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s1">'message'</span><span class="p">]</span><span class="si">}</span><span class="s2">'"</span>
             <span class="p">)</span>
@@ -868,31 +895,19 @@
             <span class="n">options</span><span class="o">=</span><span class="n">opt_opts</span><span class="p">,</span>
             <span class="n">constraints</span><span class="o">=</span><span class="n">constraints</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="k">if</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"Convergence of gmm_loss function with beta_balance start point has failed due to '</span><span class="si">{</span><span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s1">'message'</span><span class="p">]</span><span class="si">}</span><span class="s2">'"</span>
             <span class="p">)</span>
 
-        <span class="c1"># If the constraints cannot be satisfied, exit the function</span>
-        <span class="k">if</span> <span class="p">(</span>
-            <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
-            <span class="ow">and</span> <span class="s2">"Did not converge to a solution satisfying the constraints"</span>
-            <span class="ow">in</span> <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span>
-            <span class="ow">and</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"success"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
-            <span class="ow">and</span> <span class="s2">"Did not converge to a solution satisfying the constraints"</span>
-            <span class="ow">in</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span>
-        <span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">Exception</span><span class="p">(</span><span class="s2">"There is no solution satisfying the constraints."</span><span class="p">)</span>
-
-        <span class="c1"># Choose beta that gives a smaller loss in GMM and that satisfy the constraints</span>
-        <span class="k">if</span> <span class="p">(</span>
-            <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"fun"</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"fun"</span><span class="p">]</span>
-            <span class="ow">and</span> <span class="s2">"Did not converge to a solution satisfying the constraints"</span>
-            <span class="ow">not</span> <span class="ow">in</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span>
-        <span class="p">):</span>
-            <span class="n">beta_opt</span> <span class="o">=</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">beta_opt</span> <span class="o">=</span> <span class="n">gmm_optimize_result_glm_init</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">result</span>
+            <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="p">(</span><span class="n">gmm_optimize_result_glm_init</span><span class="p">,</span> <span class="n">gmm_optimize_result_bal_init</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">is_feasible</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"There is no solution satisfying the constraints."</span><span class="p">)</span>
+        <span class="n">beta_opt</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">candidates</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">result</span><span class="p">:</span> <span class="n">result</span><span class="p">[</span><span class="s2">"fun"</span><span class="p">])[</span><span class="s2">"x"</span><span class="p">]</span>
 
     <span class="k">else</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">Exception</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cbps_method '</span><span class="si">{</span><span class="n">cbps_method</span><span class="si">}</span><span class="s2">' is not a valid option"</span><span class="p">)</span>
@@ -915,8 +930,11 @@
     <span class="p">)</span>
 
     <span class="c1"># trim weights</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
-        <span class="n">weights</span><span class="p">,</span> <span class="n">weight_trimming_mean_ratio</span><span class="p">,</span> <span class="n">weight_trimming_percentile</span>
+    <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_propensity_weights</span><span class="p">(</span>
+        <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">weights</span><span class="p">),</span>
+        <span class="n">sample_weights</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">weight_trimming_mean_ratio</span><span class="p">,</span>
+        <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">weight_trimming_percentile</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="c1"># normalize to target size</span>
     <span class="n">original_sum_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>

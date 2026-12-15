@@ -49,6 +49,13 @@
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">balance.cli.</span></span><span class="sig-name descname"><span class="pre">BalanceCLI</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Namespace</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/balance/cli.html#BalanceCLI"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.cli.BalanceCLI" title="Link to this definition">¶</a></dt>
 <dd><p>Helper class that encapsulates CLI argument handling and execution.</p>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">))</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">method</span><span class="p">()</span>
+<span class="c1"># 'ipw'</span>
+</pre></div>
+</div>
 <dl class="simple">
 <dt>Tutorial:</dt><dd><p><a class="reference external" href="https://import-balance.org/docs/tutorials/balance_cli_tutorial/">https://import-balance.org/docs/tutorials/balance_cli_tutorial/</a></p>
 </dd>
@@ -70,6 +77,22 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span>
+        <span class="n">keep_row_column</span><span class="o">=</span><span class="s2">"keep"</span><span class="p">,</span>
+        <span class="n">keep_columns</span><span class="o">=</span><span class="s2">"id,weight"</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span> <span class="s2">"keep"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]}</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">adapt_output</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(</span><span class="n">orient</span><span class="o">=</span><span class="s2">"list"</span><span class="p">)</span>
+<span class="c1"># {'id': [1], 'weight': [1.0]}</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -82,6 +105,11 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">batch_columns</span><span class="o">=</span><span class="s2">"region,team"</span><span class="p">))</span><span class="o">.</span><span class="n">batch_columns</span><span class="p">()</span>
+<span class="c1"># ['region', 'team']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -97,6 +125,28 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span>
+        <span class="n">sample_column</span><span class="o">=</span><span class="s2">"is_respondent"</span><span class="p">,</span>
+        <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+        <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+        <span class="n">covariate_columns</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span>
+        <span class="n">batch_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">keep_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">keep_row_column</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">outcome_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">check_input_columns</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">([</span><span class="s2">"is_respondent"</span><span class="p">,</span> <span class="s2">"id"</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">])</span>
+<span class="p">)</span>
+<span class="c1"># None</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -109,6 +159,11 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">covariate_columns</span><span class="o">=</span><span class="s2">"x,y"</span><span class="p">))</span><span class="o">.</span><span class="n">covariate_columns</span><span class="p">()</span>
+<span class="c1"># ['x', 'y']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -121,6 +176,13 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span><span class="n">covariate_columns_for_diagnostics</span><span class="o">=</span><span class="s2">"x,y"</span><span class="p">)</span>
+<span class="p">)</span><span class="o">.</span><span class="n">covariate_columns_for_diagnostics</span><span class="p">()</span>
+<span class="c1"># ['x', 'y']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -133,6 +195,11 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">formula</span><span class="o">=</span><span class="s2">"age + gender"</span><span class="p">))</span><span class="o">.</span><span class="n">formula</span><span class="p">()</span>
+<span class="c1"># 'age + gender'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -145,6 +212,11 @@
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">batch_columns</span><span class="o">=</span><span class="s2">"region"</span><span class="p">))</span><span class="o">.</span><span class="n">has_batch_columns</span><span class="p">()</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -164,6 +236,11 @@ carried through the <code class="docutils literal notranslate"><span class="pre"
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">keep_columns</span><span class="o">=</span><span class="s2">"id,weight"</span><span class="p">))</span><span class="o">.</span><span class="n">has_keep_columns</span><span class="p">()</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -176,6 +253,11 @@ carried through the <code class="docutils literal notranslate"><span class="pre"
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">keep_row_column</span><span class="o">=</span><span class="s2">"keep"</span><span class="p">))</span><span class="o">.</span><span class="n">has_keep_row_column</span><span class="p">()</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -188,6 +270,11 @@ carried through the <code class="docutils literal notranslate"><span class="pre"
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">outcome_columns</span><span class="o">=</span><span class="s2">"y"</span><span class="p">))</span><span class="o">.</span><span class="n">has_outcome_columns</span><span class="p">()</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -200,6 +287,11 @@ carried through the <code class="docutils literal notranslate"><span class="pre"
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">))</span><span class="o">.</span><span class="n">id_column</span><span class="p">()</span>
+<span class="c1"># 'id'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -217,6 +309,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">keep_columns</span><span class="o">=</span><span class="s2">"id,weight"</span><span class="p">))</span><span class="o">.</span><span class="n">keep_columns</span><span class="p">()</span>
+<span class="c1"># ['id', 'weight']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -229,6 +326,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">keep_row_column</span><span class="o">=</span><span class="s2">"keep"</span><span class="p">))</span><span class="o">.</span><span class="n">keep_row_column</span><span class="p">()</span>
+<span class="c1"># 'keep'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -241,6 +343,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">lambda_max</span><span class="o">=</span><span class="mf">10.0</span><span class="p">))</span><span class="o">.</span><span class="n">lambda_max</span><span class="p">()</span>
+<span class="c1"># 10.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -253,6 +360,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">lambda_min</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">))</span><span class="o">.</span><span class="n">lambda_min</span><span class="p">()</span>
+<span class="c1"># 1e-05</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -265,6 +377,24 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">NamedTemporaryFile</span><span class="p">(</span><span class="n">suffix</span><span class="o">=</span><span class="s2">".csv"</span><span class="p">)</span> <span class="k">as</span> <span class="n">tmp_file</span><span class="p">:</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s2">"y"</span><span class="p">:</span> <span class="p">[</span><span class="mi">2</span><span class="p">]})</span>
+    <span class="n">df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">tmp_file</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+        <span class="n">Namespace</span><span class="p">(</span>
+            <span class="n">input_file</span><span class="o">=</span><span class="n">tmp_file</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+            <span class="n">sep_input_file</span><span class="o">=</span><span class="s2">","</span><span class="p">,</span>
+            <span class="n">keep_row_column</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">loaded</span> <span class="o">=</span> <span class="n">cli</span><span class="o">.</span><span class="n">load_and_check_input</span><span class="p">()</span>
+    <span class="n">loaded</span><span class="o">.</span><span class="n">shape</span>
+    <span class="c1"># (1, 2)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -277,6 +407,14 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span><span class="n">ipw_logistic_regression_kwargs</span><span class="o">=</span><span class="s1">'{"max_iter": 100}'</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">logistic_regression_kwargs</span><span class="p">()</span>
+<span class="c1"># {'max_iter': 100}</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -289,6 +427,14 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span><span class="n">ipw_logistic_regression_kwargs</span><span class="o">=</span><span class="s1">'{"max_iter": 100}'</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">logistic_regression_model</span><span class="p">()</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span>
+<span class="c1"># 'LogisticRegression'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -301,6 +447,12 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">))</span>
+<span class="nb">callable</span><span class="p">(</span><span class="n">cli</span><span class="o">.</span><span class="n">main</span><span class="p">)</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -313,6 +465,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">max_de</span><span class="o">=</span><span class="mf">1.5</span><span class="p">))</span><span class="o">.</span><span class="n">max_de</span><span class="p">()</span>
+<span class="c1"># 1.5</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -325,6 +482,11 @@ included in the output.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">))</span><span class="o">.</span><span class="n">method</span><span class="p">()</span>
+<span class="c1"># 'ipw'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -338,6 +500,11 @@ pandas’ default missing-value strings.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">na_values</span><span class="o">=</span><span class="s2">"NULL, null"</span><span class="p">))</span><span class="o">.</span><span class="n">na_values</span><span class="p">()</span>
+<span class="c1"># ['NULL', 'null']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -352,6 +519,11 @@ subclass) applies it to no column.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">na_values_columns</span><span class="o">=</span><span class="s2">"country"</span><span class="p">))</span><span class="o">.</span><span class="n">na_values_columns</span><span class="p">()</span>
+<span class="c1"># ['country']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -364,6 +536,11 @@ subclass) applies it to no column.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">num_lambdas</span><span class="o">=</span><span class="mi">250</span><span class="p">))</span><span class="o">.</span><span class="n">num_lambdas</span><span class="p">()</span>
+<span class="c1"># 250</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -376,6 +553,11 @@ subclass) applies it to no column.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">one_hot_encoding</span><span class="o">=</span><span class="s2">"False"</span><span class="p">))</span><span class="o">.</span><span class="n">one_hot_encoding</span><span class="p">()</span>
+<span class="c1"># False</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -388,6 +570,11 @@ subclass) applies it to no column.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">outcome_columns</span><span class="o">=</span><span class="s2">"y,z"</span><span class="p">))</span><span class="o">.</span><span class="n">outcome_columns</span><span class="p">()</span>
+<span class="c1"># ['y', 'z']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -427,6 +614,50 @@ subclass) applies it to no column.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span>
+        <span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">,</span>
+        <span class="n">sample_column</span><span class="o">=</span><span class="s2">"is_respondent"</span><span class="p">,</span>
+        <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+        <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+        <span class="n">covariate_columns</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span>
+        <span class="n">covariate_columns_for_diagnostics</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">rows_to_keep_for_diagnostics</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">weights_impact_on_outcome_method</span><span class="o">=</span><span class="s2">"t_test"</span><span class="p">,</span>
+        <span class="n">batch_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">keep_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">keep_row_column</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">outcome_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">max_de</span><span class="o">=</span><span class="mf">1.5</span><span class="p">,</span>
+        <span class="n">lambda_min</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">,</span>
+        <span class="n">lambda_max</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+        <span class="n">num_lambdas</span><span class="o">=</span><span class="mi">250</span><span class="p">,</span>
+        <span class="n">transformations</span><span class="o">=</span><span class="s2">"default"</span><span class="p">,</span>
+        <span class="n">formula</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">one_hot_encoding</span><span class="o">=</span><span class="s2">"True"</span><span class="p">,</span>
+        <span class="n">standardize_types</span><span class="o">=</span><span class="s2">"True"</span><span class="p">,</span>
+        <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="mf">20.0</span><span class="p">,</span>
+        <span class="n">ipw_logistic_regression_kwargs</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">succeed_on_weighting_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">return_df_with_original_dtypes</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">"is_respondent"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span>
+        <span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span>
+        <span class="s2">"weight"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">],</span>
+        <span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">],</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">cli</span><span class="o">.</span><span class="n">process_batch</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
+<span class="nb">set</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"adjusted"</span><span class="p">,</span> <span class="s2">"diagnostics"</span><span class="p">}</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -447,6 +678,25 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">NamedTemporaryFile</span><span class="p">(</span><span class="n">suffix</span><span class="o">=</span><span class="s2">".csv"</span><span class="p">)</span> <span class="k">as</span> <span class="n">tmp_file</span><span class="p">:</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"country"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"NA"</span><span class="p">],</span> <span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]})</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span>
+        <span class="n">tmp_file</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
+    <span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+        <span class="n">Namespace</span><span class="p">(</span>
+            <span class="n">input_file</span><span class="o">=</span><span class="n">tmp_file</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+            <span class="n">sep_input_file</span><span class="o">=</span><span class="s2">","</span><span class="p">,</span>
+            <span class="n">na_values</span><span class="o">=</span><span class="s2">"NULL"</span><span class="p">,</span>
+            <span class="n">na_values_columns</span><span class="o">=</span><span class="s2">"country"</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">cli</span><span class="o">.</span><span class="n">read_input_file</span><span class="p">()[</span><span class="s2">"country"</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+    <span class="c1"># ['NA']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -459,6 +709,13 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span><span class="n">rows_to_keep_for_diagnostics</span><span class="o">=</span><span class="s2">"age &gt;= 18"</span><span class="p">)</span>
+<span class="p">)</span><span class="o">.</span><span class="n">rows_to_keep_for_diagnostics</span><span class="p">()</span>
+<span class="c1"># 'age &gt;= 18'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -471,6 +728,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">sample_column</span><span class="o">=</span><span class="s2">"is_respondent"</span><span class="p">))</span><span class="o">.</span><span class="n">sample_column</span><span class="p">()</span>
+<span class="c1"># 'is_respondent'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -486,6 +748,15 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">sample_column</span><span class="o">=</span><span class="s2">"is_respondent"</span><span class="p">))</span>
+<span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"is_respondent"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]})</span>
+<span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span> <span class="o">=</span> <span class="n">cli</span><span class="o">.</span><span class="n">split_sample</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
+<span class="nb">len</span><span class="p">(</span><span class="n">sample_df</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_df</span><span class="p">)</span>
+<span class="c1"># (1, 1)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -498,6 +769,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">standardize_types</span><span class="o">=</span><span class="s2">"True"</span><span class="p">))</span><span class="o">.</span><span class="n">standardize_types</span><span class="p">()</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -510,6 +786,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">transformations</span><span class="o">=</span><span class="s2">"default"</span><span class="p">))</span><span class="o">.</span><span class="n">transformations</span><span class="p">()</span>
+<span class="c1"># 'default'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -522,6 +803,23 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span>
+        <span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">,</span>
+        <span class="n">transformations</span><span class="o">=</span><span class="s2">"default"</span><span class="p">,</span>
+        <span class="n">formula</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">lambda_min</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">,</span>
+        <span class="n">lambda_max</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+        <span class="n">num_lambdas</span><span class="o">=</span><span class="mi">250</span><span class="p">,</span>
+        <span class="n">one_hot_encoding</span><span class="o">=</span><span class="s2">"True"</span><span class="p">,</span>
+        <span class="n">max_de</span><span class="o">=</span><span class="mf">1.5</span><span class="p">,</span>
+        <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="mf">20.0</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">update_attributes_for_main_used_by_adjust</span><span class="p">()</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -534,6 +832,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">))</span><span class="o">.</span><span class="n">weight_column</span><span class="p">()</span>
+<span class="c1"># 'weight'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -546,6 +849,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span><span class="n">Namespace</span><span class="p">(</span><span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="mf">20.0</span><span class="p">))</span><span class="o">.</span><span class="n">weight_trimming_mean_ratio</span><span class="p">()</span>
+<span class="c1"># 20.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -558,6 +866,13 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span><span class="n">weights_impact_on_outcome_method</span><span class="o">=</span><span class="s2">"t_test"</span><span class="p">)</span>
+<span class="p">)</span><span class="o">.</span><span class="n">weights_impact_on_outcome_method</span><span class="p">()</span>
+<span class="c1"># 't_test'</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
@@ -574,8 +889,28 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>None.</p>
 </dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – If both outputs share a destination.</p>
+</dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="n">output_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]})</span>
+<span class="n">diagnostics_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"metric"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"size"</span><span class="p">],</span> <span class="s2">"var"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"sample"</span><span class="p">],</span> <span class="s2">"val"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">]})</span>
+<span class="n">cli</span> <span class="o">=</span> <span class="n">BalanceCLI</span><span class="p">(</span>
+    <span class="n">Namespace</span><span class="p">(</span>
+        <span class="n">output_file</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"tmp_cli_out.csv"</span><span class="p">),</span>
+        <span class="n">diagnostics_output_file</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"tmp_cli_diag.csv"</span><span class="p">),</span>
+        <span class="n">no_output_header</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="n">sep_output_file</span><span class="o">=</span><span class="s2">","</span><span class="p">,</span>
+        <span class="n">sep_diagnostics_output_file</span><span class="o">=</span><span class="s2">","</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">cli</span><span class="o">.</span><span class="n">write_outputs</span><span class="p">(</span><span class="n">output_df</span><span class="p">,</span> <span class="n">diagnostics_df</span><span class="p">)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </dd></dl>
@@ -593,6 +928,12 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArgumentParser</span>
+<span class="n">parser</span> <span class="o">=</span> <span class="n">add_arguments_to_parser</span><span class="p">(</span><span class="n">ArgumentParser</span><span class="p">())</span>
+<span class="nb">isinstance</span><span class="p">(</span><span class="n">parser</span><span class="p">,</span> <span class="n">ArgumentParser</span><span class="p">)</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -605,6 +946,10 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nb">callable</span><span class="p">(</span><span class="n">main</span><span class="p">)</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -617,6 +962,11 @@ and empty fields as missing; other columns keep pandas’ defaults.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">parser</span> <span class="o">=</span> <span class="n">make_parser</span><span class="p">()</span>
+<span class="nb">isinstance</span><span class="p">(</span><span class="n">parser</span><span class="p">,</span> <span class="n">ArgumentParser</span><span class="p">)</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </section>

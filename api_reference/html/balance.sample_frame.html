@@ -903,10 +903,8 @@ column is dropped and re-added).</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>data</strong> – Optional <code class="docutils literal notranslate"><span class="pre">SampleFrame</span></code> whose covariates to score.  Defaults
 to <code class="docutils literal notranslate"><span class="pre">None</span></code>, meaning predict on this frame’s own covariates.
-When scoring a <em>different</em> frame, prefer <code class="docutils literal notranslate"><span class="pre">populate=False</span></code>:
-persisting predictions row-indexed by <code class="docutils literal notranslate"><span class="pre">data</span></code> onto this frame
-would row-misalign (they are reindexed to this frame, NaN-padding
-or dropping non-matching rows).</p></li>
+To persist predictions onto this frame, the scored data must
+have the same row index and unit IDs in the same order.</p></li>
 <li><p><strong>populate</strong> – Whether to persist the predictions onto this frame as
 <code class="docutils literal notranslate"><span class="pre">&lt;outcome&gt;_hat</span></code> columns. Defaults to <code class="docutils literal notranslate"><span class="pre">True</span></code> when scoring this
 frame (<code class="docutils literal notranslate"><span class="pre">data=None</span></code>) and <code class="docutils literal notranslate"><span class="pre">False</span></code> when <code class="docutils literal notranslate"><span class="pre">data=</span></code> is given, since a

@@ -7796,7 +7796,7 @@ a.anchor-link {
 <!-- End of mermaid configuration --></head>
 <body class="jp-Notebook" data-jp-theme-light="true" data-jp-theme-name="JupyterLab Light">
 <main>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=5138dab9">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-01">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7812,7 +7812,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9b51de6d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-02">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7822,7 +7822,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=7cb8887f">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-03">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7853,14 +7853,14 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,183) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+<pre>INFO (2026-12-15 15:03:11,221) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,183) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-15 15:03:11,222) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -7951,7 +7951,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=dbada223">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-04">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7961,7 +7961,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=e86f1f5e">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-05">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7969,10 +7969,20 @@ balance (Version 0.24.0) loaded:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-python"><pre><span></span><span class="n">sample</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">])</span>
-<span class="n">target</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span><span class="n">target_df</span><span class="p">,</span> <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">])</span>
+<div class="highlight hl-python"><pre><span></span><span class="n">sample</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
+    <span class="n">sample_df</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+    <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">],</span>
+<span class="p">)</span>
+<span class="n">target</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
+    <span class="n">target_df</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+    <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">],</span>
+<span class="p">)</span>
 
-<span class="n">bf</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">)</span>
+<span class="n">adjusted_bf</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -7985,126 +7995,98 @@ balance (Version 0.24.0) loaded:
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:10,202) [input_validation/guess_id_column (line 336)]: Guessed id column name id for the data
+<pre>INFO (2026-12-15 15:03:11,267) [ipw/ipw (line 820)]: Starting ipw function
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:10,206) [sample_frame/from_frame (line 381)]: No weights passed. Adding a 'weight' column and setting all values to 1
+<pre>INFO (2026-12-15 15:03:11,272) [adjustment/apply_transformations (line 660)]: Adding the variables: []
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:10,208) [input_validation/guess_id_column (line 336)]: Guessed id column name id for the data
+<pre>INFO (2026-12-15 15:03:11,272) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:10,213) [sample_frame/from_frame (line 381)]: No weights passed. Adding a 'weight' column and setting all values to 1
+<pre>INFO (2026-12-15 15:03:11,281) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,219) [ipw/ipw (line 804)]: Starting ipw function
+<pre>INFO (2026-12-15 15:03:11,371) [ipw/ipw (line 944)]: Building model matrix
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,222) [adjustment/apply_transformations (line 576)]: Adding the variables: []
+<pre>INFO (2026-12-15 15:03:11,372) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,222) [adjustment/apply_transformations (line 577)]: Transforming the variables: ['gender', 'age_group', 'income']
+<pre>INFO (2026-12-15 15:03:11,372) [ipw/ipw (line 946)]: The number of columns in the model matrix: 16
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,228) [adjustment/apply_transformations (line 613)]: Final variables in output: ['gender', 'age_group', 'income']
+<pre>INFO (2026-12-15 15:03:11,373) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,298) [ipw/ipw (line 927)]: Building model matrix
+<pre>INFO (2026-12-15 15:03:31,731) [ipw/ipw (line 1180)]: Done with sklearn
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,299) [ipw/ipw (line 928)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
+<pre>INFO (2026-12-15 15:03:31,733) [ipw/ipw (line 1182)]: max_de: None
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,299) [ipw/ipw (line 929)]: The number of columns in the model matrix: 16
+<pre>INFO (2026-12-15 15:03:31,733) [ipw/ipw (line 1204)]: Starting model selection
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:10,299) [ipw/ipw (line 930)]: The number of rows in the model matrix: 11000
+<pre>INFO (2026-12-15 15:03:31,735) [ipw/ipw (line 1256)]: Chosen lambda: 0.041158338186664825
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,397) [ipw/ipw (line 1163)]: Done with sklearn
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,398) [ipw/ipw (line 1165)]: max_de: None
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,398) [ipw/ipw (line 1187)]: Starting model selection
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,400) [ipw/ipw (line 1239)]: Chosen lambda: 0.041158338186664825
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,400) [ipw/ipw (line 1254)]: Proportion null deviance explained 0.172637976731584
+<pre>INFO (2026-12-15 15:03:31,736) [ipw/ipw (line 1271)]: Proportion null deviance explained 0.172637976731583
 </pre>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a3dd1f9d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-06">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8120,7 +8102,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cae8d032">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-07">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8128,7 +8110,7 @@ balance (Version 0.24.0) loaded:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [3]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-python"><pre><span></span><span class="n">bf</span><span class="o">.</span><span class="n">outcomes</span><span class="p">()</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+<div class="highlight hl-python"><pre><span></span><span class="n">adjusted_bf</span><span class="o">.</span><span class="n">outcomes</span><span class="p">()</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -8187,7 +8169,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6845615d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-08">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8198,7 +8180,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=9c8b08e7">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-09">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8206,7 +8188,7 @@ balance (Version 0.24.0) loaded:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-python"><pre><span></span><span class="n">bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
+<div class="highlight hl-python"><pre><span></span><span class="n">bf</span> <span class="o">=</span> <span class="n">adjusted_bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">bf</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">on</span><span class="o">=</span><span class="s2">"both"</span><span class="p">)</span>
 
 <span class="n">bf</span><span class="o">.</span><span class="n">outcomes_hat</span><span class="p">()</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
@@ -8222,7 +8204,7 @@ balance (Version 0.24.0) loaded:
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,486) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
+<pre>INFO (2026-12-15 15:03:31,848) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
 </pre>
 </div>
 </div>
@@ -8271,7 +8253,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=af027797">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-10">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8281,7 +8263,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=425ef92f">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-11">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8302,7 +8284,7 @@ balance (Version 0.24.0) loaded:
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:24,729) [outcome_model/bootstrap_outcome_estimate (line 1228)]: bootstrap_outcome_estimate: fitting 200 bootstrap replicate(s) (per-replicate logs suppressed).
+<pre>INFO (2026-12-15 15:03:32,157) [outcome_model/bootstrap_outcome_estimate (line 1335)]: bootstrap_outcome_estimate: fitting 200 bootstrap replicate(s) (per-replicate logs suppressed).
 </pre>
 </div>
 </div>
@@ -8345,7 +8327,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f9a47413">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-12">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8356,7 +8338,7 @@ balance (Version 0.24.0) loaded:
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=f63ebdcf">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-13">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8389,7 +8371,7 @@ happiness_hat  53.242  54.818  (52.301, 54.184)  (54.612, 55.023)
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9318e057">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-14">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8404,7 +8386,7 @@ happiness_hat  53.242  54.818  (52.301, 54.184)  (54.612, 55.023)
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=91d5314c">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-15">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8432,7 +8414,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9223daf4">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-16">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8442,7 +8424,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=9d3249c8">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-17">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8527,7 +8509,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=611958a3">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-18">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8565,7 +8547,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6c5ce701">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-19">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8575,7 +8557,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=a67f7d76">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-20">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8585,14 +8567,22 @@ dtype: float64</pre>
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-python"><pre><span></span><span class="n">half</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_df</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
 <span class="n">train_bf</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span><span class="n">sample_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:</span><span class="n">half</span><span class="p">],</span> <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">])</span>
+    <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
+        <span class="n">sample_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:</span><span class="n">half</span><span class="p">]</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+        <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+        <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+        <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">],</span>
+    <span class="p">)</span>
     <span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
     <span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"ipw"</span><span class="p">)</span>
 <span class="p">)</span>
 <span class="n">train_bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
 
 <span class="n">holdout_bf</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
-    <span class="n">sample_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">half</span><span class="p">:],</span> <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">]</span>
+    <span class="n">sample_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">half</span><span class="p">:]</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+    <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">],</span>
 <span class="p">)</span><span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
 
 <span class="c1"># Graft the train model onto the holdout (no re-fitting), then score the holdout.</span>
@@ -8611,126 +8601,98 @@ dtype: float64</pre>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:54,585) [input_validation/guess_id_column (line 336)]: Guessed id column name id for the data
+<pre>INFO (2026-12-15 15:04:10,977) [ipw/ipw (line 820)]: Starting ipw function
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:26:54,588) [sample_frame/from_frame (line 381)]: No weights passed. Adding a 'weight' column and setting all values to 1
+<pre>INFO (2026-12-15 15:04:10,981) [adjustment/apply_transformations (line 660)]: Adding the variables: []
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,592) [ipw/ipw (line 804)]: Starting ipw function
+<pre>INFO (2026-12-15 15:04:10,982) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,595) [adjustment/apply_transformations (line 576)]: Adding the variables: []
+<pre>INFO (2026-12-15 15:04:10,989) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,595) [adjustment/apply_transformations (line 577)]: Transforming the variables: ['gender', 'age_group', 'income']
+<pre>INFO (2026-12-15 15:04:11,074) [ipw/ipw (line 944)]: Building model matrix
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,600) [adjustment/apply_transformations (line 613)]: Final variables in output: ['gender', 'age_group', 'income']
+<pre>INFO (2026-12-15 15:04:11,074) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,664) [ipw/ipw (line 927)]: Building model matrix
+<pre>INFO (2026-12-15 15:04:11,075) [ipw/ipw (line 946)]: The number of columns in the model matrix: 16
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,665) [ipw/ipw (line 928)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
+<pre>INFO (2026-12-15 15:04:11,075) [ipw/ipw (line 947)]: The number of rows in the model matrix: 10500
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,666) [ipw/ipw (line 929)]: The number of columns in the model matrix: 16
+<pre>INFO (2026-12-15 15:04:32,188) [ipw/ipw (line 1180)]: Done with sklearn
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:26:54,666) [ipw/ipw (line 930)]: The number of rows in the model matrix: 10500
+<pre>INFO (2026-12-15 15:04:32,190) [ipw/ipw (line 1182)]: max_de: None
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,606) [ipw/ipw (line 1163)]: Done with sklearn
+<pre>INFO (2026-12-15 15:04:32,191) [ipw/ipw (line 1204)]: Starting model selection
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,606) [ipw/ipw (line 1165)]: max_de: None
+<pre>INFO (2026-12-15 15:04:32,193) [ipw/ipw (line 1256)]: Chosen lambda: 0.05431749824945828
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,607) [ipw/ipw (line 1187)]: Starting model selection
+<pre>INFO (2026-12-15 15:04:32,195) [ipw/ipw (line 1271)]: Proportion null deviance explained 0.1626470503637164
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,608) [ipw/ipw (line 1239)]: Chosen lambda: 0.05431749824945828
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,609) [ipw/ipw (line 1254)]: Proportion null deviance explained 0.16264705036371552
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,618) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,703) [input_validation/guess_id_column (line 336)]: Guessed id column name id for the data
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,707) [sample_frame/from_frame (line 381)]: No weights passed. Adding a 'weight' column and setting all values to 1
+<pre>INFO (2026-12-15 15:04:32,207) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
 </pre>
 </div>
 </div>
@@ -8779,7 +8741,7 @@ dtype: float64</pre>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8e22c362">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-21">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8794,7 +8756,7 @@ outcome type), a single sklearn estimator (cloned per outcome), a
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=9858e6f5">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-22">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8805,8 +8767,10 @@ outcome type), a single sklearn estimator (cloned per outcome), a
 <div class="highlight hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.linear_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">LinearRegression</span><span class="p">,</span> <span class="n">LogisticRegression</span>
 
 <span class="c1"># a single sklearn estimator (cloned per outcome), restricted to a covariate subset:</span>
-<span class="n">bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">LinearRegression</span><span class="p">(),</span> <span class="n">variables</span><span class="o">=</span><span class="p">[</span><span class="s2">"age_group"</span><span class="p">,</span> <span class="s2">"income"</span><span class="p">])</span>
-<span class="n">bf</span><span class="o">.</span><span class="n">outcome_model</span><span class="p">[</span><span class="s2">"X_matrix_columns"</span><span class="p">][:</span><span class="mi">4</span><span class="p">]</span>
+<span class="n">restricted_fit</span> <span class="o">=</span> <span class="n">adjusted_bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span>
+    <span class="n">model</span><span class="o">=</span><span class="n">LinearRegression</span><span class="p">(),</span> <span class="n">variables</span><span class="o">=</span><span class="p">[</span><span class="s2">"age_group"</span><span class="p">,</span> <span class="s2">"income"</span><span class="p">],</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">restricted_fit</span><span class="o">.</span><span class="n">outcome_model</span><span class="p">[</span><span class="s2">"X_matrix_columns"</span><span class="p">][:</span><span class="mi">4</span><span class="p">]</span>
 </pre></div>
 </div>
 </div>
@@ -8819,21 +8783,7 @@ outcome type), a single sklearn estimator (cloned per outcome), a
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,790) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,793) [sample_frame/fit_outcome_model (line 1727)]: fit_outcome_model() preserved existing predictions in columns ['happiness_hat']. They may be stale after replacing the outcome model. Rerun frame.predict_outcomes() to update them (frame.predict_outcomes(on='sample') on a BalanceFrame).
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,794) [balance_frame/_warn_target_outcome_predictions (line 1692)]: Existing target predictions in columns ['happiness_hat'] were preserved and may be stale after replacing the outcome model. Rerun frame.predict_outcomes(on='target') to update them.
+<pre>INFO (2026-12-15 15:04:32,424) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
 </pre>
 </div>
 </div>
@@ -8846,7 +8796,7 @@ outcome type), a single sklearn estimator (cloned per outcome), a
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a0659d81">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-23">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8860,7 +8810,7 @@ respect to those weights, which <code>summary()</code> reports explicitly.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=fa5abbcc">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-24">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8868,9 +8818,11 @@ respect to those weights, which <code>summary()</code> reports explicitly.</p>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [11]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-python"><pre><span></span><span class="n">bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">LinearRegression</span><span class="p">(),</span> <span class="n">weighted</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">bf</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">on</span><span class="o">=</span><span class="s2">"both"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">outcomes_hat</span><span class="p">()</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>
+<div class="highlight hl-python"><pre><span></span><span class="n">weighted_fit</span> <span class="o">=</span> <span class="n">adjusted_bf</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span>
+    <span class="n">model</span><span class="o">=</span><span class="n">LinearRegression</span><span class="p">(),</span> <span class="n">weighted</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">weighted_fit</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">on</span><span class="o">=</span><span class="s2">"both"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">weighted_fit</span><span class="o">.</span><span class="n">outcomes_hat</span><span class="p">()</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
@@ -8883,21 +8835,7 @@ respect to those weights, which <code>summary()</code> reports explicitly.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,813) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,816) [sample_frame/fit_outcome_model (line 1727)]: fit_outcome_model() preserved existing predictions in columns ['happiness_hat']. They may be stale after replacing the outcome model. Rerun frame.predict_outcomes() to update them (frame.predict_outcomes(on='sample') on a BalanceFrame).
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,816) [balance_frame/_warn_target_outcome_predictions (line 1692)]: Existing target predictions in columns ['happiness_hat'] were preserved and may be stale after replacing the outcome model. Rerun frame.predict_outcomes(on='target') to update them.
+<pre>INFO (2026-12-15 15:04:32,453) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
 </pre>
 </div>
 </div>
@@ -8916,7 +8854,7 @@ happiness_hat  53.295  55.378  (52.252, 54.338)  (55.17, 55.586)
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4b89f6aa">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-25">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8928,7 +8866,7 @@ wraps the classifier in <code>CalibratedClassifierCV</code>. Below, a <code>{"_d
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=1e0fadab">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-26">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8939,7 +8877,9 @@ wraps the classifier in <code>CalibratedClassifierCV</code>. Below, a <code>{"_d
 <div class="highlight hl-python"><pre><span></span><span class="n">sample_bin</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
     <span class="n">sample_df</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span>
         <span class="n">happy</span><span class="o">=</span><span class="p">(</span><span class="n">sample_df</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">sample_df</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">]</span><span class="o">.</span><span class="n">median</span><span class="p">())</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">]),</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happiness"</span><span class="p">])</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
     <span class="n">outcome_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"happy"</span><span class="p">],</span>
 <span class="p">)</span>
 <span class="n">sample_bin</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span>
@@ -8959,21 +8899,7 @@ wraps the classifier in <code>CalibratedClassifierCV</code>. Below, a <code>{"_d
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,920) [input_validation/guess_id_column (line 336)]: Guessed id column name id for the data
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:08,924) [sample_frame/from_frame (line 381)]: No weights passed. Adding a 'weight' column and setting all values to 1
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:08,939) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happy' (discrete) -&gt; LogisticRegression [model['_discrete']]
+<pre>INFO (2026-12-15 15:04:32,603) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happy' (discrete) -&gt; LogisticRegression [model['_discrete']]
 </pre>
 </div>
 </div>
@@ -8986,7 +8912,7 @@ wraps the classifier in <code>CalibratedClassifierCV</code>. Below, a <code>{"_d
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=494f1da2">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-27">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8997,7 +8923,7 @@ then writes the <code>&lt;outcome&gt;_hat</code> columns in a single call.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=4a6f123c">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-28">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9005,8 +8931,11 @@ then writes the <code>&lt;outcome&gt;_hat</code> columns in a single call.</p>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [13]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-python"><pre><span></span><span class="n">bf</span><span class="o">.</span><span class="n">fit_predict_outcomes</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="s2">"both"</span><span class="p">)</span>
-<span class="n">bf</span><span class="o">.</span><span class="n">outcomes_hat</span><span class="p">()</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+<div class="highlight hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
+
+<span class="n">combined_fit</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">adjusted_bf</span><span class="p">)</span>
+<span class="n">combined_fit</span><span class="o">.</span><span class="n">fit_predict_outcomes</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="s2">"both"</span><span class="p">)</span>
+<span class="n">combined_fit</span><span class="o">.</span><span class="n">outcomes_hat</span><span class="p">()</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -9019,21 +8948,7 @@ then writes the <code>&lt;outcome&gt;_hat</code> columns in a single call.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:09,017) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:09,132) [sample_frame/fit_outcome_model (line 1727)]: fit_outcome_model() preserved existing predictions in columns ['happiness_hat']. They may be stale after replacing the outcome model. Rerun frame.predict_outcomes() to update them (frame.predict_outcomes(on='sample') on a BalanceFrame).
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>WARNING (2026-12-15 14:27:09,133) [balance_frame/_warn_target_outcome_predictions (line 1692)]: Existing target predictions in columns ['happiness_hat'] were preserved and may be stale after replacing the outcome model. Rerun frame.predict_outcomes(on='target') to update them.
+<pre>INFO (2026-12-15 15:04:32,715) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
 </pre>
 </div>
 </div>
@@ -9082,7 +8997,7 @@ then writes the <code>&lt;outcome&gt;_hat</code> columns in a single call.</p>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3dcc2a0d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-29">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9097,7 +9012,7 @@ a <code>&lt;outcome&gt;_hat</code> column directly.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=a1f94572">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-30">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9140,21 +9055,21 @@ a <code>&lt;outcome&gt;_hat</code> column directly.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:09,219) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
+<pre>INFO (2026-12-15 15:04:33,048) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; HistGradientBoostingRegressor [auto]
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:09,341) [outcome_model/fit_outcome_model (line 805)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
+<pre>INFO (2026-12-15 15:04:33,211) [outcome_model/fit_outcome_model (line 901)]: outcome_model: outcome 'happiness' (continuous) -&gt; LinearRegression [single LinearRegression]
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-15 14:27:09,392) [outcome_model/bootstrap_outcome_estimate (line 1228)]: bootstrap_outcome_estimate: fitting 50 bootstrap replicate(s) (per-replicate logs suppressed).
+<pre>INFO (2026-12-15 15:04:33,279) [outcome_model/bootstrap_outcome_estimate (line 1335)]: bootstrap_outcome_estimate: fitting 50 bootstrap replicate(s) (per-replicate logs suppressed).
 </pre>
 </div>
 </div>
@@ -9169,7 +9084,7 @@ reconstructed learners: ['happiness']
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>bootstrap: {'estimate': 56.1900193682055, 'ci_low': 55.31755527610374, 'ci_high': 57.247448096953285}
+<pre>bootstrap: {'estimate': 56.19001936820552, 'ci_low': 55.31755527610374, 'ci_high': 57.247448096953285}
 </pre>
 </div>
 </div>
@@ -9182,7 +9097,7 @@ reconstructed learners: ['happiness']
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a5c32af7">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-31">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9196,7 +9111,7 @@ reconstructed learners: ['happiness']
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=fc071350">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-32">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9313,7 +9228,7 @@ notebook            7.7.0
 Python 3.12.16 (main, Oct 26 2026, 02:48:44) [GCC 15.2.0]
 Linux-7.0.0-1020-azure-x86_64-with-glibc2.43
 -----
-Session information updated at 2026-12-15 14:27
+Session information updated at 2026-12-15 15:04
 </pre>
 </div>
 </div>

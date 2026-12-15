@@ -47,6 +47,8 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">stat</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">argparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArgumentParser</span><span class="p">,</span> <span class="n">ArgumentTypeError</span><span class="p">,</span> <span class="n">Namespace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">partial</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">numbers</span><span class="w"> </span><span class="kn">import</span> <span class="n">Integral</span>
@@ -85,6 +87,44 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_path_arg</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">arg_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Parse a path CLI argument and reject empty values."""</span>
     <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">_non_empty_str_arg</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">arg_name</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_stat_or_none</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">os</span><span class="o">.</span><span class="n">stat_result</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the status of an existing path, or None if it cannot be read."""</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">stat</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_same_output_destination</span><span class="p">(</span><span class="n">output</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">diagnostics</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return whether two output paths would write the same regular file.</span>
+
+<span class="sd">    Devices and pipes, such as ``/dev/null`` or ``/dev/stdout`` connected to</span>
+<span class="sd">    a terminal, can receive both outputs. File objects are not compared.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">))</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span>
+        <span class="n">diagnostics</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+
+    <span class="c1"># pandas expands "~" when it opens a path, so compare the expanded paths.</span>
+    <span class="n">output</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">diagnostics</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span>
+    <span class="n">output_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">diagnostics_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">output_stat</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">diagnostics_stat</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># Neither file exists yet: equal resolved paths would create one file.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">output</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">==</span> <span class="n">Path</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">RuntimeError</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">output_stat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="ow">and</span> <span class="n">diagnostics_stat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="ow">and</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">samestat</span><span class="p">(</span><span class="n">output_stat</span><span class="p">,</span> <span class="n">diagnostics_stat</span><span class="p">)</span>
+        <span class="ow">and</span> <span class="n">stat</span><span class="o">.</span><span class="n">S_ISREG</span><span class="p">(</span><span class="n">output_stat</span><span class="o">.</span><span class="n">st_mode</span><span class="p">)</span>
+    <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_supported_methods_help</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -327,6 +367,7 @@
 
 <span class="sd">    Examples:</span>
 <span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            from argparse import Namespace</span>
 
 <span class="sd">            cli = BalanceCLI(Namespace(method="ipw"))</span>
@@ -348,6 +389,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 
 <span class="sd">                cli = BalanceCLI(Namespace(method="ipw"))</span>
@@ -385,6 +427,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 
 <span class="sd">                import pandas as pd</span>
@@ -419,9 +462,9 @@
             <span class="n">keep_cols</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_columns</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">keep_cols</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">needed_columns</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">keep_cols</span><span class="p">)</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">has_keep_row_column</span><span class="p">():</span>
-            <span class="c1"># pyrefly: ignore [bad-argument-type]</span>
-            <span class="n">needed_columns</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">keep_row_column</span><span class="p">())</span>
+        <span class="n">keep_row_column</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_row_column</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">keep_row_column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">needed_columns</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">keep_row_column</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">has_outcome_columns</span><span class="p">():</span>
             <span class="n">outcome_columns</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">outcome_columns</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">outcome_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -457,6 +500,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(method="ipw")).method()</span>
 <span class="sd">                # 'ipw'</span>
@@ -474,6 +518,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(sample_column="is_respondent")).sample_column()</span>
 <span class="sd">                # 'is_respondent'</span>
@@ -491,6 +536,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(id_column="id")).id_column()</span>
 <span class="sd">                # 'id'</span>
@@ -508,6 +554,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(weight_column="weight")).weight_column()</span>
 <span class="sd">                # 'weight'</span>
@@ -525,6 +572,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(covariate_columns="x,y")).covariate_columns()</span>
 <span class="sd">                # ['x', 'y']</span>
@@ -544,6 +592,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(</span>
 <span class="sd">                    Namespace(covariate_columns_for_diagnostics="x,y")</span>
@@ -568,6 +617,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(</span>
 <span class="sd">                    Namespace(rows_to_keep_for_diagnostics="age &gt;= 18")</span>
@@ -587,6 +637,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(</span>
 <span class="sd">                    Namespace(weights_impact_on_outcome_method="t_test")</span>
@@ -609,6 +660,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(batch_columns="region")).has_batch_columns()</span>
 <span class="sd">                # True</span>
@@ -626,6 +678,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(batch_columns="region,team")).batch_columns()</span>
 <span class="sd">                # ['region', 'team']</span>
@@ -652,6 +705,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(keep_columns="id,weight")).has_keep_columns()</span>
 <span class="sd">                # True</span>
@@ -675,6 +729,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(keep_columns="id,weight")).keep_columns()</span>
 <span class="sd">                # ['id', 'weight']</span>
@@ -694,6 +749,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(keep_row_column="keep")).has_keep_row_column()</span>
 <span class="sd">                # True</span>
@@ -711,6 +767,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(keep_row_column="keep")).keep_row_column()</span>
 <span class="sd">                # 'keep'</span>
@@ -730,6 +787,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(outcome_columns="y")).has_outcome_columns()</span>
 <span class="sd">                # True</span>
@@ -747,6 +805,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(outcome_columns="y,z")).outcome_columns()</span>
 <span class="sd">                # ['y', 'z']</span>
@@ -769,6 +828,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(na_values="NULL, null")).na_values()</span>
 <span class="sd">                # ['NULL', 'null']</span>
@@ -791,6 +851,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(na_values_columns="country")).na_values_columns()</span>
 <span class="sd">                # ['country']</span>
@@ -811,6 +872,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(max_de=1.5)).max_de()</span>
 <span class="sd">                # 1.5</span>
@@ -828,6 +890,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(lambda_min=1e-5)).lambda_min()</span>
 <span class="sd">                # 1e-05</span>
@@ -845,6 +908,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(lambda_max=10.0)).lambda_max()</span>
 <span class="sd">                # 10.0</span>
@@ -862,6 +926,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(num_lambdas=250)).num_lambdas()</span>
 <span class="sd">                # 250</span>
@@ -881,6 +946,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(transformations="default")).transformations()</span>
 <span class="sd">                # 'default'</span>
@@ -898,6 +964,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(formula="age + gender")).formula()</span>
 <span class="sd">                # 'age + gender'</span>
@@ -915,6 +982,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(one_hot_encoding="False")).one_hot_encoding()</span>
 <span class="sd">                # False</span>
@@ -932,6 +1000,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(standardize_types="True")).standardize_types()</span>
 <span class="sd">                # True</span>
@@ -949,6 +1018,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                BalanceCLI(Namespace(weight_trimming_mean_ratio=20.0)).weight_trimming_mean_ratio()</span>
 <span class="sd">                # 20.0</span>
@@ -977,6 +1047,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                cli = BalanceCLI(</span>
 <span class="sd">                    Namespace(ipw_logistic_regression_kwargs='{\"max_iter\": 100}')</span>
@@ -1012,6 +1083,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                cli = BalanceCLI(</span>
 <span class="sd">                    Namespace(ipw_logistic_regression_kwargs='{\"max_iter\": 100}')</span>
@@ -1038,6 +1110,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                cli = BalanceCLI(Namespace(sample_column="is_respondent"))</span>
@@ -1094,6 +1167,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                from argparse import Namespace</span>
 
@@ -1334,6 +1408,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                from argparse import Namespace</span>
 
@@ -1381,6 +1456,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                import tempfile</span>
 <span class="sd">                from argparse import Namespace</span>
@@ -1443,6 +1519,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                import tempfile</span>
 <span class="sd">                from argparse import Namespace</span>
@@ -1473,6 +1550,16 @@
         <span class="k">return</span> <span class="n">input_df</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_output_destinations</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Raise ValueError if the weights and diagnostics share one file."""</span>
+        <span class="n">diagnostics_file</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">,</span> <span class="s2">"diagnostics_output_file"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">diagnostics_file</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">_same_output_destination</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">output_file</span><span class="p">,</span> <span class="n">diagnostics_file</span>
+        <span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"--output_file and --diagnostics_output_file must refer to different files."</span>
+            <span class="p">)</span>
+
 <div class="viewcode-block" id="BalanceCLI.write_outputs">
 <a class="viewcode-back" href="../../balance.cli.html#balance.cli.BalanceCLI.write_outputs">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">write_outputs</span><span class="p">(</span>
@@ -1487,8 +1574,12 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            None.</span>
 
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: If both outputs share a destination.</span>
+
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                import pandas as pd</span>
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                from pathlib import Path</span>
@@ -1505,17 +1596,23 @@
 <span class="sd">                )</span>
 <span class="sd">                cli.write_outputs(output_df, diagnostics_df)</span>
 <span class="sd">        """</span>
-        <span class="c1"># Write output</span>
+        <span class="n">output_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">output_file</span>
+        <span class="n">diagnostics_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">diagnostics_output_file</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_output_destinations</span><span class="p">()</span>
+
         <span class="n">output_df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span>
-            <span class="n">path_or_buf</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">output_file</span><span class="p">,</span>
+            <span class="n">path_or_buf</span><span class="o">=</span><span class="n">output_file</span><span class="p">,</span>
             <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
             <span class="n">header</span><span class="o">=</span><span class="p">(</span><span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">no_output_header</span><span class="p">),</span>
             <span class="n">sep</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">sep_output_file</span><span class="p">,</span>
         <span class="p">)</span>
 
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">diagnostics_output_file</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">diagnostics_file</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># Check again now that the weights file exists: on case-insensitive</span>
+            <span class="c1"># file systems, names that differ only by case are one file.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_check_output_destinations</span><span class="p">()</span>
             <span class="n">diagnostics_df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span>
-                <span class="n">path_or_buf</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">diagnostics_output_file</span><span class="p">,</span>
+                <span class="n">path_or_buf</span><span class="o">=</span><span class="n">diagnostics_file</span><span class="p">,</span>
                 <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
                 <span class="n">header</span><span class="o">=</span><span class="p">(</span><span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">no_output_header</span><span class="p">),</span>
                 <span class="n">sep</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">sep_diagnostics_output_file</span><span class="p">,</span>
@@ -1532,6 +1629,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                cli = BalanceCLI(</span>
 <span class="sd">                    Namespace(</span>
@@ -1629,6 +1727,7 @@
 
 <span class="sd">        Examples:</span>
 <span class="sd">            .. code-block:: python</span>
+
 <span class="sd">                from argparse import Namespace</span>
 <span class="sd">                cli = BalanceCLI(Namespace(method="ipw"))</span>
 <span class="sd">                callable(cli.main)</span>
@@ -1699,6 +1798,9 @@
         <span class="p">)</span>
         <span class="n">main_config</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">values</span><span class="p">))</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Attributes used by main() for running adjust: </span><span class="si">%s</span><span class="s2">"</span> <span class="o">%</span> <span class="n">main_config</span><span class="p">)</span>
+
+        <span class="c1"># Fail before weighting rather than after it.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_output_destinations</span><span class="p">()</span>
 
         <span class="c1"># Load and check input</span>
         <span class="n">input_df</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_and_check_input</span><span class="p">()</span>
@@ -1804,6 +1906,7 @@
 
 <span class="sd">    Examples:</span>
 <span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            from argparse import ArgumentParser</span>
 <span class="sd">            parser = add_arguments_to_parser(ArgumentParser())</span>
 <span class="sd">            isinstance(parser, ArgumentParser)</span>
@@ -2125,6 +2228,7 @@
 
 <span class="sd">    Examples:</span>
 <span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            parser = make_parser()</span>
 <span class="sd">            isinstance(parser, ArgumentParser)</span>
 <span class="sd">            # True</span>
@@ -2145,6 +2249,7 @@
 
 <span class="sd">    Examples:</span>
 <span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            callable(main)</span>
 <span class="sd">            # True</span>
 <span class="sd">    """</span>

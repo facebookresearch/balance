@@ -162,10 +162,10 @@
 <span class="sd">    ``BalanceFrame(sample=..., target=...)`` which delegates to the</span>
 <span class="sd">    internal :meth:`_create` factory.</span>
 
-<span class="sd">    Attributes:</span>
-<span class="sd">        responders (SampleFrame): The responder sample.</span>
-<span class="sd">        target (SampleFrame): The target population.</span>
-<span class="sd">        is_adjusted (bool): Whether :meth:`adjust` has been called.</span>
+<span class="sd">    - :attr:`~balance.balance_frame.BalanceFrame.responders` gives the responder sample.</span>
+<span class="sd">    - :attr:`~balance.balance_frame.BalanceFrame.target` gives the target population.</span>
+<span class="sd">    - :attr:`~balance.balance_frame.BalanceFrame.is_adjusted` reports whether the</span>
+<span class="sd">      responder weights have been adjusted.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">        &gt;&gt;&gt; import pandas as pd</span>
@@ -215,15 +215,17 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="o">=</span> <span class="n">responder</span><span class="o">.</span><span class="n">_outcome_model</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_df_dtypes</span> <span class="o">=</span> <span class="n">responder</span><span class="o">.</span><span class="n">_df_dtypes</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_detach_responder_from_target</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Copy a responder frame that is also the target before mutating it."""</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
-            <span class="k">return</span>
-        <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_replace_responder</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">responder</span><span class="p">:</span> <span class="n">SampleFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Replace the responder while retaining its original adjustment status."""</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="ow">is</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">responder</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="o">=</span> <span class="n">responder</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sync_sampleframe_state_from_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_detach_responder_from_target</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Copy a responder frame that is also the target before mutating it."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_replace_responder</span><span class="p">(</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">))</span>
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy_adjustment_history_from</span><span class="p">(</span>
@@ -1472,11 +1474,12 @@
         <span class="n">prob</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compact_ipw_probabilities</span><span class="p">(</span><span class="n">fit_model</span><span class="p">,</span> <span class="n">sample_matrix</span><span class="p">)</span>
         <span class="n">link</span> <span class="o">=</span> <span class="n">link_transform</span><span class="p">(</span><span class="n">prob</span><span class="p">)</span>
 
-        <span class="c1"># Use holdout's own design weights</span>
+        <span class="c1"># Use holdout's own design weights.</span>
+        <span class="n">sample_index</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span>
+        <span class="n">target_index</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">_df</span><span class="o">.</span><span class="n">index</span>
         <span class="n">sample_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df_weights</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">sample_rows</span><span class="p">]</span>
-        <span class="n">target_weights</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span><span class="o">.</span><span class="n">df_weights</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">target_rows</span><span class="p">]</span>
-        <span class="p">)</span>
+        <span class="n">target_weights</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">df_weights</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">target_rows</span><span class="p">]</span>
 
         <span class="c1"># Warn if holdout target weight sum differs &gt;1% from training</span>
         <span class="n">training_target_weights</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"training_target_weights"</span><span class="p">)</span>
@@ -1495,7 +1498,7 @@
                 <span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_rows</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_rows</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">predicted</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+            <span class="n">predicted</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">sample_index</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">predicted</span> <span class="o">=</span> <span class="n">_restore_dropped_rows</span><span class="p">(</span>
                 <span class="n">weights_from_link</span><span class="p">(</span>
@@ -1507,52 +1510,25 @@
                     <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_percentile"</span><span class="p">),</span>
                 <span class="p">),</span>
                 <span class="n">sample_rows</span><span class="p">,</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
+                <span class="n">sample_index</span><span class="p">,</span>
             <span class="p">)</span>
 
-        <span class="c1"># --- Build the result ---</span>
-        <span class="k">if</span> <span class="n">inplace</span><span class="p">:</span>
-            <span class="n">bf</span> <span class="o">=</span> <span class="bp">self</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">bf</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_create</span><span class="p">(</span>
-                <span class="n">sample</span><span class="o">=</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">),</span>
-                <span class="n">target</span><span class="o">=</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">),</span>
-            <span class="p">)</span>
-            <span class="c1"># pyrefly: ignore [not-iterable]</span>
-            <span class="k">if</span> <span class="s2">"target"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="p">:</span>
-                <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
-                <span class="n">bf</span><span class="o">.</span><span class="n">_links</span><span class="p">[</span><span class="s2">"target"</span><span class="p">]</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="p">[</span><span class="s2">"target"</span><span class="p">])</span>
-
-        <span class="c1"># Separate _sf_sample from _sf_sample_pre_adjust BEFORE mutating weights,</span>
-        <span class="c1"># so the unadjusted baseline preserves original design weights.</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">bf</span><span class="o">.</span><span class="n">is_adjusted</span> <span class="ow">and</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">:</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">)</span>
-
-        <span class="n">bf</span><span class="o">.</span><span class="n">_detach_responder_from_target</span><span class="p">()</span>
-
-        <span class="c1"># Apply computed weights</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span>
-            <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">predicted</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">),</span>
-            <span class="n">use_index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-        <span class="p">)</span>
-
-        <span class="c1"># Store the model and set adjustment state</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+        <span class="c1"># Complete scoring before updating the holdout. A fitted estimator may</span>
+        <span class="c1"># reject the target matrix even though it scored the responders.</span>
+        <span class="n">scoring_model</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+        <span class="n">scoring_model</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
             <span class="p">{</span>
                 <span class="s2">"scoring_sample_link"</span><span class="p">:</span> <span class="n">link</span><span class="p">,</span>
                 <span class="s2">"scoring_sample_weights"</span><span class="p">:</span> <span class="n">sample_weights</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
                 <span class="s2">"scoring_target_weights"</span><span class="p">:</span> <span class="n">target_weights</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
                 <span class="s2">"scoring_sample_rows"</span><span class="p">:</span> <span class="n">sample_rows</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
-                <span class="s2">"scoring_sample_input_index"</span><span class="p">:</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
-                <span class="s2">"scoring_target_input_index"</span><span class="p">:</span> <span class="n">_assert_type</span><span class="p">(</span>
-                    <span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span>
-                <span class="p">)</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+                <span class="s2">"scoring_sample_input_index"</span><span class="p">:</span> <span class="n">sample_index</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+                <span class="s2">"scoring_target_input_index"</span><span class="p">:</span> <span class="n">target_index</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
             <span class="p">}</span>
         <span class="p">)</span>
         <span class="n">persist_replay</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="nb">len</span><span class="p">(</span><span class="n">sample_rows</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="p">)</span>
-            <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_rows</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span><span class="o">.</span><span class="n">df</span><span class="p">)</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">sample_rows</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_index</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_rows</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_index</span><span class="p">)</span>
             <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span>
                 <span class="nb">isinstance</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_rows"</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span>
                 <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_input_index"</span><span class="p">),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">)</span>
@@ -1561,13 +1537,8 @@
             <span class="p">)</span>
         <span class="p">)</span>
         <span class="k">for</span> <span class="n">side</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">input_index</span> <span class="ow">in</span> <span class="p">(</span>
-            <span class="p">(</span><span class="s2">"sample"</span><span class="p">,</span> <span class="n">sample_matrix</span><span class="p">,</span> <span class="n">sample_rows</span><span class="p">,</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">),</span>
-            <span class="p">(</span>
-                <span class="s2">"target"</span><span class="p">,</span>
-                <span class="n">target_matrix</span><span class="p">,</span>
-                <span class="n">target_rows</span><span class="p">,</span>
-                <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
-            <span class="p">),</span>
+            <span class="p">(</span><span class="s2">"sample"</span><span class="p">,</span> <span class="n">sample_matrix</span><span class="p">,</span> <span class="n">sample_rows</span><span class="p">,</span> <span class="n">sample_index</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"target"</span><span class="p">,</span> <span class="n">target_matrix</span><span class="p">,</span> <span class="n">target_rows</span><span class="p">,</span> <span class="n">target_index</span><span class="p">),</span>
         <span class="p">):</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">persist_replay</span><span class="p">:</span>
                 <span class="c1"># Different holdout rows can reuse the training index labels.</span>
@@ -1583,20 +1554,49 @@
                 <span class="k">if</span> <span class="n">side</span> <span class="o">==</span> <span class="s2">"sample"</span>
                 <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compact_ipw_probabilities</span><span class="p">(</span><span class="n">fit_model</span><span class="p">,</span> <span class="n">matrix</span><span class="p">)</span>
             <span class="p">)</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"model_matrix_</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span> <span class="o">=</span> <span class="n">matrix</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_rows"</span><span class="p">]</span> <span class="o">=</span> <span class="n">rows</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_input_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">input_index</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">input_index</span><span class="o">.</span><span class="n">take</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_probability"</span><span class="p">]</span> <span class="o">=</span> <span class="n">probability</span>
-            <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_link"</span><span class="p">]</span> <span class="o">=</span> <span class="n">link_transform</span><span class="p">(</span><span class="n">probability</span><span class="p">)</span>
-        <span class="n">method_name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"method"</span><span class="p">,</span> <span class="s2">"set_fitted_model"</span><span class="p">))</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"model_matrix_</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span> <span class="o">=</span> <span class="n">matrix</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_rows"</span><span class="p">]</span> <span class="o">=</span> <span class="n">rows</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_input_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">input_index</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">input_index</span><span class="o">.</span><span class="n">take</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_probability"</span><span class="p">]</span> <span class="o">=</span> <span class="n">probability</span>
+            <span class="n">scoring_model</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2">_link"</span><span class="p">]</span> <span class="o">=</span> <span class="n">link_transform</span><span class="p">(</span><span class="n">probability</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">inplace</span><span class="p">:</span>
+            <span class="n">bf</span> <span class="o">=</span> <span class="bp">self</span>
+            <span class="n">baseline</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">is_adjusted</span>
+                <span class="k">else</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">memo</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="n">bf</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_create</span><span class="p">(</span>
+                <span class="n">sample</span><span class="o">=</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">,</span> <span class="n">memo</span><span class="p">),</span>
+                <span class="n">target</span><span class="o">=</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">memo</span><span class="p">),</span>
+            <span class="p">)</span>
+            <span class="n">baseline</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">,</span> <span class="n">memo</span><span class="p">)</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">is_adjusted</span>
+                <span class="k">else</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="n">source_links</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="p">)</span>
+            <span class="k">if</span> <span class="s2">"target"</span> <span class="ow">in</span> <span class="n">source_links</span><span class="p">:</span>
+                <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_links</span><span class="p">)[</span><span class="s2">"target"</span><span class="p">]</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span>
+                    <span class="n">source_links</span><span class="p">[</span><span class="s2">"target"</span><span class="p">],</span> <span class="n">memo</span>
+                <span class="p">)</span>
+
+        <span class="n">unadjusted</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_create</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span>
+        <span class="n">responder</span> <span class="o">=</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span>
+        <span class="k">if</span> <span class="n">responder</span> <span class="ow">is</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+        <span class="n">responder</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span><span class="n">predicted</span><span class="p">,</span> <span class="n">use_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+        <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="o">=</span> <span class="n">responder</span>
+        <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="n">baseline</span>
+        <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span> <span class="o">=</span> <span class="n">scoring_model</span>
         <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_history</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_copy_adjustment_history_from</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">deep</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_append_adjustment_history_entry</span><span class="p">(</span><span class="n">method_name</span><span class="p">,</span> <span class="n">bf</span><span class="o">.</span><span class="n">_adjustment_model</span><span class="p">)</span>
-        <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_links</span><span class="p">[</span><span class="s2">"unadjusted"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_create</span><span class="p">(</span>
-            <span class="n">sample</span><span class="o">=</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span><span class="p">,</span>
-            <span class="n">target</span><span class="o">=</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">bf</span><span class="o">.</span><span class="n">_append_adjustment_history_entry</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">method</span><span class="p">),</span> <span class="n">scoring_model</span><span class="p">)</span>
+        <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_links</span><span class="p">)[</span><span class="s2">"unadjusted"</span><span class="p">]</span> <span class="o">=</span> <span class="n">unadjusted</span>
 
         <span class="n">bf</span><span class="o">.</span><span class="n">_sync_sampleframe_state_from_responder</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">bf</span></div>
@@ -1735,9 +1735,12 @@
         <span class="n">bf</span> <span class="o">=</span> <span class="bp">self</span> <span class="k">if</span> <span class="n">inplace</span> <span class="k">else</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
         <span class="c1"># Delegate to the responder so the model lands on _sf_sample (single</span>
         <span class="c1"># source of truth) and rides adjust()/set_target().</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">responder</span> <span class="o">=</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span>
+        <span class="k">if</span> <span class="n">responder</span> <span class="ow">is</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+        <span class="n">responder</span><span class="o">.</span><span class="n">fit_outcome_model</span><span class="p">(</span><span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">bf</span><span class="o">.</span><span class="n">_replace_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
         <span class="n">bf</span><span class="o">.</span><span class="n">_warn_target_outcome_predictions</span><span class="p">()</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_sync_sampleframe_state_from_responder</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">bf</span></div>
 
 
@@ -1771,6 +1774,15 @@
         <span class="n">populate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]:</span> <span class="o">...</span>
 
+    <span class="nd">@overload</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">predict_outcomes</span><span class="p">(</span>  <span class="c1"># noqa: E704</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">on</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"sample"</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">,</span> <span class="s2">"both"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">data</span><span class="p">:</span> <span class="n">BalanceFrame</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+        <span class="n">populate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]:</span> <span class="o">...</span>
+
 <div class="viewcode-block" id="BalanceFrame.predict_outcomes">
 <a class="viewcode-back" href="../../balance.balance_frame.html#balance.balance_frame.BalanceFrame.predict_outcomes">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">predict_outcomes</span><span class="p">(</span>
@@ -1795,10 +1807,12 @@
 <span class="sd">            ``outcomes_hat`` is the g-computation estimate ``μ̂_OM``, read via</span>
 <span class="sd">            ``outcomes_hat().mean()``.</span>
 <span class="sd">        - ``on="sample"``: populate the responder (``_sf_sample``) in place —</span>
-<span class="sd">            equivalent to ``_sf_sample.predict_outcomes()``.</span>
-<span class="sd">        - ``on="both"``: do both and return ``(sample_predictions,</span>
-<span class="sd">            target_predictions)`` — mirroring the ``on=`` return convention of</span>
-<span class="sd">            :meth:`predict_weights` / :meth:`design_matrix`.</span>
+<span class="sd">            equivalent to ``_sf_sample.predict_outcomes()``. When the responder</span>
+<span class="sd">            is also the target, the predictions are written to a separate</span>
+<span class="sd">            responder frame.</span>
+<span class="sd">        - ``on="both"`` scores both and returns</span>
+<span class="sd">          ``(sample_predictions, target_predictions)``, following the ``on=``</span>
+<span class="sd">          return convention of :meth:`predict_weights` and :meth:`design_matrix`.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            on: Which population(s) to score/populate.  ``None`` (the default)</span>
@@ -1858,58 +1872,48 @@
         <span class="k">if</span> <span class="n">on</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">on</span> <span class="o">=</span> <span class="s2">"target"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">"sample"</span>
 
-        <span class="n">sample_predictions</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">target_predictions</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-
-        <span class="k">if</span> <span class="n">on</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"sample"</span><span class="p">,</span> <span class="s2">"both"</span><span class="p">):</span>
-            <span class="n">sample_predictions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">populate</span><span class="o">=</span><span class="n">populate</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">on</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"target"</span><span class="p">,</span> <span class="s2">"both"</span><span class="p">):</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"predict_outcomes(on=</span><span class="si">{</span><span class="n">on</span><span class="si">!r}</span><span class="s2">) requires a target population; "</span>
-                    <span class="s2">"call set_target(...) first."</span>
-                <span class="p">)</span>
-            <span class="n">target_predictions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_predict_outcomes_on_target</span><span class="p">(</span><span class="n">populate</span><span class="o">=</span><span class="n">populate</span><span class="p">)</span>
-
         <span class="k">if</span> <span class="n">on</span> <span class="o">==</span> <span class="s2">"sample"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">sample_predictions</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">on</span> <span class="o">==</span> <span class="s2">"target"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">target_predictions</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">sample_predictions</span><span class="p">),</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">target_predictions</span><span class="p">)</span></div>
+            <span class="k">if</span> <span class="n">populate</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+                <span class="c1"># Write to a separate responder so the shared target is unchanged.</span>
+                <span class="n">predictions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">populate</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+                <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
+                <span class="n">responder</span><span class="o">.</span><span class="n">_populate_outcome_predictions</span><span class="p">(</span><span class="n">predictions</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_replace_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">predictions</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">populate</span><span class="o">=</span><span class="n">populate</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">on</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"target"</span><span class="p">,</span> <span class="s2">"both"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"on must be 'sample', 'target', or 'both'."</span><span class="p">)</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span>
+        <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"predict_outcomes(on=</span><span class="si">{</span><span class="n">on</span><span class="si">!r}</span><span class="s2">) requires a target population; "</span>
+                <span class="s2">"call set_target(...) first."</span>
+            <span class="p">)</span>
 
+        <span class="n">sample_predictions</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">populate</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">if</span> <span class="n">on</span> <span class="o">==</span> <span class="s2">"both"</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
+        <span class="n">target_predictions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span>
+            <span class="n">data</span><span class="o">=</span><span class="n">target</span><span class="p">,</span> <span class="n">populate</span><span class="o">=</span><span class="kc">False</span>
+        <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_predict_outcomes_on_target</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">populate</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Replay the responder's model on the target; return ``&lt;outcome&gt;_hat``.</span>
+        <span class="k">if</span> <span class="n">populate</span><span class="p">:</span>
+            <span class="c1"># Finish preparing the target before writing either set of predictions.</span>
+            <span class="n">target_copy</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+            <span class="n">target_copy</span><span class="o">.</span><span class="n">_populate_outcome_predictions</span><span class="p">(</span><span class="n">target_predictions</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">sample_predictions</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_detach_responder_from_target</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_populate_outcome_predictions</span><span class="p">(</span><span class="n">sample_predictions</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span> <span class="o">=</span> <span class="n">target_copy</span>
+            <span class="c1"># A richer BalanceFrame/Sample link remains as supplied by the caller.</span>
+            <span class="n">target_link</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"target"</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_links</span> <span class="k">else</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">target_link</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target_link</span><span class="p">,</span> <span class="n">BalanceFrame</span><span class="p">):</span>
+                <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="p">)[</span><span class="s2">"target"</span><span class="p">]</span> <span class="o">=</span> <span class="n">target_copy</span>
 
-<span class="sd">        Predictions are computed on the target's covariates; when ``populate``</span>
-<span class="sd">        is True the target frame is deep-copied, populated in place on the copy</span>
-<span class="sd">        (so the caller's target object is untouched), and stored back on</span>
-<span class="sd">        ``self._sf_target``.</span>
-<span class="sd">        """</span>
-        <span class="n">target</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span>
-        <span class="c1"># predict-only (populate=False) returns a DataFrame indexed by the</span>
-        <span class="c1"># TARGET covariate rows without touching the responder.</span>
-        <span class="n">predictions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">predict_outcomes</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">target</span><span class="p">,</span> <span class="n">populate</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">populate</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">predictions</span>
+        <span class="k">if</span> <span class="n">sample_predictions</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">sample_predictions</span><span class="p">,</span> <span class="n">target_predictions</span>
+        <span class="k">return</span> <span class="n">target_predictions</span></div>
 
-        <span class="c1"># Deep-copy the target before writing so the caller's target object is</span>
-        <span class="c1"># not mutated in place; store the populated copy back on self.</span>
-        <span class="n">target_copy</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">predictions</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-            <span class="n">column_name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">column_name</span> <span class="ow">in</span> <span class="n">target_copy</span><span class="o">.</span><span class="n">_column_roles</span><span class="p">[</span><span class="s2">"outcomes_hat"</span><span class="p">]:</span>
-                <span class="n">target_copy</span><span class="o">.</span><span class="n">_drop_single_outcomes_hat_column</span><span class="p">(</span><span class="n">column_name</span><span class="p">)</span>
-            <span class="n">target_copy</span><span class="o">.</span><span class="n">add_outcomes_hat_column</span><span class="p">(</span><span class="n">column_name</span><span class="p">,</span> <span class="n">predictions</span><span class="p">[</span><span class="n">column_name</span><span class="p">])</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span> <span class="o">=</span> <span class="n">target_copy</span>
-        <span class="c1"># Keep the raw-SampleFrame target link in sync with the populated copy</span>
-        <span class="c1"># (a richer BalanceFrame/Sample link is left untouched).</span>
-        <span class="n">target_link</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"target"</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_links</span> <span class="k">else</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="n">target_link</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target_link</span><span class="p">,</span> <span class="n">BalanceFrame</span><span class="p">):</span>
-            <span class="c1"># pyrefly: ignore [unsupported-operation]</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_links</span><span class="p">[</span><span class="s2">"target"</span><span class="p">]</span> <span class="o">=</span> <span class="n">target_copy</span>
-        <span class="k">return</span> <span class="n">predictions</span>
 
 <div class="viewcode-block" id="BalanceFrame.fit_predict_outcomes">
 <a class="viewcode-back" href="../../balance.balance_frame.html#balance.balance_frame.BalanceFrame.fit_predict_outcomes">[docs]</a>
@@ -2089,10 +2093,15 @@
         <span class="c1"># Share the fitted estimators by identity (like set_fitted_model): a</span>
         <span class="c1"># shallow copy of the model dict keeps the "fit" estimators as the same</span>
         <span class="c1"># objects, so scored.outcome_model["fit"][c] is train.outcome_model["fit"][c].</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">fitted_model</span><span class="p">)</span>
+        <span class="n">transferred_model</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">fitted_model</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"training_inputs"</span><span class="p">,</span> <span class="s2">"preprocessing_state"</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">fitted_model</span><span class="p">:</span>
-                <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_outcome_model</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">fitted_model</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
+                <span class="n">transferred_model</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">fitted_model</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
+        <span class="n">responder</span> <span class="o">=</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span>
+        <span class="k">if</span> <span class="n">responder</span> <span class="ow">is</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+        <span class="n">responder</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="o">=</span> <span class="n">transferred_model</span>
+        <span class="n">bf</span><span class="o">.</span><span class="n">_replace_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">outcomes_hat_columns</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
                 <span class="s2">"set_fitted_outcome_model() preserved existing sample predictions "</span>
@@ -2101,7 +2110,6 @@
                 <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">outcomes_hat_columns</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="n">bf</span><span class="o">.</span><span class="n">_warn_target_outcome_predictions</span><span class="p">()</span>
-        <span class="n">bf</span><span class="o">.</span><span class="n">_sync_sampleframe_state_from_responder</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">bf</span></div>
 
 
@@ -2252,12 +2260,26 @@
         <span class="k">if</span> <span class="n">source</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_validate_transfer_transformations</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">bf</span><span class="p">,</span> <span class="s2">"ipw"</span><span class="p">)</span>
 
-        <span class="n">sample_covars</span> <span class="o">=</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">covars</span><span class="p">()</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="n">target_covars</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span><span class="o">.</span><span class="n">covars</span><span class="p">()</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="n">sample_covars</span> <span class="o">=</span> <span class="n">bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">covars</span><span class="p">()</span><span class="o">.</span><span class="n">df</span>
+        <span class="n">target_covars</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">bf</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">)</span><span class="o">.</span><span class="n">covars</span><span class="p">()</span><span class="o">.</span><span class="n">df</span>
+        <span class="n">input_variables</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"variables_before_transformations"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">input_variables</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">missing</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">column</span>
+                <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">input_variables</span>
+                <span class="k">if</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample_covars</span><span class="o">.</span><span class="n">columns</span>
+                <span class="ow">or</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target_covars</span><span class="o">.</span><span class="n">columns</span>
+            <span class="p">]</span>
+            <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"IPW design matrix is missing fitted covariates: </span><span class="si">{</span><span class="n">missing</span><span class="si">}</span><span class="s2">."</span>
+                <span class="p">)</span>
+            <span class="n">sample_covars</span> <span class="o">=</span> <span class="n">sample_covars</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">input_variables</span><span class="p">]</span>
+            <span class="n">target_covars</span> <span class="o">=</span> <span class="n">target_covars</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">input_variables</span><span class="p">]</span>
 
         <span class="n">transformations</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"transformations"</span><span class="p">,</span> <span class="s2">"default"</span><span class="p">)</span>
         <span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">apply_transformations</span><span class="p">(</span>
-            <span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">),</span>
+            <span class="p">(</span><span class="n">sample_covars</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">target_covars</span><span class="o">.</span><span class="n">copy</span><span class="p">()),</span>
             <span class="n">transformations</span><span class="o">=</span><span class="n">transformations</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"X_matrix_columns"</span><span class="p">),</span> <span class="nb">list</span><span class="p">)</span>
@@ -3450,10 +3472,11 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"CBPS predict_weights() produced non-finite intermediate weights."</span>
             <span class="p">)</span>
-        <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">trim_weights</span><span class="p">(</span>
-            <span class="n">weights</span><span class="p">,</span>
-            <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_mean_ratio"</span><span class="p">),</span>
-            <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_percentile"</span><span class="p">),</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_adjustment</span><span class="o">.</span><span class="n">_trim_propensity_weights</span><span class="p">(</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">weights</span><span class="p">),</span>
+            <span class="n">sample_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">,</span>
+            <span class="n">weight_trimming_mean_ratio</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_mean_ratio"</span><span class="p">),</span>
+            <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_percentile"</span><span class="p">),</span>
         <span class="p">)</span>
         <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">weights</span><span class="p">)):</span>
@@ -4513,11 +4536,11 @@
                 <span class="n">BalanceFrame</span><span class="o">.</span><span class="n">_filter_sf</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">rows_to_keep</span><span class="p">,</span> <span class="n">columns_to_keep</span><span class="p">)</span>
                 <span class="n">filtered_frames</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="nb">id</span><span class="p">(</span><span class="n">frame</span><span class="p">))</span>
 
-        <span class="c1"># A row filter drops responders, so a stored outcome model's</span>
-        <span class="c1"># training_sample_index no longer matches the retained rows: invalidate</span>
-        <span class="c1"># it (the user must re-fit).  A column-only filter keeps every row, so</span>
-        <span class="c1"># the model stays valid.</span>
-        <span class="k">if</span> <span class="n">rows_to_keep</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># The stored model's training rows no longer match if responders were removed.</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
+            <span class="ow">and</span> <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">_outcome_model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="p">):</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
                 <span class="s2">"keep_only_some_rows_columns() dropped responder rows, so the "</span>
                 <span class="s2">"stored outcome model no longer matches the training rows and "</span>
@@ -4703,7 +4726,8 @@
 <span class="sd">        When called on an unadjusted BalanceFrame (``is_adjusted`` is False),</span>
 <span class="sd">        ``_sf_sample`` and ``_sf_sample_pre_adjust`` share the same DataFrame,</span>
 <span class="sd">        so the change is visible to both automatically — changing base weights</span>
-<span class="sd">        is not an adjustment.</span>
+<span class="sd">        is not an adjustment. When the responder is also the target, the new</span>
+<span class="sd">        weights are applied to a separate responder frame.</span>
 
 <span class="sd">        .. warning::</span>
 
@@ -4723,7 +4747,12 @@
 <span class="sd">            use_index: If True, align *weights* by index instead of requiring</span>
 <span class="sd">                matching length.  See :meth:`SampleFrame.set_weights`.</span>
 <span class="sd">        """</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">use_index</span><span class="o">=</span><span class="n">use_index</span><span class="p">)</span></div>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span> <span class="ow">is</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">:</span>
+            <span class="n">responder</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="p">)</span>
+            <span class="n">responder</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">use_index</span><span class="o">=</span><span class="n">use_index</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_replace_responder</span><span class="p">(</span><span class="n">responder</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">use_index</span><span class="o">=</span><span class="n">use_index</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="BalanceFrame.trim">
@@ -4757,7 +4786,8 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The BalanceFrame with trimmed weights (self if *inplace*,</span>
-<span class="sd">            else a new instance).</span>
+<span class="sd">            else a new instance). Standalone unadjusted frames retain that</span>
+<span class="sd">            status, and their weight history records the original weights.</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">inplace</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_detach_responder_from_target</span><span class="p">()</span>
@@ -4781,7 +4811,8 @@
             <span class="n">sample</span><span class="o">=</span><span class="n">new_sf</span><span class="p">,</span>
             <span class="n">target</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_sf_target</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">has_target</span><span class="p">()</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">is_adjusted</span><span class="p">:</span>
+            <span class="n">new_bf</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sf_sample_pre_adjust</span>
         <span class="n">new_bf</span><span class="o">.</span><span class="n">_adjustment_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_adjustment_model</span>
         <span class="n">new_bf</span><span class="o">.</span><span class="n">_adjustment_history</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_copy_adjustment_history_from</span><span class="p">(</span>
             <span class="bp">self</span><span class="p">,</span> <span class="n">deep</span><span class="o">=</span><span class="kc">False</span>

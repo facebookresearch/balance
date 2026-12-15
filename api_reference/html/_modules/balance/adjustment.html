@@ -47,13 +47,13 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Tuple</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance</span><span class="w"> </span><span class="kn">import</span> <span class="n">util</span> <span class="k">as</span> <span class="n">balance_util</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.pandas_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_integer_values_lose_precision</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.pandas_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_concat_rows</span><span class="p">,</span> <span class="n">_integer_values_lose_precision</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">adjust_null</span> <span class="k">as</span> <span class="n">balance_adjust_null</span><span class="p">,</span>
     <span class="n">cbps</span> <span class="k">as</span> <span class="n">balance_cbps</span><span class="p">,</span>
@@ -153,11 +153,13 @@
 <span class="sd">    """</span>
 
     <span class="n">array_data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+    <span class="c1"># NumPy's type stubs cover the keyword for the installed version only.</span>
+    <span class="n">quantile</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">array_data</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">))</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">quantile</span><span class="p">(</span><span class="n">array_data</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">))</span>
     <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
         <span class="c1"># Older NumPy versions (&lt;1.22) use the ``interpolation`` kwarg.</span>
-        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">array_data</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">method</span><span class="p">))</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">quantile</span><span class="p">(</span><span class="n">array_data</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">method</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_rescale_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
@@ -182,6 +184,37 @@
             <span class="n">exponents</span> <span class="o">+</span> <span class="p">(</span><span class="n">target_exponent</span> <span class="o">-</span> <span class="n">source_exponent</span><span class="p">),</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">scaled</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_apply_weight_ratios</span><span class="p">(</span>
+    <span class="n">weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">numerators</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">denominators</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Multiply row weights by ratios without overflowing an intermediate."""</span>
+    <span class="n">supported</span> <span class="o">=</span> <span class="p">(</span><span class="n">weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">numerators</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">denominators</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">ratios</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+            <span class="n">numerators</span><span class="p">,</span>
+            <span class="n">denominators</span><span class="p">,</span>
+            <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
+            <span class="n">where</span><span class="o">=</span><span class="n">supported</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span>
+            <span class="n">weights</span><span class="p">,</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">supported</span>
+        <span class="p">)</span>
+        <span class="n">unstable</span> <span class="o">=</span> <span class="n">supported</span> <span class="o">&amp;</span> <span class="p">(</span>
+            <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">ratios</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">float_info</span><span class="o">.</span><span class="n">min</span><span class="p">)</span> <span class="o">|</span> <span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">unstable</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="n">weight_mantissa</span><span class="p">,</span> <span class="n">weight_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">weights</span><span class="p">[</span><span class="n">unstable</span><span class="p">])</span>
+            <span class="n">numerator_mantissa</span><span class="p">,</span> <span class="n">numerator_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">numerators</span><span class="p">[</span><span class="n">unstable</span><span class="p">])</span>
+            <span class="n">denominator_mantissa</span><span class="p">,</span> <span class="n">denominator_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span>
+                <span class="n">denominators</span><span class="p">[</span><span class="n">unstable</span><span class="p">]</span>
+            <span class="p">)</span>
+            <span class="n">result</span><span class="p">[</span><span class="n">unstable</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span>
+                <span class="n">weight_mantissa</span> <span class="o">*</span> <span class="p">(</span><span class="n">numerator_mantissa</span> <span class="o">/</span> <span class="n">denominator_mantissa</span><span class="p">),</span>
+                <span class="n">weight_exponent</span> <span class="o">+</span> <span class="n">numerator_exponent</span> <span class="o">-</span> <span class="n">denominator_exponent</span><span class="p">,</span>
+            <span class="p">)</span>
+    <span class="k">return</span> <span class="n">result</span>
 
 
 <div class="viewcode-block" id="trim_weights">
@@ -212,11 +245,12 @@
 <span class="sd">    above.</span>
 
 <span class="sd">    Behavior:</span>
-<span class="sd">    - Single value (e.g., 0.1): Winsorizes below 10th AND above 90th percentile</span>
-<span class="sd">    - Tuple (lower, upper): Winsorizes independently on each side</span>
-<span class="sd">      - (0.1, 0): Only winsorizes below 10th percentile</span>
-<span class="sd">      - (0, 0.1): Only winsorizes above 90th percentile</span>
-<span class="sd">      - (0.01, 0.05): Winsorizes below 1st AND above 95th percentile</span>
+
+<span class="sd">    - A single value of 0.1 winsorizes below the 10th and above the 90th percentile.</span>
+<span class="sd">    - A tuple specifies the lower and upper tails independently.</span>
+<span class="sd">    - The tuple ``(0.1, 0)`` winsorizes only below the 10th percentile.</span>
+<span class="sd">    - The tuple ``(0, 0.1)`` winsorizes only above the 90th percentile.</span>
+<span class="sd">    - The tuple ``(0.01, 0.05)`` winsorizes below the 1st and above the 95th percentile.</span>
 
 <span class="sd">    Important implementation detail: Percentile limits are automatically adjusted</span>
 <span class="sd">    upward slightly (via _validate_limit) to ensure at least one value gets</span>
@@ -237,9 +271,8 @@
 <span class="sd">            weight_trimming_percentile. Defaults to None.</span>
 <span class="sd">        weight_trimming_percentile (float | tuple[float, float] | None, optional):</span>
 <span class="sd">            Percentile limits for winsorization. Value(s) must be between 0 and 1.</span>
-<span class="sd">            - Single float: Symmetric winsorization on both tails</span>
-<span class="sd">            - tuple[float, float]: (lower_percentile, upper_percentile) for</span>
-<span class="sd">              independent control of each tail</span>
+<span class="sd">            A single float applies symmetrically to both tails. A tuple</span>
+<span class="sd">            ``(lower_percentile, upper_percentile)`` controls each tail independently.</span>
 <span class="sd">            Mutually exclusive with weight_trimming_mean_ratio. Defaults to None.</span>
 <span class="sd">        verbose (bool, optional): Whether to log details about the trimming process.</span>
 <span class="sd">            Defaults to False.</span>
@@ -260,25 +293,25 @@
 <span class="sd">        pd.Series (of type float64): Trimmed weights with the same index as input</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        import pandas as pd</span>
-<span class="sd">        from balance.adjustment import trim_weights</span>
-<span class="sd">        weights = pd.Series(range(1, 101))</span>
-<span class="sd">        symmetric = trim_weights(</span>
-<span class="sd">            weights,</span>
-<span class="sd">            weight_trimming_percentile=0.01,</span>
-<span class="sd">            keep_sum_of_weights=False,</span>
-<span class="sd">        )</span>
-<span class="sd">        symmetric.equals(pd.Series(range(1, 101)).clip(3, 98).astype(float))</span>
-<span class="sd">        # True</span>
-<span class="sd">        upper = trim_weights(</span>
-<span class="sd">            weights,</span>
-<span class="sd">            weight_trimming_percentile=(0.0, 0.05),</span>
-<span class="sd">            keep_sum_of_weights=False,</span>
-<span class="sd">        )</span>
-<span class="sd">        upper.equals(pd.Series(range(1, 101)).clip(upper=94).astype(float))</span>
-<span class="sd">        # True</span>
+<span class="sd">            import pandas as pd</span>
+<span class="sd">            from balance.adjustment import trim_weights</span>
+<span class="sd">            weights = pd.Series(range(1, 101))</span>
+<span class="sd">            symmetric = trim_weights(</span>
+<span class="sd">                weights,</span>
+<span class="sd">                weight_trimming_percentile=0.01,</span>
+<span class="sd">                keep_sum_of_weights=False,</span>
+<span class="sd">            )</span>
+<span class="sd">            symmetric.equals(pd.Series(range(1, 101)).clip(3, 98).astype(float))</span>
+<span class="sd">            # True</span>
+<span class="sd">            upper = trim_weights(</span>
+<span class="sd">                weights,</span>
+<span class="sd">                weight_trimming_percentile=(0.0, 0.05),</span>
+<span class="sd">                keep_sum_of_weights=False,</span>
+<span class="sd">            )</span>
+<span class="sd">            upper.equals(pd.Series(range(1, 101)).clip(upper=94).astype(float))</span>
+<span class="sd">            # True</span>
 <span class="sd">    """</span>
 
     <span class="n">original_name</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -394,7 +427,9 @@
                 <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">upper_bound</span><span class="si">}</span><span class="s2">). Use smaller percentile limits."</span>
             <span class="p">)</span>
 
-        <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">lower</span><span class="o">=</span><span class="n">lower_bound</span><span class="p">,</span> <span class="n">upper</span><span class="o">=</span><span class="n">upper_bound</span><span class="p">)</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">balance_util</span><span class="o">.</span><span class="n">_assert_type</span><span class="p">(</span>
+            <span class="n">weights</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">lower</span><span class="o">=</span><span class="n">lower_bound</span><span class="p">,</span> <span class="n">upper</span><span class="o">=</span><span class="n">upper_bound</span><span class="p">),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span>
+        <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">keep_sum_of_weights</span><span class="p">:</span>
         <span class="n">trimmed_mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">weights</span><span class="p">))</span>
@@ -408,17 +443,12 @@
 
     <span class="k">if</span> <span class="n">target_sum_weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">target_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">target_sum_weights</span><span class="p">)</span>
-        <span class="c1"># pyrefly: ignore [missing-attribute]</span>
         <span class="n">current_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">current_total</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot normalise weights because their sum is zero."</span><span class="p">)</span>
         <span class="n">weights</span> <span class="o">=</span> <span class="n">_rescale_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">current_total</span><span class="p">,</span> <span class="n">target_total</span><span class="p">)</span>
 
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">original_name</span><span class="p">)</span>
-
-    <span class="c1"># pyrefly: ignore [bad-return]</span>
-    <span class="k">return</span> <span class="n">weights</span></div>
+    <span class="k">return</span> <span class="n">weights</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">original_name</span><span class="p">)</span></div>
 
 
 
@@ -435,6 +465,18 @@
     <span class="n">restored</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">weights</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
     <span class="n">restored</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">supported</span><span class="p">]</span> <span class="o">=</span> <span class="n">trimmed</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
     <span class="k">return</span> <span class="n">restored</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_trim_propensity_weights</span><span class="p">(</span>
+    <span class="n">weights</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">supported</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Any</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Keep zero design weights at zero when trimming propensity weights."""</span>
+    <span class="k">if</span> <span class="n">options</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight_trimming_percentile"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_trim_weights_on_support</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">supported</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
+    <span class="c1"># The mean-ratio cap uses the full sample mean, including zero weights.</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">supported</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">supported</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">trim_weights</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_check_single_trimming_option</span><span class="p">(</span>
@@ -463,6 +505,50 @@
             <span class="s2">"weight_trimming_mean_ratio=None to winsorize with "</span>
             <span class="s2">"weight_trimming_percentile."</span>
         <span class="p">)</span>
+
+
+<span class="n">_CELL_MISSING_LABEL</span> <span class="o">=</span> <span class="s2">"__NaN__"</span>
+<span class="n">_CELL_LITERAL_PREFIX</span> <span class="o">=</span> <span class="s2">"__balance_cell_literal__"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_escape_cell_literal</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reserve a label for missing cells while keeping literal labels distinct."""</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span>
+        <span class="n">value</span> <span class="o">==</span> <span class="n">_CELL_MISSING_LABEL</span> <span class="ow">or</span> <span class="n">value</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_CELL_LITERAL_PREFIX</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">return</span> <span class="n">_CELL_LITERAL_PREFIX</span> <span class="o">+</span> <span class="n">value</span>
+    <span class="k">return</span> <span class="n">value</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_reject_ambiguous_legacy_cells</span><span class="p">(</span>
+    <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">is_transfer</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject rows that an older artifact's missing-cell label cannot identify.</span>
+
+<span class="sd">    Older artifacts store missing values and the literal ``"__NaN__"`` in one</span>
+<span class="sd">    cell. Missing values still map to that cell, as they did when the model was</span>
+<span class="sd">    fitted. New data with the literal label is rejected, and so is in-place</span>
+<span class="sd">    replay of data that held both kinds of value.</span>
+<span class="sd">    """</span>
+    <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">columns</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="n">column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">sample_has_literal</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="n">_CELL_MISSING_LABEL</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">())</span>
+        <span class="k">if</span> <span class="n">is_transfer</span><span class="p">:</span>
+            <span class="n">ambiguous</span> <span class="o">=</span> <span class="n">sample_has_literal</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">ambiguous</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">sample_has_literal</span> <span class="ow">or</span> <span class="n">target</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="n">_CELL_MISSING_LABEL</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()</span>
+            <span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="ow">or</span> <span class="n">target</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">any</span><span class="p">())</span>
+        <span class="k">if</span> <span class="n">ambiguous</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Legacy weighting model has ambiguous missing-cell labels for "</span>
+                <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">'. Re-fit to distinguish missing values from "</span>
+                <span class="sa">f</span><span class="s2">"the literal '</span><span class="si">{</span><span class="n">_CELL_MISSING_LABEL</span><span class="si">}</span><span class="s2">'."</span>
+            <span class="p">)</span>
 
 
 <div class="viewcode-block" id="default_transformations">
@@ -510,7 +596,7 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_concat_for_transformations</span><span class="p">(</span><span class="n">dfs</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Combine frames by position, boxing integer columns only when promotion is lossy."""</span>
-    <span class="n">combined</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">dfs</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">_concat_rows</span><span class="p">(</span><span class="n">dfs</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">combined</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">is_unique</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">combined</span>
     <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="n">combined</span><span class="o">.</span><span class="n">dtypes</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -544,19 +630,17 @@
     <span class="n">transformations</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">drop</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Apply the transformations specified in transformations to all of the dfs</span>
-<span class="sd">        - if a column specified in `transformations` does not exist in the dataframes,</span>
-<span class="sd">        it is added</span>
-<span class="sd">        - if a column is not specified in `transformations`, it is dropped,</span>
-<span class="sd">        unless drop==False</span>
-<span class="sd">        - the dfs are concatenated together before transformations are applied,</span>
-<span class="sd">        so functions like `max` are relative to the column in all dfs. A column</span>
-<span class="sd">        is stored as object if numeric promotion would round its integer values.</span>
-<span class="sd">        - Cannot transform the same variable twice, or add a variable and then transform it</span>
-<span class="sd">        (i.e. the definition of the added variable should include the transformation)</span>
-<span class="sd">        - if you get a cryptic error about mismatched data types, make sure your</span>
-<span class="sd">        transformations are not being treated as additions because of missing</span>
-<span class="sd">        columns (use `_set_warnings("DEBUG")` to check)</span>
+<span class="w">    </span><span class="sd">"""Apply the specified transformations to all input DataFrames.</span>
+
+<span class="sd">    - A column specified in ``transformations`` is added if it is absent from the inputs.</span>
+<span class="sd">    - Columns outside ``transformations`` are dropped unless ``drop=False``.</span>
+<span class="sd">    - DataFrames are concatenated first, so functions such as ``max`` operate on</span>
+<span class="sd">      values from all inputs. Columns use object dtype when numeric promotion</span>
+<span class="sd">      would round their integer values.</span>
+<span class="sd">    - Each variable can be transformed once. To transform a new variable,</span>
+<span class="sd">      include the transformation in its definition.</span>
+<span class="sd">    - If data types mismatch, use ``_set_warnings("DEBUG")`` to check whether</span>
+<span class="sd">      missing input columns caused transformations to be treated as additions.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (Tuple[pd.DataFrame, ...]): The DataFrames on which to operate</span>
@@ -575,7 +659,7 @@
 <span class="sd">        Tuple[pd.DataFrame, ...]: tuple of pd.DataFrames</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            from balance.adjustment import apply_transformations</span>
 <span class="sd">            import pandas as pd</span>
@@ -586,10 +670,10 @@
 <span class="sd">                {'d': lambda x: x*2, 'f': lambda x: x.d+x.e}</span>
 <span class="sd">            )</span>
 
-<span class="sd">                # (   f  d</span>
-<span class="sd">                #  0  5  2</span>
-<span class="sd">                #  1  7  4</span>
-<span class="sd">                #  2  9  6,)</span>
+<span class="sd">            # (   f  d</span>
+<span class="sd">            #  0  5  2</span>
+<span class="sd">            #  1  7  4</span>
+<span class="sd">            #  2  9  6,)</span>
 
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dfs</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">):</span>

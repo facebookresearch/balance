@@ -47,23 +47,18 @@
 <dl class="py function">
 <dt class="sig sig-object py" id="balance.adjustment.apply_transformations">
 <span class="sig-prename descclassname"><span class="pre">balance.adjustment.</span></span><span class="sig-name descname"><span class="pre">apply_transformations</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dfs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">DataFrame</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">transformations</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Callable</span><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">drop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">DataFrame</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="_modules/balance/adjustment.html#apply_transformations"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.adjustment.apply_transformations" title="Link to this definition">¶</a></dt>
-<dd><dl>
-<dt>Apply the transformations specified in transformations to all of the dfs</dt><dd><ul class="simple">
-<li><p>if a column specified in <cite>transformations</cite> does not exist in the dataframes,</p></li>
+<dd><p>Apply the specified transformations to all input DataFrames.</p>
+<ul class="simple">
+<li><p>A column specified in <code class="docutils literal notranslate"><span class="pre">transformations</span></code> is added if it is absent from the inputs.</p></li>
+<li><p>Columns outside <code class="docutils literal notranslate"><span class="pre">transformations</span></code> are dropped unless <code class="docutils literal notranslate"><span class="pre">drop=False</span></code>.</p></li>
+<li><p>DataFrames are concatenated first, so functions such as <code class="docutils literal notranslate"><span class="pre">max</span></code> operate on
+values from all inputs. Columns use object dtype when numeric promotion
+would round their integer values.</p></li>
+<li><p>Each variable can be transformed once. To transform a new variable,
+include the transformation in its definition.</p></li>
+<li><p>If data types mismatch, use <code class="docutils literal notranslate"><span class="pre">_set_warnings(&quot;DEBUG&quot;)</span></code> to check whether
+missing input columns caused transformations to be treated as additions.</p></li>
 </ul>
-<p>it is added
-- if a column is not specified in <cite>transformations</cite>, it is dropped,
-unless drop==False
-- the dfs are concatenated together before transformations are applied,
-so functions like <cite>max</cite> are relative to the column in all dfs. A column
-is stored as object if numeric promotion would round its integer values.
-- Cannot transform the same variable twice, or add a variable and then transform it
-(i.e. the definition of the added variable should include the transformation)
-- if you get a cryptic error about mismatched data types, make sure your
-transformations are not being treated as additions because of missing
-columns (use <cite>_set_warnings(“DEBUG”)</cite> to check)</p>
-</dd>
-</dl>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -87,25 +82,22 @@ not specified in <cite>transformations</cite>. Defaults to True.</p></li>
 <dd class="field-even"><p>Tuple[pd.DataFrame, …]</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.adjustment import apply_transformations
-import pandas as pd
-import numpy as np</p>
-<dl class="simple">
-<dt>apply_transformations(</dt><dd><p>(pd.DataFrame({‘d’: [1, 2, 3], ‘e’: [4, 5, 6]}),),
-{‘d’: lambda x: x*2, ‘f’: lambda x: x.d+x.e}</p>
-</dd>
-</dl>
-<p>)</p>
-<blockquote>
-<div><p># (   f  d
-#  0  5  2
-#  1  7  4
-#  2  9  6,)</p>
-</div></blockquote>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.adjustment</span><span class="w"> </span><span class="kn">import</span> <span class="n">apply_transformations</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="n">apply_transformations</span><span class="p">(</span>
+    <span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s1">'d'</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="s1">'e'</span><span class="p">:</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]}),),</span>
+    <span class="p">{</span><span class="s1">'d'</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'f'</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">d</span><span class="o">+</span><span class="n">x</span><span class="o">.</span><span class="n">e</span><span class="p">}</span>
+<span class="p">)</span>
+
+<span class="c1"># (   f  d</span>
+<span class="c1">#  0  5  2</span>
+<span class="c1">#  1  7  4</span>
+<span class="c1">#  2  9  6,)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -152,16 +144,14 @@ When specified, extreme weights are replaced with less extreme values using
 percentile clipping. By default, winsorization affects both tails of the
 distribution symmetrically, unlike mean ratio trimming which only clips from
 above.</p>
-<p>Behavior:
-- Single value (e.g., 0.1): Winsorizes below 10th AND above 90th percentile
-- Tuple (lower, upper): Winsorizes independently on each side</p>
-<blockquote>
-<div><ul class="simple">
-<li><p>(0.1, 0): Only winsorizes below 10th percentile</p></li>
-<li><p>(0, 0.1): Only winsorizes above 90th percentile</p></li>
-<li><p>(0.01, 0.05): Winsorizes below 1st AND above 95th percentile</p></li>
+<p>Behavior:</p>
+<ul class="simple">
+<li><p>A single value of 0.1 winsorizes below the 10th and above the 90th percentile.</p></li>
+<li><p>A tuple specifies the lower and upper tails independently.</p></li>
+<li><p>The tuple <code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0)</span></code> winsorizes only below the 10th percentile.</p></li>
+<li><p>The tuple <code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">0.1)</span></code> winsorizes only above the 90th percentile.</p></li>
+<li><p>The tuple <code class="docutils literal notranslate"><span class="pre">(0.01,</span> <span class="pre">0.05)</span></code> winsorizes below the 1st and above the 95th percentile.</p></li>
 </ul>
-</div></blockquote>
 <p>Important implementation detail: Percentile limits are automatically adjusted
 upward slightly (via _validate_limit) to ensure at least one value gets
 winsorized at boundary percentiles. This prevents edge cases where discrete
@@ -179,14 +169,10 @@ Arrays and sequences will be converted to pd.Series internally.</p></li>
 <li><p><strong>weight_trimming_mean_ratio</strong> (<em>float</em><em> | </em><em>int</em><em> | </em><em>None</em><em>, </em><em>optional</em>) – Ratio for upper bound
 clipping as mean(weights) * ratio. Mutually exclusive with
 weight_trimming_percentile. Defaults to None.</p></li>
-<li><p><strong>weight_trimming_percentile</strong> (<em>float</em><em> | </em><em>tuple</em><em>[</em><em>float</em><em>, </em><em>float</em><em>] </em><em>| </em><em>None</em><em>, </em><em>optional</em>) – <p>Percentile limits for winsorization. Value(s) must be between 0 and 1.
-- Single float: Symmetric winsorization on both tails
-- tuple[float, float]: (lower_percentile, upper_percentile) for</p>
-<blockquote>
-<div><p>independent control of each tail</p>
-</div></blockquote>
-<p>Mutually exclusive with weight_trimming_mean_ratio. Defaults to None.</p>
-</p></li>
+<li><p><strong>weight_trimming_percentile</strong> (<em>float</em><em> | </em><em>tuple</em><em>[</em><em>float</em><em>, </em><em>float</em><em>] </em><em>| </em><em>None</em><em>, </em><em>optional</em>) – Percentile limits for winsorization. Value(s) must be between 0 and 1.
+A single float applies symmetrically to both tails. A tuple
+<code class="docutils literal notranslate"><span class="pre">(lower_percentile,</span> <span class="pre">upper_percentile)</span></code> controls each tail independently.
+Mutually exclusive with weight_trimming_mean_ratio. Defaults to None.</p></li>
 <li><p><strong>verbose</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to log details about the trimming process.
 Defaults to False.</p></li>
 <li><p><strong>keep_sum_of_weights</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to rescale weights after trimming
@@ -212,31 +198,26 @@ target. <code class="docutils literal notranslate"><span class="pre">None</span>
 <dd class="field-even"><p>pd.Series (of type float64)</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.adjustment import trim_weights
-weights = pd.Series(range(1, 101))
-symmetric = trim_weights(</p>
-<blockquote>
-<div><p>weights,
-weight_trimming_percentile=0.01,
-keep_sum_of_weights=False,</p>
-</div></blockquote>
-<p>)
-symmetric.equals(pd.Series(range(1, 101)).clip(3, 98).astype(float))
-# True
-upper = trim_weights(</p>
-<blockquote>
-<div><p>weights,
-weight_trimming_percentile=(0.0, 0.05),
-keep_sum_of_weights=False,</p>
-</div></blockquote>
-<p>)
-upper.equals(pd.Series(range(1, 101)).clip(upper=94).astype(float))
-# True</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.adjustment</span><span class="w"> </span><span class="kn">import</span> <span class="n">trim_weights</span>
+<span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">101</span><span class="p">))</span>
+<span class="n">symmetric</span> <span class="o">=</span> <span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">weights</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
+    <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">symmetric</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">101</span><span class="p">))</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">98</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">))</span>
+<span class="c1"># True</span>
+<span class="n">upper</span> <span class="o">=</span> <span class="n">trim_weights</span><span class="p">(</span>
+    <span class="n">weights</span><span class="p">,</span>
+    <span class="n">weight_trimming_percentile</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">),</span>
+    <span class="n">keep_sum_of_weights</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">upper</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">101</span><span class="p">))</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">upper</span><span class="o">=</span><span class="mi">94</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">))</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </section>

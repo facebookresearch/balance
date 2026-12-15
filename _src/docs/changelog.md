@@ -15,6 +15,13 @@ hide_title: true
 - **Added support for Python 3.15.** CI tests it on Linux, macOS, and Windows.
   The optional `did` extra uses diff-diff 4.x on Python 3.15.
 
+## Breaking Changes
+
+- **An explicit classifier needs an outcome coded 0/1 or boolean.**
+  Outcomes such as 1/2 or 0/1/2 now raise an error. Before, the model
+  returned the most likely class as if it were the average, which biased
+  estimates. Recode a two-level outcome as 0/1, or use a regressor.
+
 ## New Features
 
 - **The CLI can choose which strings count as missing.** By default, the CLI
@@ -70,6 +77,78 @@ hide_title: true
 
 - **Q–Q plots use the current axes when given only a target,** and a
   plot with no datasets raises a descriptive error.
+
+- **Raking normalizes each margin over the categories present in the
+  sample.** Target-only categories used to leave margins with different
+  totals and could stop the fit before it matched the supported margins.
+  Raking also uses the covariates returned by transformations, including one
+  named `weight`.
+
+- **Rake and poststratification replay keep finite weights at extreme
+  scales.** Replay reconstructs the fitted weights even when an intermediate
+  cell ratio overflows or underflows. Poststratification also tracks rows
+  that transformations make missing. Both methods keep a literal `__NaN__`
+  value in its own cell, separate from missing values. Models saved by
+  earlier releases still transfer to new data with missing values; new data
+  that contains the literal text `__NaN__` needs a new fit, because those
+  models stored it together with missing values.
+
+- **IPW and CBPS keep zero design weights at zero during percentile
+  trimming,** both when fitting and when predicting. With `max_de`, IPW raises
+  a clear error when no candidate model meets the design-effect limit, and it
+  keeps the original input columns for replaying transformations. CBPS checks
+  candidate feasibility against the limit and the solver's tolerance, and
+  rejects `max_de` values below 1.
+
+- **Frames keep variable names, predictions and shared targets intact.**
+  Comparisons across linked samples keep variables named `source` or `index`,
+  including the row that shows the change after adjustment. Sample frames
+  accept nullable decimal weights (`Float32`, `Float64`), and summary
+  statistics accept nullable integer weights. A row filter that removes no
+  responders keeps the fitted outcome model. When predicting for both
+  responders and target, both sets of predictions are computed before either
+  is saved, and saving predictions scored on another frame requires the same
+  unit IDs in the same order. Applying a fitted weighting model keeps the
+  frame's original unadjusted weights and leaves the frame unchanged if
+  scoring fails. When the responders and the target are the same frame,
+  changing responder weights, saving responder predictions, and fitting or
+  transferring an outcome model leave the target unchanged. Trimming a frame
+  without a target gives the same result whether it returns a copy or changes
+  the frame in place.
+
+- **Covariate checks keep a literal `_NA` separate from missing values.**
+  KLD, EMD, CVMD, KS and `summary()` no longer fail with "Can't add NA
+  indicator" when a covariate holds both the text `_NA` and missing values.
+
+- **Outcome models accept non-string outcome names.** A name such as `7`
+  is stored as `"7"`; a learner map may use either form, and names must stay
+  unique after this conversion. Fitting, prediction, AIPW and bootstrap
+  intervals work with these names, including AIPW when the model covers only
+  some of a frame's outcomes. Very small but unequal fit weights are no longer
+  treated as equal.
+
+- **Numerical change:** **Cross-fitted AIPW handles more data.** Folds are
+  formed among the rows the formula keeps, so estimates change when a formula
+  drops responder rows. Categories seen only in responders with some missing
+  outcomes are allowed, and averaging fold predictions no longer overflows.
+  With native-categorical learners (the default on scikit-learn 1.4 or
+  later), cross-fitting and bootstrap intervals no longer fail when a fold or
+  resample has no missing values in a covariate that is missing elsewhere.
+  Outcome models also keep a literal `_NA` category separate from missing
+  values; native models still treat unfamiliar categories as missing.
+
+- **The CLI rejects a shared file for weights and diagnostics.** It
+  checks before weighting starts and again before writing diagnostics, so the
+  weights are never overwritten, even when two names point to the same file
+  (a link, a relative path, or a name that differs only by case on macOS or
+  Windows). Streams such as `/dev/stdout` and `/dev/null` can still receive
+  both outputs.
+
+- **Diff-diff fits work with diff-diff 3.3 through 4.x.** DiD, static
+  TWFE and 2x2x2 TripleDifference pass the 0/1 post column under the name the
+  installed release accepts (`time` in older releases, `post` in newer ones).
+  The history filter keeps columns named in estimator-specific fit arguments,
+  such as a TripleDifference `partition` column, and formula covariates.
 
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
@@ -281,6 +360,26 @@ hide_title: true
   method. Parsing is unchanged.
 
 ## CI & Packaging
+
+- **Interrupting the documentation build stops a running tutorial notebook
+  and its kernel.** Before, the build waited for the notebook to finish, so a
+  stuck notebook left the pages half-updated and the build locked. Now it
+  stops the notebook and its kernel, kills them if they are still running
+  after 3 seconds, and then restores the pages and removes the lock. The
+  kernel's connection file no longer stays behind in the temporary directory.
+
+- **The documentation build runs notebook kernels over local IPC when
+  ZeroMQ supports it and the socket path fits;** otherwise it uses TCP. Each
+  build uses a private socket directory and removes it during cleanup,
+  including after an interrupt. The API quickstart and BRFSS tutorials load
+  plotly so their interactive charts appear in the HTML export, and static
+  chart images in exported tutorials carry text descriptions. The API
+  reference build fails on Sphinx warnings and publishes only the rendered
+  HTML, and the website installs its dependencies from the checked-in
+  lockfile. Tutorial notebooks use explicit ID and weight columns, the
+  quickstart, new API, ASCII plots and BRFSS tutorials no longer hide
+  warnings, and tutorial CI treats `UserWarning` and `FutureWarning` as
+  errors.
 
 - **Package builds use SPDX license metadata** and include both license files.
 - **Documentation builds restore the original source pages** on success or failure.

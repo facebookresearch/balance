@@ -64,18 +64,15 @@ and rows containing the category labels according to their proportions.
 An additional “id” column is added with integer values as row identifiers.</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.weighting_methods.rake import prepare_marginal_dist_for_raking
-df = prepare_marginal_dist_for_raking(</p>
-<blockquote>
-<div><p>{“A”: {“a”: 0.5, “b”: 0.5}, “B”: {“x”: 0.2, “y”: 0.8}}</p>
-</div></blockquote>
-<p>)
-df.columns.tolist()
-# [‘A’, ‘B’, ‘id’]</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods.rake</span><span class="w"> </span><span class="kn">import</span> <span class="n">prepare_marginal_dist_for_raking</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">prepare_marginal_dist_for_raking</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"A"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">},</span> <span class="s2">"B"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"x"</span><span class="p">:</span> <span class="mf">0.2</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">:</span> <span class="mf">0.8</span><span class="p">}}</span>
+<span class="p">)</span>
+<span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<span class="c1"># ['A', 'B', 'id']</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -84,72 +81,65 @@ df.columns.tolist()
 <dd><p>Perform raking (using the iterative proportional fitting algorithm).
 See: <a class="reference external" href="https://en.wikipedia.org/wiki/Iterative_proportional_fitting">https://en.wikipedia.org/wiki/Iterative_proportional_fitting</a></p>
 <p>Returns weights normalised to sum of target weights</p>
-<p>Arguments:
-sample_df — (pandas dataframe) a dataframe representing the sample.
-sample_weights — (pandas series) design weights for sample.
-target_df —  (pandas dataframe or None) a dataframe representing the target.</p>
-<blockquote>
-<div><p>Required together with target_weights, unless target_margins
-is provided instead, in which case pass None.</p>
-</div></blockquote>
-<dl class="simple">
-<dt>target_weights — (pandas series or None) design weights for target.</dt><dd><p>Required together with target_df, unless target_margins
-is provided instead, in which case pass None.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>sample_df</strong> (<em>pd.DataFrame</em>) – DataFrame representing the sample.</p></li>
+<li><p><strong>sample_weights</strong> (<em>pd.Series</em>) – Design weights for the sample.</p></li>
+<li><p><strong>target_df</strong> (<em>pd.DataFrame</em><em> or </em><em>None</em>) – DataFrame representing the target.
+Required with <code class="docutils literal notranslate"><span class="pre">target_weights</span></code> unless <code class="docutils literal notranslate"><span class="pre">target_margins</span></code> is provided.</p></li>
+<li><p><strong>target_weights</strong> (<em>pd.Series</em><em> or </em><em>None</em>) – Design weights for the target.
+Required with <code class="docutils literal notranslate"><span class="pre">target_df</span></code> unless <code class="docutils literal notranslate"><span class="pre">target_margins</span></code> is provided.</p></li>
+<li><p><strong>target_margins</strong> (<em>mapping</em><em>, </em><em>optional</em>) – Known target marginal totals by variable
+and category. Each inner mapping assigns non-negative weights to
+categories, and each variable must sum to the same positive total.
+Pass <code class="docutils literal notranslate"><span class="pre">target_df=None</span></code> and <code class="docutils literal notranslate"><span class="pre">target_weights=None</span></code> to realize these
+margins into a synthetic target frame. Keyword-only.</p></li>
+<li><p><strong>target_margins_max_length</strong> (<em>int</em><em>, </em><em>optional</em>) – Maximum number of synthetic
+target rows, including zero-weight rows for explicit zero-total
+categories. Keyword-only.</p></li>
+<li><p><strong>variables</strong> (<em>list</em><em> of </em><em>str</em><em> or </em><em>None</em>) – Model variables. The default uses all
+variables common to the sample and target.</p></li>
+<li><p><strong>transformations</strong> (<em>dict</em><em>, </em><em>str</em><em>, or </em><em>None</em>) – Transformations applied before
+fitting. Defaults to <code class="docutils literal notranslate"><span class="pre">&quot;default&quot;</span></code>. See
+<a class="reference internal" href="balance.adjustment.html#balance.adjustment.apply_transformations" title="balance.adjustment.apply_transformations"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.apply_transformations()</span></code></a>.</p></li>
+<li><p><strong>na_action</strong> (<em>str</em>) – Missing-value handling after transformation.
+The default <code class="docutils literal notranslate"><span class="pre">&quot;add_indicator&quot;</span></code> groups missing values using the
+<code class="docutils literal notranslate"><span class="pre">&quot;__NaN__&quot;</span></code> label. Use <code class="docutils literal notranslate"><span class="pre">&quot;drop&quot;</span></code> to omit rows with any missing
+weighting variable from the sample and target.</p></li>
+<li><p><strong>max_iteration</strong> (<em>int</em>) – Maximum number of iterative proportional fitting steps.</p></li>
+<li><p><strong>convergence_rate</strong> (<em>float</em>) – Maximum proportional marginal deviation
+that qualifies as convergence.</p></li>
+<li><p><strong>rate_tolerance</strong> (<em>float</em>) – Stop when the change in convergence rate falls
+within this tolerance. If the final rate exceeds
+<code class="docutils literal notranslate"><span class="pre">convergence_rate</span></code>, <code class="docutils literal notranslate"><span class="pre">converged</span></code> is 0 and a warning is logged.</p></li>
+<li><p><strong>weight_trimming_mean_ratio</strong> (<em>float</em><em> or </em><em>int</em><em>, </em><em>optional</em>) – Upper bound as a
+multiple of the mean weight. See <a class="reference internal" href="balance.adjustment.html#balance.adjustment.trim_weights" title="balance.adjustment.trim_weights"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.trim_weights()</span></code></a>.</p></li>
+<li><p><strong>weight_trimming_percentile</strong> (<em>float</em><em> or </em><em>tuple</em><em>, </em><em>optional</em>) – Percentile
+limits for winsorization. See <a class="reference internal" href="balance.adjustment.html#balance.adjustment.trim_weights" title="balance.adjustment.trim_weights"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.trim_weights()</span></code></a>.</p></li>
+<li><p><strong>keep_sum_of_weights</strong> (<em>bool</em><em>, </em><em>optional</em>) – Preserve total weight during
+trimming before rescaling to the target total. Defaults to True.</p></li>
+<li><p><strong>store_fit_metadata</strong> (<em>bool</em><em>, </em><em>optional</em>) – Persist fit-time artifacts for
+<a class="reference internal" href="balance.balance_frame.html#balance.balance_frame.BalanceFrame.predict_weights" title="balance.balance_frame.BalanceFrame.predict_weights"><code class="xref py py-meth docutils literal notranslate"><span class="pre">balance.balance_frame.BalanceFrame.predict_weights()</span></code></a>.
+Keyword-only. Defaults to False.</p></li>
+</ul>
 </dd>
-<dt>target_margins — (mapping, optional, keyword-only) known target marginal</dt><dd><p>totals by variable and category. Each inner dictionary
-maps category labels to non-negative target weights,
-and every variable must sum to the same positive total.
-Pass <code class="docutils literal notranslate"><span class="pre">target_df=None</span></code> and <code class="docutils literal notranslate"><span class="pre">target_weights=None</span></code>;
-the margins are realized into a synthetic target frame.</p>
-</dd>
-<dt>target_margins_max_length — (int, optional, keyword-only) maximum number</dt><dd><p>of synthetic target rows, including zero-weight
-rows retaining explicit zero-total categories.</p>
-</dd>
-<dt>variables —  (list of strings) list of variables to include in the model.</dt><dd><p>If None all joint variables of sample_df and target_df are used.</p>
-</dd>
-<dt>transformations — (dict) what transformations to apply to data before fitting the model.</dt><dd><p>Default is “default” (see apply_transformations function).</p>
-</dd>
-<dt>na_action — (string) what to do with NAs. Default is “add_indicator”, which adds NaN as a</dt><dd><p>group (called “__NaN__”) for each weighting variable (post-transformation);
-“drop” removes rows with any missing values on any variable from both sample
-and target.</p>
-</dd>
-</dl>
-<p>max_iteration — (int) maximum number of iterations for iterative proportional fitting algorithm
-convergence_rate — (float) convergence criteria; the maximum difference in proportions between</p>
-<blockquote>
-<div><p>sample and target marginal distribution on any covariate in order
-for algorithm to converge.</p>
-</div></blockquote>
-<dl class="simple">
-<dt>rate_tolerance — (float) stopping criterion; if the convergence rate does not move more</dt><dd><p>than this amount, the algorithm stops. It is reported as
-converged only if the final convergence rate is at most
-<code class="docutils literal notranslate"><span class="pre">convergence_rate</span></code>; otherwise <code class="docutils literal notranslate"><span class="pre">converged</span></code> is 0 and a
-warning is logged.</p>
-</dd>
-<dt>weight_trimming_mean_ratio — (float, int, optional) upper bound for weights expressed as a</dt><dd><p>multiple of the mean weight. Delegated to
-<a class="reference internal" href="balance.adjustment.html#balance.adjustment.trim_weights" title="balance.adjustment.trim_weights"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.trim_weights()</span></code></a>.</p>
-</dd>
-<dt>weight_trimming_percentile — (float or (lower, upper) tuple, optional) percentile limit(s) for winsorisation.</dt><dd><p>Delegated to <a class="reference internal" href="balance.adjustment.html#balance.adjustment.trim_weights" title="balance.adjustment.trim_weights"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.adjustment.trim_weights()</span></code></a>.</p>
-</dd>
-<dt>keep_sum_of_weights — (bool, optional) preserve the sum of weights during trimming before</dt><dd><p>rescaling to the target total. Defaults to True.</p>
-</dd>
-<dt>store_fit_metadata — (bool, optional, keyword-only)</dt><dd><p>when True, persist fit-time artifacts in
-<code class="docutils literal notranslate"><span class="pre">model</span></code> for <cite>BalanceFrame.predict_weights()</cite>
-replay/transfer workflows. Defaults to False.</p>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><dl class="simple">
+<dt>The <code class="docutils literal notranslate"><span class="pre">weight</span></code> entry contains the sample weights. The <code class="docutils literal notranslate"><span class="pre">model</span></code></dt><dd><p>entry contains an <code class="docutils literal notranslate"><span class="pre">iterations</span></code> DataFrame with iteration numbers
+and convergence rates, plus a <code class="docutils literal notranslate"><span class="pre">converged</span></code> flag of 0 for failure
+or 1 for success. With <code class="docutils literal notranslate"><span class="pre">store_fit_metadata=True</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code> also
+contains the artifacts needed to reconstruct the weights.</p>
 </dd>
 </dl>
-<p>Returns:
-A dictionary including:
-“weight” — The weights for the sample.
-“model” — parameters of the model: iterations (dataframe with iteration numbers and</p>
-<blockquote>
-<div><p>convergence rate information at all steps), converged (Flag with the output
-status: 0 for failure and 1 for success).
-When <code class="docutils literal notranslate"><span class="pre">store_fit_metadata=True</span></code> it also includes fit-time
-artifacts for <code class="docutils literal notranslate"><span class="pre">BalanceFrame.predict_weights()</span></code> reconstruction.</p>
-</div></blockquote>
-<p>Notes:
-When exactly one adjustment variable is selected (either explicitly via
+</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict</p>
+</dd>
+</dl>
+<p class="rubric">Notes</p>
+<p>When exactly one adjustment variable is selected (either explicitly via
 <code class="docutils literal notranslate"><span class="pre">variables=[...]</span></code> or implicitly because only one common variable exists),
 this function delegates to <a class="reference internal" href="balance.weighting_methods.poststratify.html#balance.weighting_methods.poststratify.poststratify" title="balance.weighting_methods.poststratify.poststratify"><code class="xref py py-func docutils literal notranslate"><span class="pre">balance.weighting_methods.poststratify.poststratify()</span></code></a>.
 In that fallback path, the returned model metadata records
@@ -172,49 +162,41 @@ scoring (<code class="docutils literal notranslate"><span class="pre">predict_we
 replayable, and raises for known unreplayable cases — currently
 <code class="docutils literal notranslate"><span class="pre">transformations='default'</span></code> and explicit dicts containing the known
 data-dependent helpers (<code class="docutils literal notranslate"><span class="pre">quantize</span></code>, <code class="docutils literal notranslate"><span class="pre">fct_lump</span></code>).</p>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.weighting_methods.rake import rake
-sample_df = pd.DataFrame({“x”: [“a”, “b”]})
-target_df = pd.DataFrame({“x”: [“a”, “b”]})
-sample_weights = pd.Series([1.0, 1.0])
-target_weights = pd.Series([1.0, 1.0])
-result = rake(sample_df, sample_weights, target_df, target_weights, variables=[“x”])
-result[“weight”].tolist()
-# [1.0, 1.0]</p>
-<p># The same API can fit from known marginal target totals without a
-# row-level target frame. All variables in target_margins must sum to
-# the same total target weight.
-sample_df = pd.DataFrame(</p>
-<blockquote>
-<div><dl class="simple">
-<dt>{</dt><dd><p>“gender”: [“Female”, “Male”, “Male”, “Female”],
-“age_group”: [“18-24”, “18-24”, “25-34”, “45+”],</p>
-</dd>
-</dl>
-<p>}</p>
-</div></blockquote>
-<p>)
-sample_weights = pd.Series([1.0, 1.0, 1.0, 1.0])
-result = rake(</p>
-<blockquote>
-<div><p>sample_df,
-sample_weights,
-target_df=None,
-target_weights=None,
-target_margins={</p>
-<blockquote>
-<div><p>“gender”: {“Female”: 60.0, “Male”: 40.0},
-“age_group”: {“18-24”: 50.0, “25-34”: 25.0, “45+”: 25.0},</p>
-</div></blockquote>
-<p>},</p>
-</div></blockquote>
-<p>)
-round(float(result[“weight”].sum()), 6)
-# 100.0</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.weighting_methods.rake</span><span class="w"> </span><span class="kn">import</span> <span class="n">rake</span>
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]})</span>
+<span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]})</span>
+<span class="n">sample_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<span class="n">target_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">rake</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">sample_weights</span><span class="p">,</span> <span class="n">target_df</span><span class="p">,</span> <span class="n">target_weights</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span><span class="p">[</span><span class="s2">"x"</span><span class="p">])</span>
+<span class="n">result</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<span class="c1"># [1.0, 1.0]</span>
+
+<span class="c1"># The same API can fit from known marginal target totals without a</span>
+<span class="c1"># row-level target frame. All variables in target_margins must sum to</span>
+<span class="c1"># the same total target weight.</span>
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">"gender"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"Female"</span><span class="p">,</span> <span class="s2">"Male"</span><span class="p">,</span> <span class="s2">"Male"</span><span class="p">,</span> <span class="s2">"Female"</span><span class="p">],</span>
+        <span class="s2">"age_group"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"18-24"</span><span class="p">,</span> <span class="s2">"18-24"</span><span class="p">,</span> <span class="s2">"25-34"</span><span class="p">,</span> <span class="s2">"45+"</span><span class="p">],</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+<span class="n">sample_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">rake</span><span class="p">(</span>
+    <span class="n">sample_df</span><span class="p">,</span>
+    <span class="n">sample_weights</span><span class="p">,</span>
+    <span class="n">target_df</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">target_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">target_margins</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">"gender"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"Female"</span><span class="p">:</span> <span class="mf">60.0</span><span class="p">,</span> <span class="s2">"Male"</span><span class="p">:</span> <span class="mf">40.0</span><span class="p">},</span>
+        <span class="s2">"age_group"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"18-24"</span><span class="p">:</span> <span class="mf">50.0</span><span class="p">,</span> <span class="s2">"25-34"</span><span class="p">:</span> <span class="mf">25.0</span><span class="p">,</span> <span class="s2">"45+"</span><span class="p">:</span> <span class="mf">25.0</span><span class="p">},</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+<span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span> <span class="mi">6</span><span class="p">)</span>
+<span class="c1"># 100.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </section>
