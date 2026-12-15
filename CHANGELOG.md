@@ -61,6 +61,28 @@
 - **Q–Q plots use the current axes when given only a target,** and a
   plot with no datasets raises a descriptive error.
 
+- **Raking normalizes each margin over the categories present in the
+  sample.** Target-only categories used to leave margins with different
+  totals and could stop the fit before it matched the supported margins.
+  Raking also uses the covariates returned by transformations, including one
+  named `weight`.
+
+- **Rake and poststratification replay keep finite weights at extreme
+  scales.** Replay reconstructs the fitted weights even when an intermediate
+  cell ratio overflows or underflows. Poststratification also tracks rows
+  that transformations make missing. Both methods keep a literal `__NaN__`
+  value in its own cell, separate from missing values. Models saved by
+  earlier releases still transfer to new data with missing values; new data
+  that contains the literal text `__NaN__` needs a new fit, because those
+  models stored it together with missing values.
+
+- **IPW and CBPS keep zero design weights at zero during percentile
+  trimming,** both when fitting and when predicting. With `max_de`, IPW raises
+  a clear error when no candidate model meets the design-effect limit, and it
+  keeps the original input columns for replaying transformations. CBPS checks
+  candidate feasibility against the limit and the solver's tolerance, and
+  rejects `max_de` values below 1.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column

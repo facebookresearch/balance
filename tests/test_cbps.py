@@ -1639,6 +1639,13 @@ class TestCbpsOptimizationConvergenceWithMocking(balance.testutil.BalanceTestCas
         target_weights = pd.Series([1.0] * 5)
         return sample_df, sample_weights, target_df, target_weights
 
+    def test_rejects_design_effect_cap_below_one(self) -> None:
+        inputs = self._create_simple_test_data()
+        for method in ("exact", "over"):
+            with self.subTest(method=method):
+                with self.assertRaisesRegex(ValueError, "max_de.*at least 1"):
+                    balance_cbps.cbps(*inputs, cbps_method=method, max_de=0.9)
+
     def test_exact_method_constraint_violation_exception(self) -> None:
         """Test line 726: Exception when exact method constraints can't be satisfied.
 
@@ -1655,7 +1662,7 @@ class TestCbpsOptimizationConvergenceWithMocking(balance.testutil.BalanceTestCas
             result = MagicMock()
             # Simulate constraint violation failure
             result.__getitem__ = lambda _, key: {
-                "success": np.bool_(False),
+                "success": False,
                 "message": "Did not converge to a solution satisfying the constraints",
                 "x": x0,
                 "fun": 100.0,
@@ -1690,6 +1697,53 @@ class TestCbpsOptimizationConvergenceWithMocking(balance.testutil.BalanceTestCas
                 str(context.exception).lower(),
                 msg="Expected exception about constraint violation",
             )
+
+    def test_exact_method_checks_constraint_with_nondefault_solver(self) -> None:
+        covariates = pd.DataFrame({"x": range(6)})
+        sample_weights = pd.Series([0.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+        target_weights = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+        with self.assertRaisesRegex(
+            ValueError, "no solution satisfying the constraints"
+        ):
+            cbps(
+                covariates,
+                sample_weights,
+                covariates,
+                target_weights,
+                transformations=None,
+                cbps_method="exact",
+                max_de=1.05,
+                opt_method="SLSQP",
+            )
+
+    def test_exact_method_accepts_nonconvergence_within_solver_tolerance(self) -> None:
+        sample, sample_weights, target, target_weights = self._create_simple_test_data()
+        sample_weights.iloc[0] = 0.0
+
+        def minimize(fun: Callable[..., Any], x0: Any, **kwargs: Any) -> Any:
+            if fun is balance_cbps.alpha_function:
+                return scipy.optimize.OptimizeResult(success=True, x=np.asarray(x0))
+            return scipy.optimize.OptimizeResult(
+                success=False,
+                message="Iteration limit reached",
+                x=np.zeros_like(x0),
+            )
+
+        with mock.patch("scipy.optimize.minimize", side_effect=minimize):
+            result = cbps(
+                sample,
+                sample_weights,
+                target,
+                target_weights,
+                transformations=None,
+                cbps_method="exact",
+                max_de=1.24995,
+                opt_method="SLSQP",
+                opt_opts={"ftol": 1e-4},
+            )
+        self.assertAlmostEqual(
+            design_effect(_assert_type(result["weight"], pd.Series)), 1.25
+        )
 
     def test_over_method_both_gmm_constraint_violation_exception(self) -> None:
         """Test line 778: Exception when over method both GMM optimizations fail with constraint violation.
@@ -1753,3 +1807,48 @@ class TestCbpsOptimizationConvergenceWithMocking(balance.testutil.BalanceTestCas
                 str(context.exception).lower(),
                 msg="Expected exception about constraint violation in over method",
             )
+
+    def test_over_method_prefers_feasible_gmm_fit_with_higher_loss(self) -> None:
+        from unittest.mock import patch
+
+        fit_count = 0
+        feasible_beta = None
+
+        def mock_minimize(
+            fun: Callable[..., Any], x0: Any, **kwargs: Any
+        ) -> dict[str, Any]:
+            nonlocal fit_count, feasible_beta
+            if fun is not balance_cbps.gmm_loss:
+                return {"success": True, "message": "Success", "x": np.asarray(x0)}
+            fit_count += 1
+            if fit_count == 1:
+                return {
+                    "success": False,
+                    "message": "Did not converge to a solution satisfying the constraints",
+                    "x": x0,
+                    "fun": 0.0,
+                }
+            feasible_beta = x0 + 0.01
+            return {
+                "success": True,
+                "message": "Success",
+                "x": feasible_beta,
+                "fun": 1.0,
+            }
+
+        with (
+            patch("scipy.optimize.minimize", side_effect=mock_minimize),
+            patch.object(
+                balance_cbps,
+                "_reverse_svd_and_centralization",
+                side_effect=lambda beta, *_: beta,
+            ),
+        ):
+            result = balance_cbps.cbps(
+                *self._create_simple_test_data(),
+                transformations=None,
+                cbps_method="over",
+            )
+
+        self.assertEqual(fit_count, 2)
+        np.testing.assert_array_equal(result["model"]["beta_optimal"], feasible_beta)

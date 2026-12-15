@@ -12,11 +12,14 @@ from __future__ import (
     unicode_literals,
 )
 
+import warnings
+
 import balance
 import balance.testutil
 import numpy as np
 import pandas as pd
 from balance.adjustment import (
+    _apply_weight_ratios,
     _quantile_with_method,
     _validate_limit,
     apply_transformations,
@@ -388,6 +391,40 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
                 )
                 self.assertEqual(int(fitted_source["key"].iloc[0]), large)
                 self.assertEqual(fitted_target["key"].iloc[0], float(large))
+
+    def test_apply_weight_ratios_survives_unrepresentable_intermediate_ratios(
+        self,
+    ) -> None:
+        # Each row is weight * numerator / denominator. In the first two rows
+        # numerator / denominator alone is 1e310 (overflows to inf) or 1e-400
+        # (underflows to 0), although the final weight is representable.
+        weights = np.array([1e-10, 3e200, 2.0, 5.0])
+        numerators = np.array([1e300, 1e-200, 3.0, 2.0])
+        denominators = np.array([1e-10, 1e200, 0.0, 4.0])
+        np.testing.assert_allclose(
+            _apply_weight_ratios(weights, numerators, denominators),
+            [1e300, 3e-200, 0.0, 2.5],
+            rtol=1e-12,
+            atol=0,
+        )
+
+    def test_apply_transformations_preserves_ordered_interval_categories(self) -> None:
+        bins = [0.0, 0.3, 0.6, 1.0]
+        source = pd.DataFrame(
+            {"key": pd.cut([0.8, np.nan, 0.1], bins)}, index=pd.Index([4, 1, 4])
+        )
+        target = pd.DataFrame(
+            {"key": pd.cut([0.4, 0.1, np.nan], bins)}, index=pd.Index([4, 2, 4])
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            fitted_source, fitted_target = apply_transformations(
+                (source, target), {"key": lambda values: values}
+            )
+
+        pd.testing.assert_frame_equal(fitted_source, source)
+        pd.testing.assert_frame_equal(fitted_target, target)
 
     def test_default_transformations_preserve_large_integers_below_bin_count(
         self,

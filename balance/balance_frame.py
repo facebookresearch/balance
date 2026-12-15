@@ -2186,12 +2186,26 @@ class BalanceFrame:
         if source is not None:
             self._validate_transfer_transformations(model, bf, "ipw")
 
-        sample_covars = bf._sf_sample.covars().df.copy()
-        target_covars = _assert_type(bf._sf_target).covars().df.copy()
+        sample_covars = bf._sf_sample.covars().df
+        target_covars = _assert_type(bf._sf_target).covars().df
+        input_variables = model.get("variables_before_transformations")
+        if input_variables is not None:
+            missing = [
+                column
+                for column in input_variables
+                if column not in sample_covars.columns
+                or column not in target_covars.columns
+            ]
+            if missing:
+                raise ValueError(
+                    f"IPW design matrix is missing fitted covariates: {missing}."
+                )
+            sample_covars = sample_covars.loc[:, input_variables]
+            target_covars = target_covars.loc[:, input_variables]
 
         transformations = model.get("transformations", "default")
         sample_covars, target_covars = balance_adjustment.apply_transformations(
-            (sample_covars, target_covars),
+            (sample_covars.copy(), target_covars.copy()),
             transformations=transformations,
         )
         columns: list[str] = _assert_type(model.get("X_matrix_columns"), list)
@@ -3375,10 +3389,11 @@ class BalanceFrame:
             raise ValueError(
                 "CBPS predict_weights() produced non-finite intermediate weights."
             )
-        weights = balance_adjustment.trim_weights(
-            weights,
-            model.get("weight_trimming_mean_ratio"),
-            model.get("weight_trimming_percentile"),
+        weights = balance_adjustment._trim_propensity_weights(
+            pd.Series(weights),
+            sample_weights != 0,
+            weight_trimming_mean_ratio=model.get("weight_trimming_mean_ratio"),
+            weight_trimming_percentile=model.get("weight_trimming_percentile"),
         )
         weights = np.asarray(weights, dtype=float)
         if np.any(~np.isfinite(weights)):
