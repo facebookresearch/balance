@@ -48,7 +48,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">combinations</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
@@ -126,7 +126,12 @@
 <div class="viewcode-block" id="add_na_indicator">
 <a class="viewcode-back" href="../../../balance.util.html#balance.util.add_na_indicator">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">add_na_indicator</span><span class="p">(</span>
-    <span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">replace_val_obj</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"_NA"</span><span class="p">,</span> <span class="n">replace_val_num</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">replace_val_obj</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"_NA"</span><span class="p">,</span>
+    <span class="n">replace_val_num</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">unfilled_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""If a column in the DataFrame contains NAs, replace these with 0 for</span>
 <span class="sd">    numerical columns or "_NA" for non-numerical columns,</span>
@@ -136,6 +141,9 @@
 <span class="sd">        df (pd.DataFrame): The input DataFrame</span>
 <span class="sd">        replace_val_obj (str, optional): The value to put instead of nulls for object columns. Defaults to "_NA".</span>
 <span class="sd">        replace_val_num (int, optional): The value to put instead of nulls for numeric columns. Defaults to 0.</span>
+<span class="sd">        unfilled_columns: Columns whose missing values remain for a native learner.</span>
+<span class="sd">            Indicators are still added for these columns.</span>
+<span class="sd">        categorical_na_markers: Optional fitted replacement labels by column.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        Exception: Can't add NA indicator to DataFrame which contains columns which start with '_is_na_'</span>
@@ -163,13 +171,16 @@
     <span class="p">)</span>
 
     <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">na_cols</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">replace_val_obj</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">]):</span>
+        <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">unfilled_columns</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">marker</span> <span class="o">=</span> <span class="p">(</span><span class="n">categorical_na_markers</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">replace_val_obj</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">marker</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">]):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Can't add NA indicator to columns containing NAs and the value '</span><span class="si">{</span><span class="n">replace_val_obj</span><span class="si">}</span><span class="s2">', "</span>
+                <span class="sa">f</span><span class="s2">"Can't add NA indicator to columns containing NAs and the value '</span><span class="si">{</span><span class="n">marker</span><span class="si">}</span><span class="s2">', "</span>
                 <span class="sa">f</span><span class="s2">"i.e. column: </span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
         <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">categorical_cols</span> <span class="ow">or</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">non_numeric_cols</span><span class="p">:</span>
-            <span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">=</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">],</span> <span class="n">replace_val_obj</span><span class="p">)</span>
+            <span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">=</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">],</span> <span class="n">marker</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">=</span> <span class="n">_safe_fillna_and_infer</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">c</span><span class="p">],</span> <span class="n">replace_val_num</span><span class="p">)</span>
 
@@ -179,7 +190,12 @@
 
 <div class="viewcode-block" id="add_na_indicator_to_combined">
 <a class="viewcode-back" href="../../../balance.util.html#balance.util.add_na_indicator_to_combined">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">add_na_indicator_to_combined</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">add_na_indicator_to_combined</span><span class="p">(</span>
+    <span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">unfilled_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Add NA indicator columns to a DataFrame, handling pre-existing ``_is_na_*`` columns.</span>
 
 <span class="sd">    :func:`add_na_indicator` raises when the input already contains columns whose</span>
@@ -190,6 +206,9 @@
 <span class="sd">    Args:</span>
 <span class="sd">        df (pd.DataFrame): The input DataFrame, which may or may not already</span>
 <span class="sd">            contain ``_is_na_*`` columns.</span>
+<span class="sd">        unfilled_columns: Columns to mark with indicators while leaving their</span>
+<span class="sd">            missing values for a native learner.</span>
+<span class="sd">        categorical_na_markers: Optional fitted replacement labels by column.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        pd.DataFrame: The DataFrame with NA indicator columns added for every</span>
@@ -224,10 +243,18 @@
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">col</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">col</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">NA_INDICATOR_PREFIX</span><span class="p">)</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">existing_indicator_cols</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">add_na_indicator</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">add_na_indicator</span><span class="p">(</span>
+            <span class="n">df</span><span class="p">,</span>
+            <span class="n">unfilled_columns</span><span class="o">=</span><span class="n">unfilled_columns</span><span class="p">,</span>
+            <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
+        <span class="p">)</span>
 
     <span class="n">base_cols</span> <span class="o">=</span> <span class="p">[</span><span class="n">col</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">existing_indicator_cols</span><span class="p">]</span>
-    <span class="n">combined_base</span> <span class="o">=</span> <span class="n">add_na_indicator</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">base_cols</span><span class="p">])</span>
+    <span class="n">combined_base</span> <span class="o">=</span> <span class="n">add_na_indicator</span><span class="p">(</span>
+        <span class="n">df</span><span class="p">[</span><span class="n">base_cols</span><span class="p">],</span>
+        <span class="n">unfilled_columns</span><span class="o">=</span><span class="n">unfilled_columns</span><span class="p">,</span>
+        <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
+    <span class="p">)</span>
     <span class="c1"># add_na_indicator will create "_is_na_&lt;col&gt;" for every base column that has</span>
     <span class="c1"># NAs.  If the input already carried a matching indicator (e.g. "_is_na_foo"</span>
     <span class="c1"># exists and "foo" still has NAs), the newly created column would clash with</span>
@@ -409,12 +436,13 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        pd.DataFrame: DataFrame with differences between all combinations of rows</span>
 <span class="sd">    """</span>
-    <span class="n">c</span> <span class="o">=</span> <span class="n">combinations</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">),</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">positions</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="fm">__getitem__</span><span class="p">)</span>
     <span class="n">diffs</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">c</span><span class="p">:</span>
-        <span class="n">d</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">-</span> <span class="n">df</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
-        <span class="n">d</span> <span class="o">=</span> <span class="n">d</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span><span class="o">.</span><span class="n">transpose</span><span class="p">()</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2"> - </span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"source"</span><span class="p">)</span>
-        <span class="n">diffs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">combinations</span><span class="p">(</span><span class="n">positions</span><span class="p">,</span> <span class="mi">2</span><span class="p">):</span>
+        <span class="n">d</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">-</span> <span class="n">df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
+        <span class="n">source</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2"> - </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+        <span class="c1"># Label the row through the index so a column named "source" is kept.</span>
+        <span class="n">diffs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">to_frame</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">source</span><span class="p">)</span><span class="o">.</span><span class="n">T</span><span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="s2">"source"</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">df</span><span class="p">]</span> <span class="o">+</span> <span class="n">diffs</span><span class="p">)</span></div>
 
 

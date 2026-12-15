@@ -28,6 +28,49 @@ hide_title: true
 
 ## Bug Fixes
 
+- **Model matrices keep a literal `_NA` category separate from missing
+  values.** A covariate that holds both the text `_NA` and missing values no
+  longer fails with "Can't add NA indicator"; the two get separate columns
+  when fitting and when replaying a stored formula. Formula replay no longer
+  reports a duplicate column when a generated missingness indicator has a
+  sanitized name, and dropping rows with missing values warns only when a row
+  is actually dropped.
+
+- **Data helpers keep row labels, column names and values.**
+  `row_pairwise_diffs` keeps a column named `source` and rows with duplicate
+  labels. `rm_mutual_nas` keeps a Series' values and metadata and matches a
+  Series with an unlabeled array by position. `find_items_index_in_list`
+  returns the first match when tuples and NumPy arrays compare equal. Grouped
+  computations no longer show pandas' grouping-column warning, whether pandas
+  raises it as a `DeprecationWarning` (2.2) or a `FutureWarning` (2.3), and
+  combining frames that hold interval categories no longer shows a pandas
+  hashing warning.
+
+- **Weighted summaries keep each row's weight with that row.** When a
+  formula or the default encoding of categorical columns drops rows with
+  missing values, `descriptive_stats` drops their weights too, instead of
+  pairing the remaining rows with the wrong weights.
+
+- **Distribution distances are more accurate.** Earth Mover's Distance
+  ignores categories that only appear with zero weight, compares numeric
+  columns by their values even when one sample only contains 0 and 1 (for
+  example, `emd([0, 1], [0, 5])` is now 2.0 instead of 0.5), and keeps the
+  spacing between large integers such as nanosecond timestamps. Discrete KLD
+  keeps the small probabilities of rare categories: a category missing from
+  the target gets probability 1e-12 before the target is rescaled to sum to 1.
+  KLD also rejects negative, missing or infinite weights.
+
+- **Weighted standard deviations, ASMD and R² stay finite at extreme
+  scales.** Standard deviations and ASMD no longer return `inf` or `NaN` when
+  an intermediate variance or difference of means is too large or too small
+  for a floating-point number. Weighted R² keeps adjacent large integers
+  distinct, handles pandas missing values, and stays accurate when
+  intermediate sums of squares overflow or underflow. For a constant outcome
+  it returns 1 for perfect predictions and 0 otherwise.
+
+- **Q–Q plots use the current axes when given only a target,** and a
+  plot with no datasets raises a descriptive error.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column

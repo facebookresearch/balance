@@ -55,13 +55,11 @@ with a specific choice of the standard deviation (std).</p>
 <p><a class="reference external" href="https://en.wikipedia.org/wiki/Effect_size#Cohen's_d">https://en.wikipedia.org/wiki/Effect_size#Cohen’s_d</a></p>
 <p>As opposed to Cohen’s d, the current asmd implementation has several options of std calculation,
 see the arguments section for details.</p>
-<p>Unlike in R package {cobalt}, in the current implementation of asmd:
-- the absolute value is taken
-- un-represented levels of categorical variables are treated as missing,</p>
-<blockquote>
-<div><p>not as 0.</p>
-</div></blockquote>
+<p>Unlike in R package {cobalt}, in the current implementation of asmd:</p>
 <ul class="simple">
+<li><p>the absolute value is taken</p></li>
+<li><p>un-represented levels of categorical variables are treated as missing,
+not as 0.</p></li>
 <li><p>differences for categorical variables are also weighted by default</p></li>
 </ul>
 <p>The function omits columns that starts with the name “_is_na_”</p>
@@ -82,96 +80,97 @@ If no weights are passed (None), it will use an array of 1s.</p></li>
 <li><p><strong>target_weights</strong> (<em>Union</em><em>[ </em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>np.ndarray</em><em>, </em><em>]</em><em>, </em><em>optional</em>) – weights to use.
 The default is None.
 If no weights are passed (None), it will use an array of 1s.</p></li>
-<li><p><strong>std_type</strong> (<em>Literal</em><em>[</em><em>&quot;target&quot;</em><em>, </em><em>&quot;sample&quot;</em><em>, </em><em>&quot;pooled&quot;</em><em>]</em><em>, </em><em>optional</em>) – <p>How the standard deviation should be calculated.
-The options are: “target”, “sample” and “pooled”. Defaults to “target”.
-“target” means we use the std from the target population.
-“sample” means we use the std from the sample population.
-“pooled” means we use the simple arithmetic average of</p>
-<blockquote>
-<div><p>the variance from the sample and target population.
-We then take the square root of that value to get the pooled std.
-Notice that this is done while giving the same weight to both sources.
-I.e.: there is NO over/under weighting sample or target based on their
-respective sample sizes (in contrast to how pooled sd is calculated in
-Cohen’s d statistic).</p>
-</div></blockquote>
+<li><p><strong>std_type</strong> (<em>Literal</em><em>[</em><em>&quot;target&quot;</em><em>, </em><em>&quot;sample&quot;</em><em>, </em><em>&quot;pooled&quot;</em><em>]</em><em>, </em><em>optional</em>) – <p>Reference for the standard deviation. Defaults to <code class="docutils literal notranslate"><span class="pre">&quot;target&quot;</span></code>.</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;target&quot;</span></code> uses the target standard deviation.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;sample&quot;</span></code> uses the sample standard deviation.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;pooled&quot;</span></code> uses the square root of the arithmetic mean of the
+sample and target variances. It gives both sources equal weight
+regardless of their sizes, unlike the pooled standard deviation
+used in Cohen’s d.</p></li>
+</ul>
 </p></li>
 <li><p><strong>aggregate_by_main_covar</strong> (<em>bool</em>) – If to use <code class="xref py py-func docutils literal notranslate"><span class="pre">_aggregate_statistic_by_main_covar()</span></code> to aggregate (average) the asmd based on variable name.
 Default is False.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>a Series indexed on the names of the columns in the input DataFrames.
-The values (of type np.float64) are of the ASMD calculation.
-The last element is ‘mean(asmd)’, which is the average of the calculated ASMD values.</p>
+<dd class="field-even"><p><dl class="simple">
+<dt>ASMD values of type <code class="docutils literal notranslate"><span class="pre">np.float64</span></code> indexed by the input</dt><dd><p>column names. The last element, <code class="docutils literal notranslate"><span class="pre">mean(asmd)</span></code>, contains their
+average.</p>
+</dd>
+</dl>
+</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import numpy as np
-import pandas as pd
-from balance.stats_and_plots import weighted_comparisons_stats</p>
-<p>a1 = pd.Series((1, 2))
-b1 = pd.Series((-1, 1))
-a2 = pd.Series((3, 4))
-b2 = pd.Series((-2, 2))
-w1 = pd.Series((1, 1))
-w2 = w1</p>
-<dl>
-<dt>r = weighted_comparisons_stats.asmd(</dt><dd><blockquote>
-<div><p>pd.DataFrame({“a”: a1, “b”: b1}),
-pd.DataFrame({“a”: a2, “b”: b2}),
-w1,
-w2,</p>
-</div></blockquote>
-<p>)</p>
-</dd>
-</dl>
-<p>exp_a = np.abs(a1.mean() - a2.mean()) / a2.std()
-exp_b = np.abs(b1.mean() - b2.mean()) / b2.std()
-print(r)
-print(exp_a)
-print(exp_b)</p>
-<p># output:
-# {‘a’: 2.82842712474619, ‘b’: 0.0, ‘mean(asmd)’: 1.414213562373095}
-# 2.82842712474619
-# 0.0</p>
-<p>a1 = pd.Series((1, 2))
-b1_A = pd.Series((1, 3))
-b1_B = pd.Series((-1, -3))
-a2 = pd.Series((3, 4))
-b2_A = pd.Series((2, 3))
-b2_B = pd.Series((-2, -3))
-w1 = pd.Series((1, 1))
-w2 = w1</p>
-<dl class="simple">
-<dt>r = weighted_comparisons_stats.asmd(</dt><dd><p>pd.DataFrame({“a”: a1, “b[A]”: b1_A, “b[B]”: b1_B}),
-pd.DataFrame({“a”: a2, “b[A]”: b2_A, “b[B]”: b2_B}),
-w1,
-w2,</p>
-</dd>
-</dl>
-<p>).to_dict()</p>
-<p>print(r)
-# {‘a’: 2.82842712474619, ‘b[A]’: 0.7071067811865475, ‘b[B]’: 0.7071067811865475, ‘mean(asmd)’: 1.7677669529663689}</p>
-<p># Check that using aggregate_by_main_covar works
-r = weighted_comparisons_stats.asmd(</p>
-<blockquote>
-<div><p>pd.DataFrame({“a”: a1, “b[A]”: b1_A, “b[B]”: b1_B}),
-pd.DataFrame({“a”: a2, “b[A]”: b2_A, “b[B]”: b2_B}),
-w1,
-w2,
-“target”,
-True,</p>
-</div></blockquote>
-<p>).to_dict()</p>
-<p>print(r)
-# {‘a’: 2.82842712474619, ‘b’: 0.7071067811865475, ‘mean(asmd)’: 1.7677669529663689}</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_comparisons_stats</span>
+
+<span class="n">a1</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+<span class="n">b1</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="n">a2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">b2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+<span class="n">w1</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="n">w2</span> <span class="o">=</span> <span class="n">w1</span>
+
+<span class="n">r</span> <span class="o">=</span> <span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">asmd</span><span class="p">(</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a1</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">:</span> <span class="n">b1</span><span class="p">}),</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a2</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">:</span> <span class="n">b2</span><span class="p">}),</span>
+            <span class="n">w1</span><span class="p">,</span>
+            <span class="n">w2</span><span class="p">,</span>
+        <span class="p">)</span>
+
+<span class="n">exp_a</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">a1</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">-</span> <span class="n">a2</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">/</span> <span class="n">a2</span><span class="o">.</span><span class="n">std</span><span class="p">()</span>
+<span class="n">exp_b</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">b1</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">-</span> <span class="n">b2</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">/</span> <span class="n">b2</span><span class="o">.</span><span class="n">std</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">exp_a</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">exp_b</span><span class="p">)</span>
+
+<span class="c1"># output:</span>
+<span class="c1"># {'a': 2.82842712474619, 'b': 0.0, 'mean(asmd)': 1.414213562373095}</span>
+<span class="c1"># 2.82842712474619</span>
+<span class="c1"># 0.0</span>
+
+
+
+<span class="n">a1</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+<span class="n">b1_A</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="n">b1_B</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">3</span><span class="p">))</span>
+<span class="n">a2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">b2_A</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="n">b2_B</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">3</span><span class="p">))</span>
+<span class="n">w1</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="n">w2</span> <span class="o">=</span> <span class="n">w1</span>
+
+<span class="n">r</span> <span class="o">=</span> <span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">asmd</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a1</span><span class="p">,</span> <span class="s2">"b[A]"</span><span class="p">:</span> <span class="n">b1_A</span><span class="p">,</span> <span class="s2">"b[B]"</span><span class="p">:</span> <span class="n">b1_B</span><span class="p">}),</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a2</span><span class="p">,</span> <span class="s2">"b[A]"</span><span class="p">:</span> <span class="n">b2_A</span><span class="p">,</span> <span class="s2">"b[B]"</span><span class="p">:</span> <span class="n">b2_B</span><span class="p">}),</span>
+    <span class="n">w1</span><span class="p">,</span>
+    <span class="n">w2</span><span class="p">,</span>
+<span class="p">)</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
+<span class="c1"># {'a': 2.82842712474619, 'b[A]': 0.7071067811865475, 'b[B]': 0.7071067811865475, 'mean(asmd)': 1.7677669529663689}</span>
+
+<span class="c1"># Check that using aggregate_by_main_covar works</span>
+<span class="n">r</span> <span class="o">=</span> <span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">asmd</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a1</span><span class="p">,</span> <span class="s2">"b[A]"</span><span class="p">:</span> <span class="n">b1_A</span><span class="p">,</span> <span class="s2">"b[B]"</span><span class="p">:</span> <span class="n">b1_B</span><span class="p">}),</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="n">a2</span><span class="p">,</span> <span class="s2">"b[A]"</span><span class="p">:</span> <span class="n">b2_A</span><span class="p">,</span> <span class="s2">"b[B]"</span><span class="p">:</span> <span class="n">b2_B</span><span class="p">}),</span>
+    <span class="n">w1</span><span class="p">,</span>
+    <span class="n">w2</span><span class="p">,</span>
+    <span class="s2">"target"</span><span class="p">,</span>
+    <span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
+<span class="c1"># {'a': 2.82842712474619, 'b': 0.7071067811865475, 'mean(asmd)': 1.7677669529663689}</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -201,16 +200,15 @@ improvement is undefined.</p>
 <dd class="field-odd"><p>np.float64</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots.weighted_comparisons_stats import asmd_improvement
-sample = pd.DataFrame({“x”: [0, 1]})
-target = pd.DataFrame({“x”: [0, 1]})
-float(asmd_improvement(sample, sample, target))
-# 0.0</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_comparisons_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">asmd_improvement</span>
+<span class="n">sample</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]})</span>
+<span class="n">target</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]})</span>
+<span class="nb">float</span><span class="p">(</span><span class="n">asmd_improvement</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">target</span><span class="p">))</span>
+<span class="c1"># 0.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -244,26 +242,29 @@ The last element is ‘mean(cvmd)’, which is the weighted average of CVMD valu
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots import weighted_comparisons_stats</p>
-<p>sample_df = pd.DataFrame({“cat”: [“A”, “A”, “B”]})
-target_df = pd.DataFrame({“cat”: [“A”, “A”, “B”]})</p>
-<p>weighted_comparisons_stats.cvmd(sample_df, target_df)
-# cat          0.0
-# mean(cvmd)   0.0
-# dtype: float64</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_comparisons_stats</span>
+
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"cat"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"A"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">,</span> <span class="s2">"B"</span><span class="p">]})</span>
+<span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"cat"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"A"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">,</span> <span class="s2">"B"</span><span class="p">]})</span>
+
+<span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">cvmd</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
+<span class="c1"># cat          0.0</span>
+<span class="c1"># mean(cvmd)   0.0</span>
+<span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="balance.stats_and_plots.weighted_comparisons_stats.emd">
-<span class="sig-prename descclassname"><span class="pre">balance.stats_and_plots.weighted_comparisons_stats.</span></span><span class="sig-name descname"><span class="pre">emd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample_df</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">DataFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_df</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">DataFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sample_weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aggregate_by_main_covar</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Series</span></span></span><a class="reference internal" href="_modules/balance/stats_and_plots/weighted_comparisons_stats.html#emd"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.stats_and_plots.weighted_comparisons_stats.emd" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">balance.stats_and_plots.weighted_comparisons_stats.</span></span><span class="sig-name descname"><span class="pre">emd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample_df</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">DataFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_df</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">DataFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sample_weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aggregate_by_main_covar</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Series</span></span></span><a class="reference internal" href="_modules/balance/stats_and_plots/weighted_comparisons_stats.html#emd"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.stats_and_plots.weighted_comparisons_stats.emd" title="Link to this definition">¶</a></dt>
 <dd><p>Calculate the Earth Mover’s Distance (EMD) between columns of two DataFrames.</p>
-<p>Numeric columns use weighted Wasserstein distance. Discrete columns are mapped to an
-ordered set of categories before computing the weighted distance.</p>
+<p>Finite real-valued numeric columns use weighted Wasserstein distance. Discrete
+columns are mapped to an ordered set of categories before computing the
+weighted distance. The category order uses only observations with positive
+weights in either DataFrame.</p>
 <p>See: <a class="reference external" href="https://en.wikipedia.org/wiki/Earth_mover%27s_distance">https://en.wikipedia.org/wiki/Earth_mover%27s_distance</a></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -291,18 +292,19 @@ The last element is ‘mean(emd)’, which is the weighted average of EMD values
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots import weighted_comparisons_stats</p>
-<p>sample_df = pd.DataFrame({“x”: [0, 0, 1, 1]})
-target_df = pd.DataFrame({“x”: [0, 1, 1, 1]})</p>
-<p>weighted_comparisons_stats.emd(sample_df, target_df)
-# x            0.25
-# mean(emd)    0.25
-# dtype: float64</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_comparisons_stats</span>
+
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]})</span>
+<span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]})</span>
+
+<span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">emd</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
+<span class="c1"># x            0.25</span>
+<span class="c1"># mean(emd)    0.25</span>
+<span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -313,7 +315,9 @@ target_df = pd.DataFrame({“x”: [0, 1, 1, 1]})</p>
 <p>Numeric columns are compared using weighted kernel density estimates integrated
 via adaptive quadrature. Categorical (including binary/one-hot encoded)
 columns are treated as general discrete distributions based on their weighted
-empirical probability mass functions. Each column’s contribution is aggregated
+empirical probability mass functions. A category with positive sample mass
+and zero target mass is assigned target mass of <code class="docutils literal notranslate"><span class="pre">1e-12</span></code> before renormalizing
+the target distribution. Each column’s contribution is aggregated
 into <code class="docutils literal notranslate"><span class="pre">mean(kld)</span></code> using the same weighting scheme as ASMD.</p>
 <p>The function omits columns that start with the name “_is_na_”.</p>
 <p>If column names of sample_df and target_df are different, it will only calculate KLD for
@@ -347,46 +351,29 @@ The last element is ‘mean(kld)’, which is the weighted average of the calcul
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots import weighted_comparisons_stats</p>
-<p># Example with categorical data showing clear distributional differences
-sample_df = pd.DataFrame({</p>
-<blockquote>
-<div><p>‘category’: [‘A’, ‘A’, ‘B’, ‘C’],</p>
-</div></blockquote>
-<p>})
-target_df = pd.DataFrame({</p>
-<blockquote>
-<div><p>‘category’: [‘A’, ‘B’, ‘B’, ‘C’],</p>
-</div></blockquote>
-<p>})</p>
-<p># Calculate KLD between the two categorical distributions
-# Sample has: 50% A, 25% B, 25% C
-# Target has: 25% A, 50% B, 25% C
-kld_result = weighted_comparisons_stats.kld(sample_df, target_df)
-print(kld_result.round(6))
-# category[A]    0.143841
-# category[B]    0.130812
-# category[C]    0.000000
-# mean(kld)      0.091551
-# dtype: float64</p>
-<p># Example with aggregation by main covariate name
-# This aggregates all category levels into a single KLD value
-kld_aggregated = weighted_comparisons_stats.kld(</p>
-<blockquote>
-<div><p>sample_df,
-target_df,
-aggregate_by_main_covar=True</p>
-</div></blockquote>
-<p>)
-print(kld_aggregated.round(6))
-# category      0.091551
-# mean(kld)     0.091551
-# dtype: float64</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_comparisons_stats</span>
+
+<span class="c1"># Example with categorical data showing clear distributional differences</span>
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s1">'category'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'A'</span><span class="p">,</span> <span class="s1">'A'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">,</span> <span class="s1">'C'</span><span class="p">],</span>
+<span class="p">})</span>
+<span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s1">'category'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'A'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">,</span> <span class="s1">'C'</span><span class="p">],</span>
+<span class="p">})</span>
+
+<span class="c1"># Calculate KLD between the two categorical distributions</span>
+<span class="c1"># Sample has: 50% A, 25% B, 25% C</span>
+<span class="c1"># Target has: 25% A, 50% B, 25% C</span>
+<span class="c1"># KLD = 0.5 * log(2) + 0.25 * log(0.5)</span>
+<span class="n">kld_result</span> <span class="o">=</span> <span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">kld</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">kld_result</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>
+<span class="c1"># category     0.173287</span>
+<span class="c1"># mean(kld)    0.173287</span>
+<span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -422,18 +409,19 @@ The last element is ‘mean(ks)’, which is the weighted average of KS values.<
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots import weighted_comparisons_stats</p>
-<p>sample_df = pd.DataFrame({“x”: [0.0, 0.0, 1.0, 1.0]})
-target_df = pd.DataFrame({“x”: [0.0, 1.0, 1.0, 1.0]})</p>
-<p>weighted_comparisons_stats.ks(sample_df, target_df)
-# x          0.25
-# mean(ks)   0.25
-# dtype: float64</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_comparisons_stats</span>
+
+<span class="n">sample_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]})</span>
+<span class="n">target_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]})</span>
+
+<span class="n">weighted_comparisons_stats</span><span class="o">.</span><span class="n">ks</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
+<span class="c1"># x          0.25</span>
+<span class="c1"># mean(ks)   0.25</span>
+<span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -460,15 +448,14 @@ of empirical weighted variance of the data.</p>
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots.weighted_comparisons_stats import outcome_variance_ratio
-df = pd.DataFrame({“y”: [1.0, 2.0, 3.0]})
-outcome_variance_ratio(df, df).iloc[0]
-# 1.0</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_comparisons_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">outcome_variance_ratio</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"y"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">]})</span>
+<span class="n">outcome_variance_ratio</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">df</span><span class="p">)</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="c1"># 1.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -508,9 +495,8 @@ boundary cases remain within the representativeness scale.</p>
     falls outside the valid <code class="docutils literal notranslate"><span class="pre">[0,</span> <span class="pre">1]</span></code> interval.</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">r_indicator</span><span class="p">([</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">r_indicator</span><span class="p">([</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
 <span class="go">0.7418011102528389</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">r_indicator</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">]))</span>
 <span class="go">1.0</span>

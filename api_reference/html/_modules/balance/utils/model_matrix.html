@@ -48,13 +48,15 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">tokenize</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.data_transformation</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">add_na_indicator</span><span class="p">,</span>
     <span class="n">add_na_indicator_to_combined</span><span class="p">,</span>
+    <span class="n">NA_INDICATOR_PREFIX</span><span class="p">,</span>
     <span class="n">NA_INDICATOR_TOKEN_PATTERN</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.input_validation</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -63,6 +65,7 @@
     <span class="n">choose_variables</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">balance.utils.pandas_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">_concat_rows</span><span class="p">,</span>
     <span class="n">_make_df_column_names_unique</span><span class="p">,</span>
     <span class="n">_sorted_unique_categories</span><span class="p">,</span>
 <span class="p">)</span>
@@ -94,8 +97,8 @@
 <div class="viewcode-block" id="formula_generator">
 <a class="viewcode-back" href="../../../balance.util.html#balance.util.formula_generator">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">formula_generator</span><span class="p">(</span><span class="n">variables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">formula_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"additive"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Create formula to build the model matrix</span>
-<span class="sd">        Default is additive formula.</span>
+<span class="w">    </span><span class="sd">"""Create a formula for the model matrix.</span>
+
 <span class="sd">    Args:</span>
 <span class="sd">        variables: list with names of variables (as strings) to combine into a formula</span>
 <span class="sd">        formula_type (str, optional): how to construct the formula. Currently only "additive" is supported. Defaults to "additive".</span>
@@ -242,12 +245,12 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">process_formula</span><span class="p">(</span>
     <span class="n">formula</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">factor_variables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ModelDesc</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Process a formula string:</span>
-<span class="sd">        1. Expand .  notation using dot_expansion function</span>
-<span class="sd">        2. Remove intercept (if using ipw, it will be added automatically by sklearn)</span>
-<span class="sd">        3. If factor_variables is not None, one_hot_encoding_greater_2 is applied</span>
-<span class="sd">        to factor_variables</span>
+<span class="w">    </span><span class="sd">"""Prepare a formula to build a model matrix.</span>
 
+<span class="sd">    1. Expand ``.`` notation using ``dot_expansion``.</span>
+<span class="sd">    2. Remove the intercept. For IPW, scikit-learn adds it during fitting.</span>
+<span class="sd">    3. If ``factor_variables`` is provided, apply ``one_hot_encoding_greater_2``</span>
+<span class="sd">       to those variables.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        formula: A string representing the formula</span>
@@ -401,10 +404,11 @@
                 <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">expression</span><span class="o">.</span><span class="n">func</span><span class="p">,</span> <span class="n">ast</span><span class="o">.</span><span class="n">Name</span><span class="p">)</span>
                 <span class="ow">and</span> <span class="n">expression</span><span class="o">.</span><span class="n">func</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="s2">"C"</span>
                 <span class="ow">and</span> <span class="n">expression</span><span class="o">.</span><span class="n">args</span>
-                <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">expression</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">ast</span><span class="o">.</span><span class="n">Name</span><span class="p">)</span>
                 <span class="ow">and</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">keyword</span><span class="o">.</span><span class="n">arg</span> <span class="o">==</span> <span class="s2">"levels"</span> <span class="k">for</span> <span class="n">keyword</span> <span class="ow">in</span> <span class="n">expression</span><span class="o">.</span><span class="n">keywords</span><span class="p">)</span>
             <span class="p">):</span>
-                <span class="n">column</span> <span class="o">=</span> <span class="n">expression</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span>
+                <span class="n">argument</span> <span class="o">=</span> <span class="n">expression</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">argument</span><span class="p">,</span> <span class="n">ast</span><span class="o">.</span><span class="n">Name</span><span class="p">):</span>
+                    <span class="n">column</span> <span class="o">=</span> <span class="n">argument</span><span class="o">.</span><span class="n">id</span>
             <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">state</span><span class="p">[</span><span class="s2">"category_levels"</span><span class="p">]</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">is_bool_dtype</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="n">column</span><span class="p">]):</span>
                 <span class="n">levels</span><span class="p">[</span><span class="n">factor</span><span class="o">.</span><span class="n">code</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
                     <span class="n">value</span><span class="o">.</span><span class="n">item</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">generic</span><span class="p">)</span> <span class="k">else</span> <span class="n">value</span>
@@ -520,15 +524,17 @@
 <span class="sd">        Exception: "Not all factor variables are contained in df"</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Dict[str, Any]: A dictionary containing the encoded matrix and row metadata:</span>
-<span class="sd">            1. model_matrix - this is a pd dataframe or a csc_matrix (depends on return_sparse), ordered by columns names</span>
-<span class="sd">            2. model_matrix_columns - A list of the columns names of model_matrix</span>
-<span class="sd">            3. row_positions - Retained positions in the input DataFrame, used</span>
-<span class="sd">               to align other formula blocks and corresponding weights/outcomes.</span>
-<span class="sd">            (We include model_matrix_columns as a separate argument since if we return a sparse X_matrix,</span>
-<span class="sd">            it doesn't have a columns names argument and these need to be kept separately,</span>
-<span class="sd">            see here:</span>
-<span class="sd">            https://stackoverflow.com/questions/35086940/how-can-i-give-row-and-column-names-to-scipys-csr-matrix.)</span>
+<span class="sd">        Dict[str, Any]: A dictionary with the encoded matrix and row metadata.</span>
+
+<span class="sd">        * ``model_matrix`` is a DataFrame or ``csc_matrix`` depending on</span>
+<span class="sd">          ``return_sparse``. Its columns are sorted by name.</span>
+<span class="sd">        * ``model_matrix_columns`` lists the column names separately because</span>
+<span class="sd">          sparse matrices do not retain them.</span>
+<span class="sd">        * ``row_positions`` records retained positions in the input DataFrame</span>
+<span class="sd">          for aligning formula blocks, weights, and outcomes.</span>
+
+<span class="sd">        See the `discussion of sparse matrix column names</span>
+<span class="sd">        &lt;https://stackoverflow.com/questions/35086940/how-can-i-give-row-and-column-names-to-scipys-csr-matrix&gt;`_.</span>
 <span class="sd">    """</span>
     <span class="n">variables</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span>
 
@@ -637,7 +643,7 @@
         <span class="k">return</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">target_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">((</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">_concat_rows</span><span class="p">((</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_prepare_input_model_matrix</span><span class="p">(</span>
@@ -647,6 +653,8 @@
     <span class="n">add_na</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">fix_columns_names</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">preserve_raw_values</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Helper function to model_matrix. Prepare and check input of sample and target:</span>
 <span class="sd">        - Choose joint variables to sample and target (or by given variables)</span>
@@ -676,6 +684,13 @@
 <span class="sd">        fix_columns_names (bool, optional): Whether to sanitize column names by</span>
 <span class="sd">            replacing non-word characters with ``_`` and making duplicate names</span>
 <span class="sd">            unique. Defaults to True.</span>
+<span class="sd">        categorical_na_markers (Mapping[str, str] | None, optional): Labels for</span>
+<span class="sd">            missing values by categorical column. Defaults to labels chosen from</span>
+<span class="sd">            the data, which keep a literal ``"_NA"`` value separate from missing</span>
+<span class="sd">            values.</span>
+<span class="sd">        preprocessing_state (dict[str, Any] | None, optional): Fit-time state</span>
+<span class="sd">            for replay. Its stored raw column order reproduces the fit-time</span>
+<span class="sd">            suffixes when sanitized names collide. Defaults to None.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If requested ``variables`` are not present in the</span>
@@ -719,13 +734,33 @@
     <span class="n">sample_rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sample_df</span><span class="p">))</span>
     <span class="n">target_rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">0</span> <span class="k">if</span> <span class="n">target_df</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">len</span><span class="p">(</span><span class="n">target_df</span><span class="p">))</span>
     <span class="n">category_levels</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">fitted_raw_column_order</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">preprocessing_state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"raw_column_order"</span><span class="p">)</span> <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="p">)</span>
     <span class="k">if</span> <span class="n">add_na</span><span class="p">:</span>
         <span class="c1"># Build a combined frame so NA indicators reflect sample/target union</span>
         <span class="c1"># (target-only missingness should still add NA indicator columns).</span>
+        <span class="k">if</span> <span class="n">categorical_na_markers</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">categorical_na_markers</span> <span class="o">=</span> <span class="n">_fit_categorical_na_markers</span><span class="p">(</span>
+                <span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">,</span> <span class="p">()</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">_reject_categorical_na_aliases</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">,</span> <span class="n">categorical_na_markers</span><span class="p">)</span>
         <span class="n">all_data</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
-        <span class="n">all_data</span> <span class="o">=</span> <span class="n">add_na_indicator</span><span class="p">(</span><span class="n">all_data</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">fitted_raw_column_order</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">_check_legacy_na_indicator_collisions</span><span class="p">(</span><span class="n">all_data</span><span class="p">,</span> <span class="n">preprocessing_state</span><span class="p">)</span>
+        <span class="n">all_data</span> <span class="o">=</span> <span class="n">add_na_indicator</span><span class="p">(</span>
+            <span class="n">all_data</span><span class="p">,</span> <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span>
+        <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Dropping all rows with NAs"</span><span class="p">)</span>
+        <span class="n">sample_complete</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+        <span class="n">target_complete</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">target_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">target_df</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">sample_complete</span><span class="o">.</span><span class="n">all</span><span class="p">()</span> <span class="ow">and</span> <span class="n">target_complete</span><span class="o">.</span><span class="n">all</span><span class="p">()):</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Dropping all rows with NAs"</span><span class="p">)</span>
         <span class="n">target_was_all_na</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="k">if</span> <span class="n">target_df</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">target_df</span><span class="o">.</span><span class="n">dropna</span><span class="p">(</span><span class="n">how</span><span class="o">=</span><span class="s2">"all"</span><span class="p">)</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
             <span class="n">target_was_all_na</span> <span class="o">=</span> <span class="kc">True</span>
@@ -743,8 +778,8 @@
             <span class="k">elif</span> <span class="n">is_object_dtype</span><span class="p">(</span><span class="n">column_series</span><span class="p">)</span> <span class="ow">or</span> <span class="n">is_string_dtype</span><span class="p">(</span><span class="n">column_series</span><span class="p">):</span>
                 <span class="n">category_levels</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">column_series</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">unique</span><span class="p">())</span>
 
-        <span class="n">sample_rows</span> <span class="o">=</span> <span class="n">sample_rows</span><span class="p">[</span><span class="n">sample_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()]</span>
-        <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+        <span class="n">sample_rows</span> <span class="o">=</span> <span class="n">sample_rows</span><span class="p">[</span><span class="n">sample_complete</span><span class="p">]</span>
+        <span class="n">sample_df</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">sample_complete</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"Dropping rows led to empty sample. Consider using add_na=True to add "</span>
@@ -752,8 +787,8 @@
             <span class="p">)</span>
         <span class="n">sample_n</span> <span class="o">=</span> <span class="n">sample_df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">target_df</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">target_rows</span> <span class="o">=</span> <span class="n">target_rows</span><span class="p">[</span><span class="n">target_df</span><span class="o">.</span><span class="n">notna</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()]</span>
-            <span class="n">target_df</span> <span class="o">=</span> <span class="n">target_df</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+            <span class="n">target_rows</span> <span class="o">=</span> <span class="n">target_rows</span><span class="p">[</span><span class="n">target_complete</span><span class="p">]</span>
+            <span class="n">target_df</span> <span class="o">=</span> <span class="n">target_df</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">target_complete</span><span class="p">]</span>
             <span class="k">if</span> <span class="n">target_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="s2">"Dropping rows led to empty target. Consider using add_na=True to add "</span>
@@ -775,8 +810,33 @@
                     <span class="p">)</span>
         <span class="n">all_data</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_df</span><span class="p">,</span> <span class="n">target_df</span><span class="p">)</span>
 
+    <span class="n">raw_column_order</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">fix_columns_names</span><span class="p">:</span>
-        <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">fitted_raw_column_order</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">missing</span> <span class="o">=</span> <span class="n">_ordered_unique_missing_columns</span><span class="p">(</span>
+                <span class="n">fitted_raw_column_order</span><span class="p">,</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span>
+            <span class="p">)</span>
+            <span class="n">missing_covariates</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">col</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">missing</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">col</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">NA_INDICATOR_PREFIX</span><span class="p">)</span>
+            <span class="p">]</span>
+            <span class="k">if</span> <span class="n">missing_covariates</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Replay data is missing fit-time variables: </span><span class="si">{</span><span class="n">missing_covariates</span><span class="si">}</span><span class="s2">."</span>
+                <span class="p">)</span>
+            <span class="n">all_data</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="o">**</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">missing</span><span class="p">,</span> <span class="kc">False</span><span class="p">))</span>
+            <span class="n">fitted_names</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">fitted_raw_column_order</span><span class="p">)</span>
+            <span class="n">extra_covariates</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">col</span>
+                <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span>
+                <span class="k">if</span> <span class="n">col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">fitted_names</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">col</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">NA_INDICATOR_PREFIX</span><span class="p">)</span>
+            <span class="p">]</span>
+            <span class="n">all_data</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">fitted_raw_column_order</span> <span class="o">+</span> <span class="n">extra_covariates</span><span class="p">]</span>
+        <span class="n">sanitized_columns</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">add_na</span><span class="p">:</span>
+            <span class="c1"># Replay puts these columns first, so their sanitized names and</span>
+            <span class="c1"># suffixes match the fit even when new data adds similar names.</span>
+            <span class="n">raw_column_order</span> <span class="o">=</span> <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+        <span class="n">all_data</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="n">sanitized_columns</span>
         <span class="n">all_data</span> <span class="o">=</span> <span class="n">_make_df_column_names_unique</span><span class="p">(</span><span class="n">all_data</span><span class="p">)</span>
 
     <span class="n">result</span> <span class="o">=</span> <span class="p">{</span>
@@ -787,6 +847,10 @@
     <span class="p">}</span>
     <span class="k">if</span> <span class="n">preserve_raw_values</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">add_na</span><span class="p">:</span>
         <span class="n">result</span><span class="p">[</span><span class="s2">"category_levels"</span><span class="p">]</span> <span class="o">=</span> <span class="n">category_levels</span>
+    <span class="k">if</span> <span class="n">categorical_na_markers</span><span class="p">:</span>
+        <span class="n">result</span><span class="p">[</span><span class="s2">"categorical_na_markers"</span><span class="p">]</span> <span class="o">=</span> <span class="n">categorical_na_markers</span>
+    <span class="k">if</span> <span class="n">raw_column_order</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">result</span><span class="p">[</span><span class="s2">"raw_column_order"</span><span class="p">]</span> <span class="o">=</span> <span class="n">raw_column_order</span>
     <span class="k">return</span> <span class="n">result</span>
 
 
@@ -879,6 +943,7 @@
     <span class="n">penalty_factor</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">one_hot_encoding</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span>
     <span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">csc_matrix</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 <span class="p">]:</span>
@@ -898,10 +963,25 @@
 <span class="sd">    replay; training/statistics with stateful formulas remain supported.</span>
 <span class="sd">    For example, pass ``preprocessing_state=training['preprocessing_state']``</span>
 <span class="sd">    and the same ``one_hot_encoding`` setting when scoring new rows.</span>
+
+<span class="sd">    With ``add_na=True``, a literal ``"_NA"`` category stays separate from</span>
+<span class="sd">    missing values: missing values get a different label. ``categorical_na_markers``</span>
+<span class="sd">    maps columns to those labels; by default they are read from</span>
+<span class="sd">    ``preprocessing_state`` or chosen from the data.</span>
 <span class="sd">    """</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Starting building the model matrix"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">add_na</span> <span class="ow">and</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">categorical_na_markers</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">categorical_na_markers</span> <span class="o">=</span> <span class="n">_replay_categorical_na_markers</span><span class="p">(</span>
+            <span class="n">preprocessing_state</span><span class="p">,</span> <span class="n">use_model_matrix</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
     <span class="n">input_data</span> <span class="o">=</span> <span class="n">_prepare_input_model_matrix</span><span class="p">(</span>
-        <span class="n">sample</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">variables</span><span class="p">,</span> <span class="n">add_na</span><span class="p">,</span> <span class="n">preserve_raw_values</span><span class="o">=</span><span class="kc">True</span>
+        <span class="n">sample</span><span class="p">,</span>
+        <span class="n">target</span><span class="p">,</span>
+        <span class="n">variables</span><span class="p">,</span>
+        <span class="n">add_na</span><span class="p">,</span>
+        <span class="n">preserve_raw_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
+        <span class="n">preprocessing_state</span><span class="o">=</span><span class="n">preprocessing_state</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">all_data</span> <span class="o">=</span> <span class="n">input_data</span><span class="p">[</span><span class="s2">"all_data"</span><span class="p">]</span>
     <span class="n">sample_n</span> <span class="o">=</span> <span class="n">input_data</span><span class="p">[</span><span class="s2">"sample_n"</span><span class="p">]</span>
@@ -930,6 +1010,12 @@
         <span class="n">training_state</span> <span class="o">=</span> <span class="n">_freeze_preprocessing_state</span><span class="p">(</span>
             <span class="n">all_data</span><span class="p">,</span> <span class="n">formula</span><span class="p">,</span> <span class="n">one_hot_encoding</span><span class="p">,</span> <span class="p">[]</span>
         <span class="p">)</span>
+        <span class="k">if</span> <span class="n">input_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"categorical_na_markers"</span><span class="p">):</span>
+            <span class="n">training_state</span><span class="p">[</span><span class="s2">"categorical_na_markers"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+                <span class="n">input_data</span><span class="p">[</span><span class="s2">"categorical_na_markers"</span><span class="p">]</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"raw_column_order"</span> <span class="ow">in</span> <span class="n">input_data</span><span class="p">:</span>
+            <span class="n">training_state</span><span class="p">[</span><span class="s2">"raw_column_order"</span><span class="p">]</span> <span class="o">=</span> <span class="n">input_data</span><span class="p">[</span><span class="s2">"raw_column_order"</span><span class="p">]</span>
         <span class="n">category_levels</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="n">input_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"category_levels"</span><span class="p">,</span> <span class="p">{})</span>
         <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">levels</span> <span class="ow">in</span> <span class="n">category_levels</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
             <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">training_state</span><span class="p">[</span><span class="s2">"stringify_categoricals"</span><span class="p">]:</span>
@@ -980,7 +1066,10 @@
             <span class="n">X_matrix_columns</span> <span class="o">+</span> <span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"model_matrix_columns"</span><span class="p">]</span>
         <span class="p">)</span>
         <span class="n">X_matrix</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"model_matrix"</span><span class="p">])</span>
-        <span class="n">rows</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"row_positions"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span>
+            <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">],</span>
+            <span class="n">_assert_type</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"row_positions"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">),</span>
+        <span class="p">)</span>
         <span class="n">block_rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
         <span class="n">common_rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">intersect1d</span><span class="p">(</span><span class="n">common_rows</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">assume_unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="n">pf</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
@@ -1043,7 +1132,9 @@
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"The number of columns in the model matrix: </span><span class="si">{X_matrix.shape[1]}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"The number of rows in the model matrix: </span><span class="si">{X_matrix.shape[0]}</span><span class="s2">"</span><span class="p">)</span>
 
-    <span class="n">result</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="n">result</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span>
+        <span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">csc_matrix</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"model_matrix_columns_names"</span><span class="p">:</span> <span class="n">X_matrix_columns</span><span class="p">,</span>
         <span class="s2">"sample_rows"</span><span class="p">:</span> <span class="n">sample_rows</span><span class="p">,</span>
         <span class="s2">"target_rows"</span><span class="p">:</span> <span class="n">target_rows</span><span class="p">,</span>
@@ -1092,6 +1183,29 @@
 <span class="p">]</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_check_legacy_na_indicator_collisions</span><span class="p">(</span>
+    <span class="n">covariates</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Fail when a legacy schema cannot resolve two different indicator masks."""</span>
+    <span class="n">raw_columns</span> <span class="o">=</span> <span class="n">covariates</span><span class="o">.</span><span class="n">columns</span>
+    <span class="n">fitted_columns</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">preprocessing_state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"variables"</span><span class="p">,</span> <span class="p">()))</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">raw_columns</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span>
+        <span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">NA_INDICATOR_PREFIX</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">fitted_columns</span>
+    <span class="p">):</span>
+        <span class="k">return</span>
+    <span class="n">sanitized</span> <span class="o">=</span> <span class="n">raw_columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">sanitized</span><span class="p">[</span><span class="n">sanitized</span><span class="o">.</span><span class="n">duplicated</span><span class="p">()]</span><span class="o">.</span><span class="n">unique</span><span class="p">():</span>
+        <span class="k">if</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">NA_INDICATOR_PREFIX</span><span class="si">}{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">fitted_columns</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="n">raw_columns</span><span class="p">[</span><span class="n">sanitized</span> <span class="o">==</span> <span class="n">name</span><span class="p">]</span>
+        <span class="n">missing</span> <span class="o">=</span> <span class="n">covariates</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">candidates</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">missing</span> <span class="o">!=</span> <span class="n">missing</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">1</span><span class="p">]):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Legacy preprocessing cannot align NA indicators for </span><span class="si">{</span><span class="n">candidates</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">, "</span>
+                <span class="sa">f</span><span class="s2">"which sanitize to </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">. Refit the model to store the original column order."</span>
+            <span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_build_projected_model_matrix</span><span class="p">(</span>
     <span class="n">sample_covars</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">target_covars</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
@@ -1101,6 +1215,7 @@
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">project_to_columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_MatrixBuildResult</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Holdout path: build model matrix and project to stored fit-time columns."""</span>
     <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"drop"</span><span class="p">:</span>
@@ -1121,10 +1236,18 @@
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">"Cannot replay stateful formulas; use stateless formulas or refit."</span>
         <span class="p">)</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">)</span>
+    <span class="n">has_fitted_raw_order</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="s2">"raw_column_order"</span> <span class="ow">in</span> <span class="n">preprocessing_state</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">has_fitted_raw_order</span><span class="p">:</span>
+        <span class="n">_check_legacy_na_indicator_collisions</span><span class="p">(</span><span class="n">combined</span><span class="p">,</span> <span class="n">preprocessing_state</span><span class="p">)</span>
+
     <span class="c1"># Pre-add NA indicators so the model matrix sees the same columns</span>
     <span class="c1"># that were present at fit time.</span>
-    <span class="n">combined</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">)</span>
-    <span class="n">combined</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span><span class="n">combined</span><span class="p">)</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span>
+        <span class="n">combined</span><span class="p">,</span> <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span>
+    <span class="p">)</span>
     <span class="n">formula_items</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
         <span class="p">[</span><span class="n">formula</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">formula</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
@@ -1135,8 +1258,11 @@
         <span class="k">for</span> <span class="n">formula_item</span> <span class="ow">in</span> <span class="n">formula_items</span>
         <span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">NA_INDICATOR_TOKEN_PATTERN</span><span class="p">,</span> <span class="n">formula_item</span><span class="p">)</span>
     <span class="p">}</span>
-    <span class="k">for</span> <span class="n">indicator</span> <span class="ow">in</span> <span class="n">expected_na_indicators</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">indicator</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">combined</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">expected_na_indicators</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">has_fitted_raw_order</span><span class="p">:</span>
+        <span class="c1"># The formula uses sanitized names, while newly generated indicators</span>
+        <span class="c1"># still carry the original covariate spelling.</span>
+        <span class="n">sanitized_columns</span> <span class="o">=</span> <span class="n">combined</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\w]"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">,</span> <span class="n">regex</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">indicator</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">expected_na_indicators</span><span class="o">.</span><span class="n">difference</span><span class="p">(</span><span class="n">sanitized_columns</span><span class="p">)):</span>
             <span class="n">combined</span><span class="p">[</span><span class="n">indicator</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="n">model_matrix_out</span> <span class="o">=</span> <span class="n">model_matrix</span><span class="p">(</span>
@@ -1216,6 +1342,7 @@
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">penalty_factor</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_MatrixBuildResult</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Training path: build model matrix via formula expansion."""</span>
     <span class="n">formula_list</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="p">[</span><span class="n">formula</span><span class="p">]</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">formula</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="n">formula</span>
@@ -1229,6 +1356,7 @@
         <span class="n">penalty_factor</span><span class="o">=</span><span class="n">penalty_factor</span><span class="p">,</span>
         <span class="n">one_hot_encoding</span><span class="o">=</span><span class="n">one_hot_encoding</span><span class="p">,</span>
         <span class="n">preprocessing_state</span><span class="o">=</span><span class="n">preprocessing_state</span><span class="p">,</span>
+        <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">combined_matrix</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">csc_matrix</span><span class="p">]</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span>
         <span class="n">Union</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">csc_matrix</span><span class="p">],</span>
@@ -1269,11 +1397,17 @@
     <span class="n">target_covars</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">na_action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">unfilled_na_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">categorical_na_markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_MatrixBuildResult</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Raw covariates path: concat DataFrames without model matrix encoding."""</span>
     <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">_concat_frames</span><span class="p">(</span><span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"add_indicator"</span><span class="p">:</span>
-        <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span><span class="n">combined_matrix</span><span class="p">)</span>
+        <span class="n">combined_matrix</span> <span class="o">=</span> <span class="n">add_na_indicator_to_combined</span><span class="p">(</span>
+            <span class="n">combined_matrix</span><span class="p">,</span>
+            <span class="n">unfilled_columns</span><span class="o">=</span><span class="n">unfilled_na_columns</span><span class="p">,</span>
+            <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
+        <span class="p">)</span>
 
     <span class="n">categorical_cols</span> <span class="o">=</span> <span class="n">combined_matrix</span><span class="o">.</span><span class="n">select_dtypes</span><span class="p">(</span>
         <span class="p">[</span><span class="s2">"string"</span><span class="p">,</span> <span class="s2">"bool"</span><span class="p">,</span> <span class="s2">"object"</span><span class="p">]</span>
@@ -1295,6 +1429,97 @@
     <span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_alternate_categorical_na_marker</span><span class="p">(</span><span class="n">levels</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="n">marker</span> <span class="o">=</span> <span class="s2">"__balance_na__"</span>
+    <span class="k">while</span> <span class="n">marker</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">:</span>
+        <span class="n">marker</span> <span class="o">=</span> <span class="s2">"_"</span> <span class="o">+</span> <span class="n">marker</span>
+    <span class="k">return</span> <span class="n">marker</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_fit_categorical_na_markers</span><span class="p">(</span>
+    <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">unfilled_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Choose missing labels absent from the original categorical values."""</span>
+    <span class="n">markers</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">sample</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">unfilled_columns</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">column</span><span class="p">],</span> <span class="n">target</span><span class="p">[</span><span class="n">column</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">target</span>
+            <span class="k">else</span> <span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">column</span><span class="p">],)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_object_dtype</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_string_dtype</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">CategoricalDtype</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">series</span> <span class="ow">in</span> <span class="n">values</span>
+        <span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="s2">"_NA"</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="k">for</span> <span class="n">series</span> <span class="ow">in</span> <span class="n">values</span><span class="p">):</span>
+            <span class="n">observed</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="n">value</span>
+                <span class="k">for</span> <span class="n">series</span> <span class="ow">in</span> <span class="n">values</span>
+                <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">(</span>
+                    <span class="n">series</span><span class="o">.</span><span class="n">cat</span><span class="o">.</span><span class="n">categories</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">CategoricalDtype</span><span class="p">)</span>
+                    <span class="k">else</span> <span class="n">series</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span>
+                <span class="p">)</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+            <span class="p">}</span>
+            <span class="n">markers</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="n">_alternate_categorical_na_marker</span><span class="p">(</span><span class="n">observed</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="nb">any</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="k">for</span> <span class="n">series</span> <span class="ow">in</span> <span class="n">values</span><span class="p">):</span>
+            <span class="n">markers</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"_NA"</span>
+    <span class="k">return</span> <span class="n">markers</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_replay_categorical_na_markers</span><span class="p">(</span>
+    <span class="n">state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">use_model_matrix</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Use stored markers or recover their meaning from a legacy schema."""</span>
+    <span class="n">fitted_markers</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"categorical_na_markers"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">fitted_markers</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">fitted_markers</span>
+    <span class="n">variables</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"variables"</span><span class="p">,</span> <span class="p">()))</span>
+    <span class="n">markers</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">levels</span> <span class="ow">in</span> <span class="n">state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"category_levels"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="s2">"_NA"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">NA_INDICATOR_PREFIX</span><span class="si">}{</span><span class="n">column</span><span class="si">}</span><span class="s2">"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">variables</span><span class="p">:</span>
+            <span class="n">markers</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="n">_alternate_categorical_na_marker</span><span class="p">(</span><span class="n">levels</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">use_model_matrix</span><span class="p">:</span>
+            <span class="c1"># Encoded training rejected caller-supplied indicators, so the</span>
+            <span class="c1"># fitted indicator proves this label represented missing values.</span>
+            <span class="n">markers</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"_NA"</span>
+    <span class="k">return</span> <span class="n">markers</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_reject_categorical_na_aliases</span><span class="p">(</span>
+    <span class="n">sample</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">markers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">unfilled_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">column</span><span class="p">,</span> <span class="n">marker</span> <span class="ow">in</span> <span class="n">markers</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">unfilled_columns</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="n">frame</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">frame</span> <span class="ow">and</span> <span class="n">frame</span><span class="p">[</span><span class="n">column</span><span class="p">]</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="n">marker</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="n">unused_level</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="s2">", and any '_NA' category the fit data declared but never used,"</span>
+                <span class="k">if</span> <span class="n">marker</span> <span class="o">==</span> <span class="s2">"_NA"</span>
+                <span class="k">else</span> <span class="s2">""</span>
+            <span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Replay variable '</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">' has unseen categories: </span><span class="si">{</span><span class="p">[</span><span class="n">marker</span><span class="p">]</span><span class="si">}</span><span class="s2">. "</span>
+                <span class="sa">f</span><span class="s2">"The fitted model encodes missing values</span><span class="si">{</span><span class="n">unused_level</span><span class="si">}</span><span class="s2"> as "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">marker</span><span class="si">!r}</span><span class="s2">, so this value would alias them. Refit with data that "</span>
+                <span class="s2">"contains this literal value to score it separately from missing values."</span>
+            <span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">build_design_matrix</span><span class="p">(</span>
     <span class="n">sample_covars</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">target_covars</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
@@ -1310,6 +1535,7 @@
     <span class="n">fit_penalties_skl</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">matrix_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">preprocessing_state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">raw_unfilled_na_columns</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Build the combined design matrix used by IPW weighting.</span>
 
@@ -1378,6 +1604,9 @@
 <span class="sd">        stateful formulas raise actionable errors instead of being re-encoded.</span>
 <span class="sd">        Raw native-categorical replay maps novel categories to missing values,</span>
 <span class="sd">        preserving the estimator's existing missing-category policy.</span>
+<span class="sd">    raw_unfilled_na_columns:</span>
+<span class="sd">        Raw-path columns whose missing values remain for the native learner.</span>
+<span class="sd">        Missing-value indicators are still generated for these columns.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -1406,6 +1635,24 @@
 <span class="sd">        were applied, or ``None``.</span>
 <span class="sd">    """</span>
     <span class="n">sample_n</span> <span class="o">=</span> <span class="n">sample_covars</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">categorical_na_markers</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">na_action</span> <span class="o">==</span> <span class="s2">"add_indicator"</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">categorical_na_markers</span> <span class="o">=</span> <span class="n">_replay_categorical_na_markers</span><span class="p">(</span>
+                <span class="n">preprocessing_state</span><span class="p">,</span> <span class="n">use_model_matrix</span>
+            <span class="p">)</span>
+            <span class="n">_reject_categorical_na_aliases</span><span class="p">(</span>
+                <span class="n">sample_covars</span><span class="p">,</span>
+                <span class="n">target_covars</span><span class="p">,</span>
+                <span class="n">categorical_na_markers</span><span class="p">,</span>
+                <span class="n">raw_unfilled_na_columns</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">elif</span> <span class="ow">not</span> <span class="n">use_model_matrix</span> <span class="ow">and</span> <span class="n">project_to_columns</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># Without a stored state, a replay cannot know which label the fit</span>
+            <span class="c1"># used for missing values, so it keeps the legacy "_NA" label.</span>
+            <span class="n">categorical_na_markers</span> <span class="o">=</span> <span class="n">_fit_categorical_na_markers</span><span class="p">(</span>
+                <span class="n">sample_covars</span><span class="p">,</span> <span class="n">target_covars</span><span class="p">,</span> <span class="n">raw_unfilled_na_columns</span>
+            <span class="p">)</span>
 
     <span class="c1"># -- Step 1: Build the combined matrix via one of three paths ----------</span>
     <span class="k">if</span> <span class="n">use_model_matrix</span> <span class="ow">and</span> <span class="n">project_to_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -1425,6 +1672,7 @@
             <span class="n">na_action</span><span class="o">=</span><span class="n">na_action</span><span class="p">,</span>
             <span class="n">project_to_columns</span><span class="o">=</span><span class="n">project_to_columns</span><span class="p">,</span>
             <span class="n">preprocessing_state</span><span class="o">=</span><span class="n">preprocessing_state</span><span class="p">,</span>
+            <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="k">elif</span> <span class="n">use_model_matrix</span><span class="p">:</span>
         <span class="p">(</span>
@@ -1443,6 +1691,7 @@
             <span class="n">na_action</span><span class="o">=</span><span class="n">na_action</span><span class="p">,</span>
             <span class="n">penalty_factor</span><span class="o">=</span><span class="n">penalty_factor</span><span class="p">,</span>
             <span class="n">preprocessing_state</span><span class="o">=</span><span class="n">preprocessing_state</span><span class="p">,</span>
+            <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="p">(</span>
@@ -1457,7 +1706,12 @@
             <span class="n">sample_covars</span><span class="p">,</span>
             <span class="n">target_covars</span><span class="p">,</span>
             <span class="n">na_action</span><span class="o">=</span><span class="n">na_action</span><span class="p">,</span>
+            <span class="n">unfilled_na_columns</span><span class="o">=</span><span class="n">raw_unfilled_na_columns</span><span class="p">,</span>
+            <span class="n">categorical_na_markers</span><span class="o">=</span><span class="n">categorical_na_markers</span><span class="p">,</span>
         <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">preprocessing_state</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">categorical_na_markers</span><span class="p">:</span>
+        <span class="n">out_state</span><span class="p">[</span><span class="s2">"categorical_na_markers"</span><span class="p">]</span> <span class="o">=</span> <span class="n">categorical_na_markers</span>
 
     <span class="n">sample_n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_rows</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">scaler_weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -1484,6 +1738,7 @@
             <span class="n">allow_unknown_categories</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">out_state</span> <span class="o">=</span> <span class="n">preprocessing_state</span>
+        <span class="n">columns</span> <span class="o">=</span> <span class="n">combined_matrix</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
 
     <span class="c1"># -- Step 2: Reindex DataFrame to stored columns (raw holdout path) ----</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">combined_matrix</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="ow">and</span> <span class="n">project_to_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>

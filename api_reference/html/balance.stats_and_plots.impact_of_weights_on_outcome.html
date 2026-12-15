@@ -66,69 +66,55 @@
 <dd class="field-odd"><p>pd.DataFrame</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd</p>
-<p>from balance.sample_class import Sample
-from balance.stats_and_plots.impact_of_weights_on_outcome import (</p>
-<blockquote>
-<div><p>compare_adjusted_weighted_outcome_ss,</p>
-</div></blockquote>
-<p>)</p>
-<dl>
-<dt>sample = Sample.from_frame(</dt><dd><dl>
-<dt>pd.DataFrame(</dt><dd><dl class="simple">
-<dt>{</dt><dd><p>“id”: [1, 2, 3],
-“x”: [0.1, 0.2, 0.3],
-“weight”: [1.0, 1.0, 1.0],
-“outcome”: [1.0, 2.0, 3.0],</p>
-</dd>
-</dl>
-<p>}</p>
-</dd>
-</dl>
-<p>),
-id_column=”id”,
-weight_column=”weight”,
-outcome_columns=(“outcome”,),</p>
-</dd>
-</dl>
-<p>)
-target = Sample.from_frame(</p>
-<blockquote>
-<div><dl>
-<dt>pd.DataFrame(</dt><dd><dl class="simple">
-<dt>{</dt><dd><p>“id”: [4, 5, 6],
-“x”: [0.1, 0.2, 0.3],
-“weight”: [1.0, 1.0, 1.0],
-“outcome”: [1.0, 2.0, 3.0],</p>
-</dd>
-</dl>
-<p>}</p>
-</dd>
-</dl>
-<p>),
-id_column=”id”,
-weight_column=”weight”,
-outcome_columns=(“outcome”,),</p>
-</div></blockquote>
-<p>)
-adjusted_a = sample.set_target(target).adjust(method=”null”)
-adjusted_b = sample.set_target(target).adjust(method=”null”)
-adjusted_b.set_weights(pd.Series([1.0, 2.0, 3.0], index=adjusted_b.df.index))</p>
-<dl class="simple">
-<dt>impact = compare_adjusted_weighted_outcome_ss(</dt><dd><p>adjusted_a, adjusted_b, round_ndigits=3</p>
-</dd>
-</dl>
-<p>)
-print(impact.to_string())</p>
-</div></blockquote>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.sample_class</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sample</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.impact_of_weights_on_outcome</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">compare_adjusted_weighted_outcome_ss</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">sample</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+        <span class="p">{</span>
+            <span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span>
+            <span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">],</span>
+            <span class="s2">"weight"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">],</span>
+            <span class="s2">"outcome"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">],</span>
+        <span class="p">}</span>
+    <span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+    <span class="n">outcome_columns</span><span class="o">=</span><span class="p">(</span><span class="s2">"outcome"</span><span class="p">,),</span>
+<span class="p">)</span>
+<span class="n">target</span> <span class="o">=</span> <span class="n">Sample</span><span class="o">.</span><span class="n">from_frame</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+        <span class="p">{</span>
+            <span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">],</span>
+            <span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">],</span>
+            <span class="s2">"weight"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">],</span>
+            <span class="s2">"outcome"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">],</span>
+        <span class="p">}</span>
+    <span class="p">),</span>
+    <span class="n">id_column</span><span class="o">=</span><span class="s2">"id"</span><span class="p">,</span>
+    <span class="n">weight_column</span><span class="o">=</span><span class="s2">"weight"</span><span class="p">,</span>
+    <span class="n">outcome_columns</span><span class="o">=</span><span class="p">(</span><span class="s2">"outcome"</span><span class="p">,),</span>
+<span class="p">)</span>
+<span class="n">adjusted_a</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"null"</span><span class="p">)</span>
+<span class="n">adjusted_b</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">set_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"null"</span><span class="p">)</span>
+<span class="n">adjusted_b</span><span class="o">.</span><span class="n">set_weights</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">],</span> <span class="n">index</span><span class="o">=</span><span class="n">adjusted_b</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="p">))</span>
+
+<span class="n">impact</span> <span class="o">=</span> <span class="n">compare_adjusted_weighted_outcome_ss</span><span class="p">(</span>
+    <span class="n">adjusted_a</span><span class="p">,</span> <span class="n">adjusted_b</span><span class="p">,</span> <span class="n">round_ndigits</span><span class="o">=</span><span class="mi">3</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">impact</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
 </pre></div>
 </div>
-<p>outcome
-outcome       2.0     4.667      2.667         -4.922         10.256   1.512     0.27  3.0</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>        mean_yw0  mean_yw1  mean_diff  diff_ci_lower  diff_ci_upper  t_stat  p_value    n
+outcome
+outcome       2.0     4.667      2.667         -4.922         10.256   1.512     0.27  3.0
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -155,25 +141,22 @@ between 0 and 1.</p></li>
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd</p>
-<dl class="simple">
-<dt>from balance.stats_and_plots.impact_of_weights_on_outcome import (</dt><dd><p>weights_impact_on_outcome_ss,</p>
-</dd>
-</dl>
-<p>)</p>
-<dl class="simple">
-<dt>result = weights_impact_on_outcome_ss(</dt><dd><p>y=pd.Series([1.0, 2.0, 3.0, 4.0]),
-w0=pd.Series([1.0, 1.0, 1.0, 1.0]),
-w1=pd.Series([1.0, 2.0, 1.0, 2.0]),
-method=”t_test”,</p>
-</dd>
-</dl>
-<p>)
-print(result.round(3).to_string())</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.impact_of_weights_on_outcome</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">weights_impact_on_outcome_ss</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">weights_impact_on_outcome_ss</span><span class="p">(</span>
+    <span class="n">y</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">]),</span>
+    <span class="n">w0</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]),</span>
+    <span class="n">w1</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">]),</span>
+    <span class="n">method</span><span class="o">=</span><span class="s2">"t_test"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</pre></div>
+</div>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>mean_yw0         2.500
 mean_yw1         2.667
 mean_diff        0.167

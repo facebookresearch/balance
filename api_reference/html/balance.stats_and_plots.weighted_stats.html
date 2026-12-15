@@ -54,56 +54,63 @@ weighted_mean and var_of_weighted_mean, so the center and uncertainty use
 the same observed rows. A column without observed positive weight returns
 a pair of NaNs.</p>
 <p>If no weights are supplied, it assumes that all values have equal weights of 1.0.</p>
-<p>v (Union[List[float], pd.Series, pd.DataFrame, np.ndarray]): A series of values. If v is a DataFrame, the weighted mean and its confidence interval will be calculated for each column using the same set of weights from <cite>w</cite>.
-w (Optional[Union[List[float], pd.Series, np.ndarray]]): A series of weights to be used with <cite>v</cite>. If None, all values will be weighted equally.
-conf_level (float, optional): Confidence level for the interval, between 0 and 1. Defaults to 0.95.
-round_ndigits (Optional[int], optional): Number of decimal places to round the confidence interval. If None, the values will not be rounded. Defaults to None.
-inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.</p>
 <dl class="field-list simple">
-<dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p><p>The confidence interval of the weighted mean. If <cite>v</cite> is a DataFrame with several columns, the pd.Series will have a value for the confidence interval of each column. The values are of data type Tuple[np.float64, np.float64].
-If <cite>inf_rm</cite> is False:</p>
-<blockquote>
-<div><p>If <cite>v</cite> has infinite values, the output will be <cite>Inf</cite>.
-If <cite>w</cite> has infinite values, the output will be <cite>np.nan</cite>.</p>
-</div></blockquote>
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>v</strong> (<em>Union</em><em>[</em><em>List</em><em>[</em><em>float</em><em>]</em><em>, </em><em>pd.Series</em><em>, </em><em>pd.DataFrame</em><em>, </em><em>np.ndarray</em><em>]</em>) – Values to
+summarize. For a DataFrame, each column uses the same weights <code class="docutils literal notranslate"><span class="pre">w</span></code>.</p></li>
+<li><p><strong>w</strong> (<em>Optional</em><em>[</em><em>Union</em><em>[</em><em>List</em><em>[</em><em>float</em><em>]</em><em>, </em><em>pd.Series</em><em>, </em><em>np.ndarray</em><em>]</em><em>]</em>) – Weights for
+<code class="docutils literal notranslate"><span class="pre">v</span></code>. If None, all values are weighted equally.</p></li>
+<li><p><strong>conf_level</strong> (<em>float</em><em>, </em><em>optional</em>) – Confidence level between 0 and 1.
+Defaults to 0.95.</p></li>
+<li><p><strong>round_ndigits</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em><em>, </em><em>optional</em>) – Number of decimal places to
+round the interval to. None keeps full precision. Defaults to None.</p></li>
+<li><p><strong>inf_rm</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to omit infinite values and weights.
+Defaults to False.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><dl class="simple">
+<dt>A confidence interval for the weighted mean of each column,</dt><dd><p>given as a tuple of two <code class="docutils literal notranslate"><span class="pre">np.float64</span></code> values. With <code class="docutils literal notranslate"><span class="pre">inf_rm=False</span></code>,
+infinite values in <code class="docutils literal notranslate"><span class="pre">v</span></code> produce <code class="docutils literal notranslate"><span class="pre">Inf</span></code> and infinite weights in
+<code class="docutils literal notranslate"><span class="pre">w</span></code> produce <code class="docutils literal notranslate"><span class="pre">np.nan</span></code>.</p>
+</dd>
+</dl>
 </p>
 </dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>pd.Series</p>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.stats_and_plots.weighted_stats import ci_of_weighted_mean</p>
-<dl class="simple">
-<dt>ci_of_weighted_mean(pd.Series((1, 2, 3, 4)))</dt><dd><p># 0    (1.404346824279273, 3.5956531757207273)
-# dtype: object</p>
-</dd>
-<dt>ci_of_weighted_mean(pd.Series((1, 2, 3, 4)), round_ndigits = 3).to_list()</dt><dd><p># [(1.404, 3.596)]</p>
-</dd>
-<dt>ci_of_weighted_mean(pd.Series((1, 2, 3, 4)), pd.Series((1, 2, 3, 4)))</dt><dd><p># 0    (2.039817664728938, 3.960182335271062)
-# dtype: object</p>
-</dd>
-<dt>ci_of_weighted_mean(pd.Series((1, 2, 3, 4)), pd.Series((1, 2, 3, 4)), round_ndigits = 3).to_list()</dt><dd><p># [(2.04, 3.96)]</p>
-</dd>
-<dt>df = pd.DataFrame(</dt><dd><p>{“a”: [1,2,3,4], “b”: [1,1,1,1]}</p>
-</dd>
-</dl>
-<p>)
-w = pd.Series((1, 2, 3, 4))
-ci_of_weighted_mean(df, w, conf_level = 0.99, round_ndigits = 3)</p>
-<blockquote>
-<div><p># a    (1.738, 4.262)
-# b        (1.0, 1.0)
-# dtype: object</p>
-</div></blockquote>
-<dl class="simple">
-<dt>ci_of_weighted_mean(df, w, conf_level = 0.99, round_ndigits = 3).to_dict()</dt><dd><p># {‘a’: (1.738, 4.262), ‘b’: (1.0, 1.0)}</p>
-</dd>
-</dl>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">ci_of_weighted_mean</span>
+
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># 0    (1.404346824279273, 3.5956531757207273)</span>
+    <span class="c1"># dtype: object</span>
+
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">round_ndigits</span> <span class="o">=</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span>
+    <span class="c1"># [(1.404, 3.596)]</span>
+
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># 0    (2.039817664728938, 3.960182335271062)</span>
+    <span class="c1"># dtype: object</span>
+
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">round_ndigits</span> <span class="o">=</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span>
+    <span class="c1"># [(2.04, 3.96)]</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">],</span> <span class="s2">"b"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">]}</span>
+<span class="p">)</span>
+<span class="n">w</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">conf_level</span> <span class="o">=</span> <span class="mf">0.99</span><span class="p">,</span> <span class="n">round_ndigits</span> <span class="o">=</span> <span class="mi">3</span><span class="p">)</span>
+    <span class="c1"># a    (1.738, 4.262)</span>
+    <span class="c1"># b        (1.0, 1.0)</span>
+    <span class="c1"># dtype: object</span>
+<span class="n">ci_of_weighted_mean</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">conf_level</span> <span class="o">=</span> <span class="mf">0.99</span><span class="p">,</span> <span class="n">round_ndigits</span> <span class="o">=</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
+    <span class="c1"># {'a': (1.738, 4.262), 'b': (1.0, 1.0)}</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -117,18 +124,21 @@ run <code class="xref py py-func docutils literal notranslate"><span class="pre"
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>df</strong> (<em>pd.DataFrame</em>) – Some DataFrame to get stats (mean, std, etc.) for.</p></li>
-<li><p><strong>weights</strong> (<em>Union</em><em>[ </em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>np.ndarray</em><em>, </em><em>]</em><em>, </em><em>optional</em>) – Weights to apply for the computation. Defaults to None.</p></li>
+<li><p><strong>weights</strong> (<em>Union</em><em>[ </em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>np.ndarray</em><em>, </em><em>]</em><em>, </em><em>optional</em>) – Weights paired
+by position with the original rows of <code class="docutils literal notranslate"><span class="pre">df</span></code>. Rows omitted by model
+matrix preprocessing also omit their weights. Defaults to None.</p></li>
 <li><p><strong>stat</strong> (<em>str</em><em>, </em><em>optional</em>) – <p>Which statistic to calculate on the data.
-If mean - uses <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="balance.stats_and_plots.weighted_stats.weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_mean()</span></code></a> (with inf_rm=True)
-If std - uses <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_sd" title="balance.stats_and_plots.weighted_stats.weighted_sd"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_sd()</span></code></a> (with inf_rm=True)
-If var_of_mean - uses <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.var_of_weighted_mean" title="balance.stats_and_plots.weighted_stats.var_of_weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">var_of_weighted_mean()</span></code></a> (with inf_rm=True)
-If ci_of_mean - uses <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.ci_of_weighted_mean" title="balance.stats_and_plots.weighted_stats.ci_of_weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">ci_of_weighted_mean()</span></code></a> (with inf_rm=True)
-If something else - tries to use <code class="xref py py-func docutils literal notranslate"><span class="pre">statsmodels.stats.weightstats.DescrStatsW()</span></code>.</p>
-<blockquote>
-<div><p>This supports stat such as: std_mean, sum_weights, nobs, etc. See function documentation to see more.
-(while removing mutual nan using <code class="xref py py-func docutils literal notranslate"><span class="pre">rm_mutual_nas()</span></code>)</p>
-</div></blockquote>
-<p>Defaults to “mean”.</p>
+Defaults to <code class="docutils literal notranslate"><span class="pre">&quot;mean&quot;</span></code>. Supported statistics include:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;mean&quot;</span></code> via <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="balance.stats_and_plots.weighted_stats.weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_mean()</span></code></a></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;std&quot;</span></code> via <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_sd" title="balance.stats_and_plots.weighted_stats.weighted_sd"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_sd()</span></code></a></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;var_of_mean&quot;</span></code> via <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.var_of_weighted_mean" title="balance.stats_and_plots.weighted_stats.var_of_weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">var_of_weighted_mean()</span></code></a></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;ci_of_mean&quot;</span></code> via <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.ci_of_weighted_mean" title="balance.stats_and_plots.weighted_stats.ci_of_weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">ci_of_weighted_mean()</span></code></a></p></li>
+</ul>
+<p>These four statistics use <code class="docutils literal notranslate"><span class="pre">inf_rm=True</span></code>. Other supported
+statistics, including <code class="docutils literal notranslate"><span class="pre">std_mean</span></code>, <code class="docutils literal notranslate"><span class="pre">sum_weights</span></code> and <code class="docutils literal notranslate"><span class="pre">nobs</span></code>,
+use <code class="xref py py-class docutils literal notranslate"><span class="pre">statsmodels.stats.weightstats.DescrStatsW</span></code> after
+removing mutual missing values with <code class="xref py py-func docutils literal notranslate"><span class="pre">rm_mutual_nas()</span></code>.</p>
 </p></li>
 <li><p><strong>weighted</strong> (<em>bool</em><em>, </em><em>optional</em>) – If stat is not “mean” or “std”, if to use the weights with the DescrStatsW function.
 Defaults to True.</p></li>
@@ -153,98 +163,87 @@ statistics (and taking precedence over numeric_only). Defaults to None.</p></li>
 <dd class="field-odd"><p>pd.DataFrame</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import numpy as np
-import pandas as pd
-from balance.stats_and_plots.weighted_stats import descriptive_stats, weighted_mean, weighted_sd</p>
-<p># Without weights
-x = [1, 2, 3, 4]
-print(descriptive_stats(pd.DataFrame(x), stat=”mean”))
-print(np.mean(x))
-print(weighted_mean(x))</p>
-<blockquote>
-<div><p>#     0
-# 0  2.5
-# 2.5
-# 0    2.5
-# dtype: float64</p>
-</div></blockquote>
-<dl class="simple">
-<dt>print(descriptive_stats(pd.DataFrame(x), stat=”var_of_mean”))</dt><dd><p>#         0
-# 0  0.3125</p>
-</dd>
-</dl>
-<p>print(descriptive_stats(pd.DataFrame(x), stat=”std”))
-print(weighted_sd(x))
-x2 = pd.Series(x)
-print(np.sqrt( np.sum((x2 - x2.mean())**2) / (len(x)-1) ))</p>
-<blockquote>
-<div><p>#         0
-# 0  1.290994
-# 0    1.290994
-# dtype: float64
-# 1.2909944487358056
-# Notice that it is different from
-# print(np.std(x))
-# which gives: 1.118033988749895
-# Which is the MLE (i.e.: biased, dividing by n and not n-1) estimator for std:
-# (np.sqrt( np.sum((x2 - x2.mean())**2) / (len(x)) ))</p>
-</div></blockquote>
-<p>x2 = pd.Series(x)
-tmp_sd = np.sqrt(np.sum((x2 - x2.mean()) ** 2) / (len(x) - 1))
-tmp_se = tmp_sd / np.sqrt(len(x))
-print(descriptive_stats(pd.DataFrame(x), stat=”std_mean”).iloc[0, 0])
-print(tmp_se)</p>
-<blockquote>
-<div><p># 0.6454972243679029
-# 0.6454972243679028</p>
-</div></blockquote>
-<p># Weighted results
-x, w = [1, 2, 3, 4], [1, 2, 3, 4]
-print(descriptive_stats(pd.DataFrame(x), w, stat=”mean”))</p>
-<blockquote>
-<div><p>#      0
-# 0  3.0</p>
-</div></blockquote>
-<dl class="simple">
-<dt>print(descriptive_stats(pd.DataFrame(x), w, stat=”std”))</dt><dd><p>#           0
-# 0  1.195229</p>
-</dd>
-<dt>print(descriptive_stats(pd.DataFrame(x), w, stat=”std_mean”))</dt><dd><p>#           0
-# 0  0.333333</p>
-</dd>
-<dt>print(descriptive_stats(pd.DataFrame(x), w, stat=”var_of_mean”))</dt><dd><p>#       0
-# 0  0.24</p>
-</dd>
-<dt>print(descriptive_stats(pd.DataFrame(x), w, stat=”ci_of_mean”, conf_level = 0.99, round_ndigits=3))</dt><dd><p>#                 0
-# 0  (1.738, 4.262)</p>
-</dd>
-</dl>
-<p># Formula examples
-df = pd.DataFrame({“num”: [1, 2, 3], “group”: [“a”, “b”, “a”]})
-# Default formula includes all variables and encodes categoricals.
-print(descriptive_stats(df, stat=”mean”))</p>
-<blockquote>
-<div><p>#    group[a]  group[b]  num
-# 0      0.67      0.33  2.0</p>
-</div></blockquote>
-<dl class="simple">
-<dt>print(descriptive_stats(df, stat=”mean”, formula=”num”))</dt><dd><p>#     num
-# 0  2.0</p>
-</dd>
-<dt>print(descriptive_stats(df, stat=”mean”, formula=”group”))</dt><dd><p>#    group[a]  group[b]
-# 0       0.67      0.33</p>
-</dd>
-<dt>print(descriptive_stats(df, stat=”mean”, formula=”num + group”))</dt><dd><p>#    group[a]  group[b]  num
-# 0      0.67      0.33  2.0</p>
-</dd>
-<dt>print(descriptive_stats(df, stat=”mean”, formula=”num + group + num:group”))</dt><dd><p>#    group[a]  group[b]  num  num:group[T.b]
-# 0      0.67      0.33  2.0            0.67</p>
-</dd>
-</dl>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">descriptive_stats</span><span class="p">,</span> <span class="n">weighted_mean</span><span class="p">,</span> <span class="n">weighted_sd</span>
+
+<span class="c1"># Without weights</span>
+<span class="n">x</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">weighted_mean</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
+    <span class="c1">#     0</span>
+    <span class="c1"># 0  2.5</span>
+    <span class="c1"># 2.5</span>
+    <span class="c1"># 0    2.5</span>
+    <span class="c1"># dtype: float64</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"var_of_mean"</span><span class="p">))</span>
+    <span class="c1">#         0</span>
+    <span class="c1"># 0  0.3125</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"std"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">weighted_sd</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
+<span class="n">x2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">x2</span> <span class="o">-</span> <span class="n">x2</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span> <span class="p">))</span>
+    <span class="c1">#         0</span>
+    <span class="c1"># 0  1.290994</span>
+    <span class="c1"># 0    1.290994</span>
+    <span class="c1"># dtype: float64</span>
+    <span class="c1"># 1.2909944487358056</span>
+    <span class="c1"># Notice that it is different from</span>
+    <span class="c1"># print(np.std(x))</span>
+    <span class="c1"># which gives: 1.118033988749895</span>
+    <span class="c1"># Which is the MLE (i.e.: biased, dividing by n and not n-1) estimator for std:</span>
+    <span class="c1"># (np.sqrt( np.sum((x2 - x2.mean())**2) / (len(x)) ))</span>
+
+<span class="n">x2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="n">tmp_sd</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">x2</span> <span class="o">-</span> <span class="n">x2</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">**</span> <span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
+<span class="n">tmp_se</span> <span class="o">=</span> <span class="n">tmp_sd</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"std_mean"</span><span class="p">)</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">tmp_se</span><span class="p">)</span>
+    <span class="c1"># 0.6454972243679029</span>
+    <span class="c1"># 0.6454972243679028</span>
+
+<span class="c1"># Weighted results</span>
+<span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">w</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">))</span>
+    <span class="c1">#      0</span>
+    <span class="c1"># 0  3.0</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">w</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"std"</span><span class="p">))</span>
+    <span class="c1">#           0</span>
+    <span class="c1"># 0  1.195229</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">w</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"std_mean"</span><span class="p">))</span>
+    <span class="c1">#           0</span>
+    <span class="c1"># 0  0.333333</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">w</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"var_of_mean"</span><span class="p">))</span>
+    <span class="c1">#       0</span>
+    <span class="c1"># 0  0.24</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">w</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"ci_of_mean"</span><span class="p">,</span> <span class="n">conf_level</span> <span class="o">=</span> <span class="mf">0.99</span><span class="p">,</span> <span class="n">round_ndigits</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>
+    <span class="c1">#                 0</span>
+    <span class="c1"># 0  (1.738, 4.262)</span>
+
+<span class="c1"># Formula examples</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"num"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="s2">"group"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">,</span> <span class="s2">"a"</span><span class="p">]})</span>
+<span class="c1"># Default formula includes all variables and encodes categoricals.</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">))</span>
+    <span class="c1">#    group[a]  group[b]  num</span>
+    <span class="c1"># 0      0.67      0.33  2.0</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">,</span> <span class="n">formula</span><span class="o">=</span><span class="s2">"num"</span><span class="p">))</span>
+    <span class="c1">#     num</span>
+    <span class="c1"># 0  2.0</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">,</span> <span class="n">formula</span><span class="o">=</span><span class="s2">"group"</span><span class="p">))</span>
+    <span class="c1">#    group[a]  group[b]</span>
+    <span class="c1"># 0       0.67      0.33</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">,</span> <span class="n">formula</span><span class="o">=</span><span class="s2">"num + group"</span><span class="p">))</span>
+    <span class="c1">#    group[a]  group[b]  num</span>
+    <span class="c1"># 0      0.67      0.33  2.0</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">descriptive_stats</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">stat</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">,</span> <span class="n">formula</span><span class="o">=</span><span class="s2">"num + group + num:group"</span><span class="p">))</span>
+    <span class="c1">#    group[a]  group[b]  num  num:group[T.b]</span>
+    <span class="c1"># 0      0.67      0.33  2.0            0.67</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -265,54 +264,47 @@ If None than assumes weights is 1 for all rows. The defaults is None.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><dl class="simple">
-<dt>a pd.DataFrame with columns:</dt><dd><ul class="simple">
-<li><p><cite>column</cite>, the aggregation variable (named <cite>category</cite> if it is called <cite>prop</cite>), and,</p></li>
-<li><p>’prop’, the aggregated (weighted) proportion of rows from each group in ‘column’.</p></li>
+<dd class="field-even"><p><p>a pd.DataFrame with columns:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">column</span></code>, the aggregation variable (named <code class="docutils literal notranslate"><span class="pre">category</span></code> if it is called <code class="docutils literal notranslate"><span class="pre">prop</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">prop</span></code>, the weighted proportion of rows from each group in <code class="docutils literal notranslate"><span class="pre">column</span></code>.</p></li>
 </ul>
-</dd>
-</dl>
+</div></blockquote>
 </p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>pd.DataFrame</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.stats_and_plots.weighted_stats import relative_frequency_table
-import pandas as pd</p>
-<dl class="simple">
-<dt>df = pd.DataFrame({</dt><dd><p>‘group’: (‘a’, ‘b’, ‘c’, ‘c’),
-‘v1’: (1, 2, 3, 4),</p>
-</dd>
-</dl>
-<p>})
-print(relative_frequency_table(df, ‘group’))</p>
-<blockquote>
-<div><p>#     group  prop
-#   0     a  0.25
-#   1     b  0.25
-#   2     c  0.50</p>
-</div></blockquote>
-<dl class="simple">
-<dt>print(relative_frequency_table(df, ‘group’, pd.Series((2, 1, 1, 1),)))</dt><dd><p>#     group  prop
-#   0     a   0.4
-#   1     b   0.2
-#   2     c   0.4</p>
-</dd>
-</dl>
-<p># Using a pd.Series:
-a_series = df[‘group’]
-print(relative_frequency_table(a_series))</p>
-<blockquote>
-<div><p>#   group  prop
-# 0     a  0.25
-# 1     b  0.25
-# 2     c  0.50</p>
-</div></blockquote>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">relative_frequency_table</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s1">'group'</span><span class="p">:</span> <span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span>
+    <span class="s1">'v1'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
+<span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="s1">'group'</span><span class="p">))</span>
+    <span class="c1">#     group  prop</span>
+    <span class="c1">#   0     a  0.25</span>
+    <span class="c1">#   1     b  0.25</span>
+    <span class="c1">#   2     c  0.50</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="s1">'group'</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),)))</span>
+    <span class="c1">#     group  prop</span>
+    <span class="c1">#   0     a   0.4</span>
+    <span class="c1">#   1     b   0.2</span>
+    <span class="c1">#   2     c   0.4</span>
+
+<span class="c1"># Using a pd.Series:</span>
+<span class="n">a_series</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="s1">'group'</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">relative_frequency_table</span><span class="p">(</span><span class="n">a_series</span><span class="p">))</span>
+    <span class="c1">#   group  prop</span>
+    <span class="c1"># 0     a  0.25</span>
+    <span class="c1"># 1     b  0.25</span>
+    <span class="c1"># 2     c  0.50</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -322,61 +314,59 @@ print(relative_frequency_table(a_series))</p>
 <p>If no weights are supplied, it assumes that all values have equal weights of 1.0.</p>
 <p>See: <a class="reference external" href="https://en.wikipedia.org/wiki/Weighted_arithmetic_mean#Variance_of_the_weighted_mean_(%CF%80-estimator_for_ratio-mean">https://en.wikipedia.org/wiki/Weighted_arithmetic_mean#Variance_of_the_weighted_mean_(%CF%80-estimator_for_ratio-mean</a>)</p>
 <p>Uses <code class="xref py py-func docutils literal notranslate"><span class="pre">_prepare_weighted_stat_args()</span></code>.</p>
-<dl class="simple">
-<dt>v (Union[List, pd.Series, pd.DataFrame, np.matrix]): A series of values.</dt><dd><p>Missing values and their weights are omitted separately for each column,
-using the same observed rows as weighted_mean. Real zeros are retained.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>v</strong> (<em>Union</em><em>[</em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>pd.DataFrame</em><em>, </em><em>np.matrix</em><em>]</em>) – A series of values.
+Missing values and their weights are omitted separately for each
+column, using the same observed rows as <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="balance.stats_and_plots.weighted_stats.weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_mean()</span></code></a>.
+Real zeros are retained.</p></li>
+<li><p><strong>w</strong> (<em>Optional</em><em>[</em><em>Union</em><em>[</em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>np.ndarray</em><em>]</em><em>]</em>) – Weights for <code class="docutils literal notranslate"><span class="pre">v</span></code>.
+Missing weights are omitted. If None, all values are weighted equally.</p></li>
+<li><p><strong>inf_rm</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to omit infinite values and weights.
+Defaults to False.</p></li>
+</ul>
 </dd>
-<dt>w (Optional[Union[List, pd.Series, np.ndarray]]): A series of weights to be used with <cite>v</cite>.</dt><dd><p>Missing weights are omitted. If None, all values will be weighted equally.</p>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><dl class="simple">
+<dt>The variance of the weighted mean of each column, as</dt><dd><p><code class="docutils literal notranslate"><span class="pre">np.float64</span></code>. With <code class="docutils literal notranslate"><span class="pre">inf_rm=False</span></code>, infinite values in <code class="docutils literal notranslate"><span class="pre">v</span></code>
+produce <code class="docutils literal notranslate"><span class="pre">Inf</span></code> and infinite weights in <code class="docutils literal notranslate"><span class="pre">w</span></code> produce <code class="docutils literal notranslate"><span class="pre">np.nan</span></code>.</p>
 </dd>
 </dl>
-<p>inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p><p>The variance of the weighted mean. If <cite>v</cite> is a DataFrame with several columns, the pd.Series will have a value for the weighted variance of each column. The values are of data type <cite>np.float64</cite>.
-If <cite>inf_rm</cite> is False:</p>
-<blockquote>
-<div><p>If <cite>v</cite> has infinite values, the output will be <cite>Inf</cite>.
-If <cite>w</cite> has infinite values, the output will be <cite>np.nan</cite>.</p>
-</div></blockquote>
 </p>
 </dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>pd.Series</p>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.stats_and_plots.weighted_stats import var_of_weighted_mean</p>
-<p>#  In R: sum((1:4 - mean(1:4))^2 / 4) / (4)
-#  [1] 0.3125
-var_of_weighted_mean(pd.Series((1, 2, 3, 4)))</p>
-<blockquote>
-<div><p># pd.Series(0.3125)</p>
-</div></blockquote>
-<p>#  For a reproducible R example, see: <a class="reference external" href="https://gist.github.com/talgalili/b92cd8cdcbfc287e331a8f27db265c00">https://gist.github.com/talgalili/b92cd8cdcbfc287e331a8f27db265c00</a>
-var_of_weighted_mean(pd.Series((1, 2, 3, 4)), pd.Series((1, 2, 3, 4)))</p>
-<blockquote>
-<div><p># pd.Series(0.24)</p>
-</div></blockquote>
-<dl class="simple">
-<dt>df = pd.DataFrame(</dt><dd><p>{“a”: [1,2,3,4], “b”: [1,1,1,1]}</p>
-</dd>
-</dl>
-<p>)
-w = pd.Series((1, 2, 3, 4))
-var_of_weighted_mean(df, w)</p>
-<blockquote>
-<div><p># a    0.24
-# b    0.00
-# dtype: float64</p>
-</div></blockquote>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">var_of_weighted_mean</span>
+
+<span class="c1">#  In R: sum((1:4 - mean(1:4))^2 / 4) / (4)</span>
+<span class="c1">#  [1] 0.3125</span>
+<span class="n">var_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># pd.Series(0.3125)</span>
+
+<span class="c1">#  For a reproducible R example, see: https://gist.github.com/talgalili/b92cd8cdcbfc287e331a8f27db265c00</span>
+<span class="n">var_of_weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># pd.Series(0.24)</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">],</span> <span class="s2">"b"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">]}</span>
+<span class="p">)</span>
+<span class="n">w</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">var_of_weighted_mean</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span>
+
+    <span class="c1"># a    0.24</span>
+    <span class="c1"># b    0.00</span>
+    <span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="balance.stats_and_plots.weighted_stats.weighted_mean">
-<span class="sig-prename descclassname"><span class="pre">balance.stats_and_plots.weighted_stats.</span></span><span class="sig-name descname"><span class="pre">weighted_mean</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">v</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">DataFrame</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inf_rm</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Series</span></span></span><a class="reference internal" href="_modules/balance/stats_and_plots/weighted_stats.html#weighted_mean"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">balance.stats_and_plots.weighted_stats.</span></span><span class="sig-name descname"><span class="pre">weighted_mean</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">v</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">DataFrame</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Series</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">NDArray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inf_rm</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Series</span></span></span><a class="reference internal" href="_modules/balance/stats_and_plots/weighted_stats.html#weighted_mean"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="Link to this definition">¶</a></dt>
 <dd><p>Computes the weighted average of a pandas Series or DataFrame.</p>
 <p>If no weights are supplied, it just computes the simple arithmetic mean.</p>
 <p>See:
@@ -385,7 +375,7 @@ var_of_weighted_mean(df, w)</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>v</strong> (<em>Union</em><em>[ </em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>pd.DataFrame</em><em>, </em><em>np.matrix</em><em>, </em><em>]</em>) – values to average.
+<li><p><strong>v</strong> (<em>Union</em><em>[</em><em>List</em><em>, </em><em>pd.Series</em><em>, </em><em>pd.DataFrame</em><em>, </em><em>np.ndarray</em><em>, </em><em>np.matrix</em><em>]</em>) – values to average.
 Missing values (None, np.nan, or pd.NA) and their weights are omitted
 separately for each column. Real zeros remain observations.</p></li>
 <li><p><strong>w</strong> (<em>Union</em><em>[ </em><em>List</em><em>, </em><em>pd.Series</em><em>]</em><em>, </em><em>optional</em>) – weights. Defaults to None.
@@ -394,42 +384,38 @@ Rows with missing weights are omitted from every column.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><p>The weighted mean.
-If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.
-If inf_rm=False then:</p>
-<blockquote>
-<div><p>If v has Inf then the output will be Inf.
-If w has Inf then the output will be np.nan.</p>
-</div></blockquote>
+<dd class="field-even"><p><dl class="simple">
+<dt>The weighted mean of each column, as <code class="docutils literal notranslate"><span class="pre">np.float64</span></code>.</dt><dd><p>With <code class="docutils literal notranslate"><span class="pre">inf_rm=False</span></code>, infinite values in <code class="docutils literal notranslate"><span class="pre">v</span></code> produce <code class="docutils literal notranslate"><span class="pre">Inf</span></code>
+and infinite weights in <code class="docutils literal notranslate"><span class="pre">w</span></code> produce <code class="docutils literal notranslate"><span class="pre">np.nan</span></code>.</p>
+</dd>
+</dl>
 </p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>pd.Series(dtype=np.float64)</p>
+<dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.stats_and_plots.weighted_stats import weighted_mean</p>
-<dl class="simple">
-<dt>weighted_mean(pd.Series((1, 2, 3, 4)))</dt><dd><p># 0    2.5
-# dtype: float64</p>
-</dd>
-<dt>weighted_mean(pd.Series((1, 2, 3, 4)), pd.Series((1, 2, 3, 4)))</dt><dd><p># 0    3.0
-# dtype: float64</p>
-</dd>
-<dt>df = pd.DataFrame(</dt><dd><p>{“a”: [1,2,3,4], “b”: [1,1,1,1]}</p>
-</dd>
-</dl>
-<p>)
-w = pd.Series((1, 2, 3, 4))
-weighted_mean(df, w)</p>
-<blockquote>
-<div><p># a    3.0
-# b    1.0
-# dtype: float64</p>
-</div></blockquote>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_mean</span>
+
+<span class="n">weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># 0    2.5</span>
+    <span class="c1"># dtype: float64</span>
+
+<span class="n">weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)))</span>
+    <span class="c1"># 0    3.0</span>
+    <span class="c1"># dtype: float64</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">],</span> <span class="s2">"b"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">]}</span>
+<span class="p">)</span>
+<span class="n">w</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">weighted_mean</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span>
+    <span class="c1"># a    3.0</span>
+    <span class="c1"># b    1.0</span>
+    <span class="c1"># dtype: float64</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -467,13 +453,12 @@ is undefined and returned as NaN; weight validation emits a warning.</p>
 <dd class="field-odd"><p>pd.DataFrame</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>from balance.stats_and_plots.weighted_stats import weighted_quantile
-weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]
-# 2.0</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_quantile</span>
+<span class="n">weighted_quantile</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">],</span> <span class="n">w</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="c1"># 2.0</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -485,12 +470,12 @@ weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]
 <code class="docutils literal notranslate"><span class="pre">SS_tot</span> <span class="pre">=</span> <span class="pre">Σ</span> <span class="pre">wᵢ</span> <span class="pre">(yᵢ</span> <span class="pre">−</span> <span class="pre">ȳ_w)²</span></code> (weighted total sum of squares), with
 <code class="docutils literal notranslate"><span class="pre">ȳ_w</span></code> the <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_mean" title="balance.stats_and_plots.weighted_stats.weighted_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_mean()</span></code></a> of <code class="docutils literal notranslate"><span class="pre">y_true</span></code>.</p>
 <p>For a Gaussian/regression target this is also the (weighted) fraction of
-deviance explained. When no weights are supplied (or all weights are equal)
-this reduces to <code class="xref py py-func docutils literal notranslate"><span class="pre">sklearn.metrics.r2_score()</span></code>.</p>
+deviance explained. For a nonconstant target with uniform weights, this
+uses the same formula as <code class="xref py py-func docutils literal notranslate"><span class="pre">sklearn.metrics.r2_score()</span></code>.</p>
 <p>See: <a class="reference external" href="https://en.wikipedia.org/wiki/Coefficient_of_determination">https://en.wikipedia.org/wiki/Coefficient_of_determination</a></p>
-<p>Rows that are missing (NaN) or infinite in any of <code class="docutils literal notranslate"><span class="pre">y_true</span></code>, <code class="docutils literal notranslate"><span class="pre">y_pred</span></code>, or
-<code class="docutils literal notranslate"><span class="pre">w</span></code> are dropped before the computation (using <code class="xref py py-func docutils literal notranslate"><span class="pre">rm_mutual_nas()</span></code>),
-matching the mutual-NA handling of the other weighted-stats helpers.</p>
+<p>Rows that are missing or infinite in any of <code class="docutils literal notranslate"><span class="pre">y_true</span></code>, <code class="docutils literal notranslate"><span class="pre">y_pred</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">w</span></code> are dropped by position before the computation.
+The score uses only positive-weight rows.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -501,33 +486,30 @@ matching the mutual-NA handling of the other weighted-stats helpers.</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>the weighted R². Matches <code class="xref py py-func docutils literal notranslate"><span class="pre">sklearn.metrics.r2_score()</span></code> on the degenerate <code class="docutils literal notranslate"><span class="pre">SS_tot</span> <span class="pre">==</span> <span class="pre">0</span></code> case: returns <code class="docutils literal notranslate"><span class="pre">1.0</span></code> when the predictions are perfect (<code class="docutils literal notranslate"><span class="pre">SS_res</span> <span class="pre">==</span> <span class="pre">0</span></code>) and <code class="docutils literal notranslate"><span class="pre">0.0</span></code> otherwise.</p>
+<dd class="field-even"><p>the weighted R². For constant observed values, returns <code class="docutils literal notranslate"><span class="pre">1.0</span></code>
+when the predictions are perfect and <code class="docutils literal notranslate"><span class="pre">0.0</span></code> otherwise. Returns NaN
+when no positive-weight rows remain.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>float</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots.weighted_stats import weighted_r2</p>
-<dl class="simple">
-<dt>weighted_r2(</dt><dd><p>pd.Series([1.0, 2.0, 3.0]),
-pd.Series([1.1, 1.9, 3.2]),
-w=pd.Series([1.0, 1.0, 2.0]),</p>
-</dd>
-</dl>
-<dl class="simple">
-<dt>)</dt><dd><p># 0.9636363636363636</p>
-</dd>
-</dl>
-<p># Without weights it matches sklearn.metrics.r2_score:
-weighted_r2(pd.Series([1.0, 2.0, 3.0]), pd.Series([1.1, 1.9, 3.2]))</p>
-<blockquote>
-<div><p># 0.97</p>
-</div></blockquote>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_r2</span>
+
+<span class="n">weighted_r2</span><span class="p">(</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">]),</span>
+    <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.1</span><span class="p">,</span> <span class="mf">1.9</span><span class="p">,</span> <span class="mf">3.2</span><span class="p">]),</span>
+    <span class="n">w</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">]),</span>
+<span class="p">)</span>
+    <span class="c1"># 0.9636363636363636</span>
+
+<span class="c1"># Without weights it matches sklearn.metrics.r2_score:</span>
+<span class="n">weighted_r2</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">]),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mf">1.1</span><span class="p">,</span> <span class="mf">1.9</span><span class="p">,</span> <span class="mf">3.2</span><span class="p">]))</span>
+    <span class="c1"># 0.97</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -544,20 +526,23 @@ weighted_r2(pd.Series([1.0, 2.0, 3.0]), pd.Series([1.1, 1.9, 3.2]))</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>np.sqrt of <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_var" title="balance.stats_and_plots.weighted_stats.weighted_var"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_var()</span></code></a> (np.float64)</p>
+<dd class="field-even"><p><dl class="simple">
+<dt>The square root of the sample weighted variance. The result</dt><dd><p>can be representable even when <a class="reference internal" href="#balance.stats_and_plots.weighted_stats.weighted_var" title="balance.stats_and_plots.weighted_stats.weighted_var"><code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_var()</span></code></a> overflows or underflows.</p>
+</dd>
+</dl>
+</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots.weighted_stats import weighted_sd
-weighted_sd(pd.DataFrame({“x”: [1, 2, 3]}), [1, 1, 1]).tolist()
-# [1.0]</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_sd</span>
+<span class="n">weighted_sd</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]}),</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<span class="c1"># [1.0]</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -582,27 +567,24 @@ Rows with missing weights are omitted from every column.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><p>The weighted variance.
-If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.
-If inf_rm=False then:</p>
-<blockquote>
-<div><p>If v has Inf then the output will be Inf.
-If w has Inf then the output will be np.nan.</p>
-</div></blockquote>
+<dd class="field-even"><p><dl class="simple">
+<dt>The weighted variance of each column, as <code class="docutils literal notranslate"><span class="pre">np.float64</span></code>.</dt><dd><p>With <code class="docutils literal notranslate"><span class="pre">inf_rm=False</span></code>, infinite values in <code class="docutils literal notranslate"><span class="pre">v</span></code> produce <code class="docutils literal notranslate"><span class="pre">Inf</span></code> and
+infinite weights in <code class="docutils literal notranslate"><span class="pre">w</span></code> produce <code class="docutils literal notranslate"><span class="pre">np.nan</span></code>.</p>
+</dd>
+</dl>
 </p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>pd.Series[np.float64]</p>
+<dd class="field-odd"><p>pd.Series</p>
 </dd>
 </dl>
-<p>Examples:
-.. code-block:: python</p>
-<blockquote>
-<div><p>import pandas as pd
-from balance.stats_and_plots.weighted_stats import weighted_var
-weighted_var(pd.DataFrame({“x”: [1, 2, 3]}), [1, 1, 1]).tolist()
-# [1.0]</p>
-</div></blockquote>
+<p class="rubric">Examples</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">weighted_var</span>
+<span class="n">weighted_var</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]}),</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<span class="c1"># [1.0]</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </section>

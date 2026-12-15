@@ -93,14 +93,14 @@ If not, then the self object is sample.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating the variable using <code class="xref py py-func docutils literal notranslate"><span class="pre">relative_frequency_table()</span></code>.</p>
 </p></li>
 <li><p><strong>names</strong> (<em>List</em><em>[</em><em>str</em><em>]</em>) – a list of the names of the DataFrames that are plotted. E.g.: [‘adjusted’, ‘unadjusted’, ‘target’]</p></li>
@@ -161,14 +161,14 @@ If using balance then ASCII text histograms and barplots are printed to stdout. 
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating the variable using <code class="xref py py-func docutils literal notranslate"><span class="pre">relative_frequency_table()</span></code>.</p>
 </p></li>
 <li><p><strong>names</strong> (<em>List</em><em>[</em><em>str</em><em>]</em>) – a list of the names of the DataFrames that are plotted. E.g.: [‘adjusted’, ‘unadjusted’, ‘target’]
@@ -249,14 +249,14 @@ If library=”balance” then returns a string with the ASCII text output.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating the variable using <code class="xref py py-func docutils literal notranslate"><span class="pre">relative_frequency_table()</span></code>.</p>
 </p></li>
 <li><p><strong>names</strong> (<em>List</em><em>[</em><em>str</em><em>]</em>) – a list of the names of the DataFrames that are plotted. E.g.: [‘adjusted’, ‘unadjusted’, ‘target’]</p></li>
@@ -349,14 +349,14 @@ The “weight” is a pd.Series of weights that are used when aggregating the va
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating the variable using <code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_quantile()</span></code>.
 Uses the last df item in the list as the target.</p>
 </p></li>
@@ -400,14 +400,14 @@ A category present in only one dataset has zero frequency in the other.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating the variable using <code class="xref py py-func docutils literal notranslate"><span class="pre">weighted_quantile()</span></code>.
 Uses the last df item in the list as the target.</p>
 </p></li>
@@ -529,64 +529,69 @@ Defaults to False.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>A dictionary containing plotly figures for each variable
-in the given list if <cite>return_dict_of_figures</cite> is True. Otherwise, returns None.</p>
+<dd class="field-even"><p><dl class="simple">
+<dt>A dictionary containing a Plotly figure</dt><dd><p>for each requested variable if <code class="docutils literal notranslate"><span class="pre">return_dict_of_figures</span></code> is True.
+Otherwise, returns None.</p>
+</dd>
+</dl>
+</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>Optional[Dict[str, go.Figure]]</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
-<dl>
-<dt>::</dt><dd><p>import numpy as np
-import pandas as pd
-from numpy import random
-from balance.stats_and_plots.weighted_comparisons_plots import plotly_plot_density, plot_dist</p>
-<p>random.seed(96483)</p>
-<dl class="simple">
-<dt>df = pd.DataFrame({</dt><dd><p>‘v1’: random.random_integers(11111, 11114, size=100).astype(str),
-‘v2’: random.normal(size = 100),
-‘v3’: random.uniform(size = 100),</p>
-</dd>
-</dl>
-<p>}).sort_values(by=[‘v2’])</p>
-<dl class="simple">
-<dt>dict_of_dfs = {</dt><dd><p>“self”: pd.concat([df, pd.Series(random.random(size = 100) + 0.5, name = “weight”)], axis = 1),
-“unadjusted”: pd.concat([df, pd.Series(np.ones(99).tolist() + [1000], name = “weight”)], axis = 1),
-“target”: pd.concat([df, pd.Series(np.ones(100), name = “weight”)], axis = 1),</p>
-</dd>
-</dl>
-<p>}</p>
-<p># It won’t work with “v1” since it is not numeric.
-plotly_plot_density(dict_of_dfs, variables= [“v2”, “v3”], plot_width = 550)</p>
-<p># The above gives the same results as:
-dfs1 = [</p>
-<blockquote>
-<div><p>{“df”: df, “weight”: dict_of_dfs[‘self’][“weight”]},
-{“df”: df, “weight”: dict_of_dfs[‘unadjusted’][“weight”]},
-{“df”: df, “weight”: dict_of_dfs[‘target’][“weight”]},</p>
-</div></blockquote>
-<p>]
-plot_dist(dfs1, names=[“self”, “unadjusted”, “target”], library=”seaborn”, dist_type = “kde”, variables= [“v2”, “v3”])</p>
-<p># This gives the same shape of plots (notice how we must have the column “weight” for the plots to work)
-df = pd.DataFrame({</p>
-<blockquote>
-<div><p>‘group’: (‘a’, ‘b’, ‘c’, ‘c’),
-‘v1’: (1, 2, 3, 4),</p>
-</div></blockquote>
-<p>})</p>
-<p>dfs1 = [{“df”: pd.DataFrame(pd.Series([1,2,2,2,3,4,5,5,7,8,9,9,9,9,5,2,5,4,4,4], name = “v1”)), “weight”: None}, {“df”: df, “weight”: pd.Series((200, 1, 0, 200000))}]
-# dfs1[1]{‘df’}</p>
-<dl class="simple">
-<dt>dict_of_dfs = {</dt><dd><p>“self”: dfs1[0][‘df’], # pd.concat([df, pd.Series(random.random(size = 100) + 0.5, name = “weight”)], axis = 1),
-“target”: pd.concat([dfs1[1][‘df’], pd.Series(dfs1[1][“weight”], name = “weight”)], axis = 1),</p>
-</dd>
-</dl>
-<p>}</p>
-<p>plotly_plot_density(dict_of_dfs, variables= [“v1”], plot_width = 550)</p>
-<p>plot_dist(dfs1, names=[“self”, “target”], library=”seaborn”, dist_type = “kde”, variables= [“v1”],numeric_n_values_threshold = 1)</p>
-</dd>
-</dl>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">random</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.stats_and_plots.weighted_comparisons_plots</span><span class="w"> </span><span class="kn">import</span> <span class="n">plotly_plot_density</span><span class="p">,</span> <span class="n">plot_dist</span>
+
+<span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="mi">96483</span><span class="p">)</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s1">'v1'</span><span class="p">:</span> <span class="n">random</span><span class="o">.</span><span class="n">random_integers</span><span class="p">(</span><span class="mi">11111</span><span class="p">,</span> <span class="mi">11114</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">),</span>
+    <span class="s1">'v2'</span><span class="p">:</span> <span class="n">random</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span> <span class="o">=</span> <span class="mi">100</span><span class="p">),</span>
+    <span class="s1">'v3'</span><span class="p">:</span> <span class="n">random</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="n">size</span> <span class="o">=</span> <span class="mi">100</span><span class="p">),</span>
+<span class="p">})</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="n">by</span><span class="o">=</span><span class="p">[</span><span class="s1">'v2'</span><span class="p">])</span>
+
+<span class="n">dict_of_dfs</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"self"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">df</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">random</span><span class="o">.</span><span class="n">random</span><span class="p">(</span><span class="n">size</span> <span class="o">=</span> <span class="mi">100</span><span class="p">)</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">name</span> <span class="o">=</span> <span class="s2">"weight"</span><span class="p">)],</span> <span class="n">axis</span> <span class="o">=</span> <span class="mi">1</span><span class="p">),</span>
+    <span class="s2">"unadjusted"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">df</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">99</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">+</span> <span class="p">[</span><span class="mi">1000</span><span class="p">],</span> <span class="n">name</span> <span class="o">=</span> <span class="s2">"weight"</span><span class="p">)],</span> <span class="n">axis</span> <span class="o">=</span> <span class="mi">1</span><span class="p">),</span>
+    <span class="s2">"target"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">df</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">name</span> <span class="o">=</span> <span class="s2">"weight"</span><span class="p">)],</span> <span class="n">axis</span> <span class="o">=</span> <span class="mi">1</span><span class="p">),</span>
+<span class="p">}</span>
+
+<span class="c1"># It won't work with "v1" since it is not numeric.</span>
+<span class="n">plotly_plot_density</span><span class="p">(</span><span class="n">dict_of_dfs</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span> <span class="p">[</span><span class="s2">"v2"</span><span class="p">,</span> <span class="s2">"v3"</span><span class="p">],</span> <span class="n">plot_width</span> <span class="o">=</span> <span class="mi">550</span><span class="p">)</span>
+
+
+<span class="c1"># The above gives the same results as:</span>
+<span class="n">dfs1</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s2">"df"</span><span class="p">:</span> <span class="n">df</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">dict_of_dfs</span><span class="p">[</span><span class="s1">'self'</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]},</span>
+    <span class="p">{</span><span class="s2">"df"</span><span class="p">:</span> <span class="n">df</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">dict_of_dfs</span><span class="p">[</span><span class="s1">'unadjusted'</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]},</span>
+    <span class="p">{</span><span class="s2">"df"</span><span class="p">:</span> <span class="n">df</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">dict_of_dfs</span><span class="p">[</span><span class="s1">'target'</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]},</span>
+<span class="p">]</span>
+<span class="n">plot_dist</span><span class="p">(</span><span class="n">dfs1</span><span class="p">,</span> <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s2">"self"</span><span class="p">,</span> <span class="s2">"unadjusted"</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">],</span> <span class="n">library</span><span class="o">=</span><span class="s2">"seaborn"</span><span class="p">,</span> <span class="n">dist_type</span> <span class="o">=</span> <span class="s2">"kde"</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span> <span class="p">[</span><span class="s2">"v2"</span><span class="p">,</span> <span class="s2">"v3"</span><span class="p">])</span>
+
+
+<span class="c1"># This gives the same shape of plots (notice how we must have the column "weight" for the plots to work)</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s1">'group'</span><span class="p">:</span> <span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span>
+    <span class="s1">'v1'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
+<span class="p">})</span>
+
+<span class="n">dfs1</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"df"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">7</span><span class="p">,</span><span class="mi">8</span><span class="p">,</span><span class="mi">9</span><span class="p">,</span><span class="mi">9</span><span class="p">,</span><span class="mi">9</span><span class="p">,</span><span class="mi">9</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">4</span><span class="p">],</span> <span class="n">name</span> <span class="o">=</span> <span class="s2">"v1"</span><span class="p">)),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="kc">None</span><span class="p">},</span> <span class="p">{</span><span class="s2">"df"</span><span class="p">:</span> <span class="n">df</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">((</span><span class="mi">200</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">200000</span><span class="p">))}]</span>
+<span class="c1"># dfs1[1]{'df'}</span>
+
+<span class="n">dict_of_dfs</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"self"</span><span class="p">:</span> <span class="n">dfs1</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'df'</span><span class="p">],</span> <span class="c1"># pd.concat([df, pd.Series(random.random(size = 100) + 0.5, name = "weight")], axis = 1),</span>
+    <span class="s2">"target"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">dfs1</span><span class="p">[</span><span class="mi">1</span><span class="p">][</span><span class="s1">'df'</span><span class="p">],</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">dfs1</span><span class="p">[</span><span class="mi">1</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">],</span> <span class="n">name</span> <span class="o">=</span> <span class="s2">"weight"</span><span class="p">)],</span> <span class="n">axis</span> <span class="o">=</span> <span class="mi">1</span><span class="p">),</span>
+<span class="p">}</span>
+
+<span class="n">plotly_plot_density</span><span class="p">(</span><span class="n">dict_of_dfs</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span> <span class="p">[</span><span class="s2">"v1"</span><span class="p">],</span> <span class="n">plot_width</span> <span class="o">=</span> <span class="mi">550</span><span class="p">)</span>
+
+<span class="n">plot_dist</span><span class="p">(</span><span class="n">dfs1</span><span class="p">,</span> <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s2">"self"</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">],</span> <span class="n">library</span><span class="o">=</span><span class="s2">"seaborn"</span><span class="p">,</span> <span class="n">dist_type</span> <span class="o">=</span> <span class="s2">"kde"</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span> <span class="p">[</span><span class="s2">"v1"</span><span class="p">],</span><span class="n">numeric_n_values_threshold</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py function">
@@ -610,18 +615,10 @@ decide by dtype alone. Defaults to 15.</p></li>
 <li><p><strong>weighted</strong> (<em>bool</em><em>, </em><em>optional</em>) – If to use the weights with the plots. Defaults to True.</p></li>
 <li><p><strong>dist_type</strong> (<em>Optional</em><em>[</em><em>Literal</em><em>[</em><em>&quot;kde&quot;</em><em>, </em><em>&quot;qq&quot;</em><em>]</em><em>]</em><em>, </em><em>optional</em>) – The type of plot to draw (relevant only for numerical variables). Defaults to None (which falls back to “kde”).</p></li>
 <li><p><strong>plot_it</strong> (<em>bool</em><em>, </em><em>optional</em>) – If to plot the plots interactively instead of returning a dictionary. Defaults to True.</p></li>
-<li><p><strong>return_dict_of_figures</strong> (<em>bool</em><em>, </em><em>optional</em>) – <p>If to return the dictionary containing the plots rather than just returning None. Defaults to False.
-If returned - the dictionary is of plots.
-Keys in this dictionary are the variable names for each plot.
-Values are plotly plot objects plotted like:</p>
-<blockquote>
-<div><p>plotly.offline.iplot(dict_of_all_plots[‘age’])</p>
-</div></blockquote>
-<dl class="simple">
-<dt>Or simply:</dt><dd><p>dict_of_all_plots[‘age’]</p>
-</dd>
-</dl>
-</p></li>
+<li><p><strong>return_dict_of_figures</strong> (<em>bool</em><em>, </em><em>optional</em>) – If to return the dictionary containing the plots rather than just returning None. Defaults to False.
+Dictionary keys are variable names and values are Plotly figures.
+Display a figure with <code class="docutils literal notranslate"><span class="pre">plotly.offline.iplot(dict_of_all_plots['age'])</span></code>
+or with <code class="docutils literal notranslate"><span class="pre">dict_of_all_plots['age']</span></code>.</p></li>
 <li><p><strong>ylim</strong> (<em>Optional</em><em>[</em><em>Tuple</em><em>[</em><em>float</em><em>, </em><em>float</em><em>]</em><em>]</em><em>, </em><em>optional</em>) – A tuple with two float values representing the lower and upper limits of the y-axis.
 If not provided, the y-axis range is determined automatically. Defaults to None.
 passed to bar plots only.</p></li>
@@ -726,14 +723,14 @@ an arbitrary number of DataFrames.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>dfs</strong> (<em>List</em><em>[</em><em>Dict</em><em>[</em><em>str</em><em>, </em><em>Union</em><em>[</em><em>pd.DataFrame</em><em>, </em><em>pd.Series</em><em>]</em><em>]</em><em>]</em>) – <p>a list (of length 1 or more) of dictionaries which describe the DataFrames and weights
-The structure is as follows:
-[</p>
-<blockquote>
-<div><p>{‘df’: pd.DataFrame(…), “weight”: pd.Series(…)},
-…</p>
-</div></blockquote>
-<p>]
-The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
+The structure is as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
+    <span class="p">{</span><span class="s1">'df'</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="o">...</span><span class="p">),</span> <span class="s2">"weight"</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="o">...</span><span class="p">)},</span>
+    <span class="o">...</span>
+<span class="p">]</span>
+</pre></div>
+</div>
+<p>The ‘df’ is a DataFrame which includes the column name that was supplied through ‘column’.
 The “weight” is a pd.Series of weights that are used when aggregating by the column variable.</p>
 </p></li>
 <li><p><strong>names</strong> (<em>List</em><em>[</em><em>str</em><em>]</em>) – a list of the names of the DataFrames that are plotted. E.g.: [‘adjusted’, ‘unadjusted’, ‘target’]</p></li>
@@ -751,12 +748,12 @@ Passed only for categorical variables and when dist_type is not ‘qq’ (i.e.: 
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><p>Returns None.
-However, if return_axes is True then either it returns a list or an np.array of matplotlib AxesSubplot (plt.Subplot).
-NOTE: There is no AxesSubplot class until one is invoked and created on the fly.</p>
-<blockquote>
-<div><p>See details here: <a class="reference external" href="https://stackoverflow.com/a/11690800/256662">https://stackoverflow.com/a/11690800/256662</a></p>
-</div></blockquote>
+<dd class="field-even"><p><dl class="simple">
+<dt>With <code class="docutils literal notranslate"><span class="pre">return_axes=True</span></code>, a</dt><dd><p>list or array of matplotlib subplot axes. Otherwise, returns None.
+Matplotlib creates the subplot class dynamically. See
+<a class="reference external" href="https://stackoverflow.com/a/11690800/256662">https://stackoverflow.com/a/11690800/256662</a> for details.</p>
+</dd>
+</dl>
 </p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>

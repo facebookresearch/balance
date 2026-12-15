@@ -49,6 +49,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">Any</span><span class="p">,</span>
     <span class="n">Callable</span><span class="p">,</span>
+    <span class="n">Iterable</span><span class="p">,</span>
     <span class="n">List</span><span class="p">,</span>
     <span class="n">Optional</span><span class="p">,</span>
     <span class="n">overload</span><span class="p">,</span>
@@ -407,35 +408,37 @@
 <a class="viewcode-back" href="../../../balance.util.html#balance.util.rm_mutual_nas">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">rm_mutual_nas</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Remove entries in a position which is na or infinite in any of the arguments.</span>
+<span class="sd">    Remove matched entries when any of them is missing or infinite.</span>
 
-<span class="sd">    Ignores args which are None.</span>
-
-<span class="sd">    Can accept multiple array-like arguments or a single array-like argument. Handles pandas and numpy arrays.</span>
+<span class="sd">    When all participating inputs are pandas Series, match by index label.</span>
+<span class="sd">    When any input is an unlabeled array or sequence, match by row position.</span>
+<span class="sd">    Series retain their original labels and order. None values pass through.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If any argument is not array-like. (see: :func:`_is_arraylike`)</span>
 <span class="sd">        ValueError: If arguments include arrays of different lengths.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        List: A list containing the original input arrays, after removing elements that have a missing or infinite value in the same position as any of the other arrays.</span>
+<span class="sd">        A filtered array-like for one input, or a list of filtered inputs.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="ow">not</span> <span class="p">(</span><span class="n">a</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_is_arraylike</span><span class="p">(</span><span class="n">a</span><span class="p">))</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">args</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"All arguments must be arraylike"</span><span class="p">)</span>
-    <span class="c1"># create a set of lengths of all arrays, and see if there are is more than</span>
-    <span class="c1"># one array length: (we shouldn't, since we expect all arrays to have the same length)</span>
-    <span class="k">if</span> <span class="nb">len</span><span class="p">({</span><span class="nb">len</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">args</span> <span class="k">if</span> <span class="n">a</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">})</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+    <span class="n">arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">arg</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">args</span> <span class="k">if</span> <span class="n">arg</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">arrays</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">args</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="nb">list</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">({</span><span class="nb">len</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">arrays</span><span class="p">})</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"All arrays must be of same length"</span><span class="p">)</span>
 
-    <span class="n">missing_mask</span> <span class="o">=</span> <span class="n">reduce</span><span class="p">(</span>
-        <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">:</span> <span class="n">x</span> <span class="o">|</span> <span class="n">y</span><span class="p">,</span>
-        <span class="p">[</span>
-            <span class="n">_process_series_for_missing_mask</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"object"</span><span class="p">))</span>
-            <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">args</span>
-            <span class="k">if</span> <span class="n">x</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-        <span class="p">],</span>
-    <span class="p">)</span>
-    <span class="n">nonmissing_mask</span> <span class="o">=</span> <span class="o">~</span><span class="n">missing_mask</span>
+    <span class="n">masks</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">_process_series_for_missing_mask</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"object"</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">arrays</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">arrays</span><span class="p">):</span>
+        <span class="n">nonmissing_mask</span> <span class="o">=</span> <span class="o">~</span><span class="n">reduce</span><span class="p">(</span><span class="k">lambda</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">:</span> <span class="n">left</span> <span class="o">|</span> <span class="n">right</span><span class="p">,</span> <span class="n">masks</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">nonmissing_mask</span> <span class="o">=</span> <span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">logical_or</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">mask</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span> <span class="k">for</span> <span class="n">mask</span> <span class="ow">in</span> <span class="n">masks</span><span class="p">]</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_return_type_creation_function</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span> <span class="o">|</span> <span class="n">Any</span><span class="p">:</span>
         <span class="c1"># The numpy.ndarray constructor doesn't take the same arguments as np.array</span>
@@ -449,27 +452,17 @@
         <span class="k">else</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">type</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
 
-    <span class="c1">#  Need to convert each argument to a type that can be indexed and then</span>
-    <span class="c1">#  convert back</span>
-    <span class="n">original_types</span> <span class="o">=</span> <span class="p">[</span><span class="n">_return_type_creation_function</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">args</span><span class="p">]</span>
-    <span class="n">r</span> <span class="o">=</span> <span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">x</span><span class="p">)[</span><span class="n">nonmissing_mask</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="n">x</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">args</span><span class="p">]</span>
-
-    <span class="c1"># Reapply the index for pd.Series</span>
-    <span class="n">r</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">(</span>
-            <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">orig_data</span><span class="p">)[</span><span class="n">nonmissing_mask</span><span class="p">]</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">orig_data</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span>
-            <span class="k">else</span> <span class="n">data</span>
-        <span class="p">)</span>
-        <span class="k">for</span> <span class="n">data</span><span class="p">,</span> <span class="n">orig_data</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">args</span><span class="p">)</span>
-    <span class="p">]</span>
-
-    <span class="c1"># reproduce the type of each array in the result</span>
-    <span class="n">r</span> <span class="o">=</span> <span class="p">[(</span><span class="n">t</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">if</span> <span class="n">x</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">original_types</span><span class="p">,</span> <span class="n">r</span><span class="p">)]</span>
-    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">args</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="n">r</span> <span class="o">=</span> <span class="n">r</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">args</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">arg</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">):</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">arg</span><span class="p">[</span><span class="n">nonmissing_mask</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">values</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">arg</span><span class="p">)[</span><span class="n">nonmissing_mask</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_return_type_creation_function</span><span class="p">(</span><span class="n">arg</span><span class="p">)(</span><span class="n">values</span><span class="p">))</span>
     <span class="c1"># pyrefly: ignore [bad-return]</span>
-    <span class="k">return</span> <span class="n">r</span></div>
+    <span class="k">return</span> <span class="n">result</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">args</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">result</span></div>
 
 
 
@@ -482,27 +475,23 @@
     <span class="n">variables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">df_for_var_order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">     Returns a list of joint (intersection of) variables present in all the input dataframes and also in the `variables` set or list</span>
-<span class="sd">     if provided. The order of the returned variables is conditional on the input:</span>
-<span class="sd">         - If a `variables` argument is supplied as a list - the order will be based on the order in the variables list.</span>
-<span class="sd">         - If a `variables` is not a list (e.g.: set or None), the order is determined by the order of the columns in the dataframes</span>
-<span class="sd">             supplied. The dataframe chosen for the order is determined by the `df_for_var_order` argument. 0 means the order from the first df,</span>
-<span class="sd">             1 means the order from the second df, etc.</span>
+<span class="w">    </span><span class="sd">"""Choose variables shared by all the input frames.</span>
+
+<span class="sd">    A list passed as ``variables`` determines the order of the result. For a</span>
+<span class="sd">    set or ``None``, use the column order of the frame at ``df_for_var_order``.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">         *dfs (pd.DataFrame | Any): One or more pandas.DataFrames or balance.Samples.</span>
-<span class="sd">         variables (List[str] | set[str] | None): The variables to choose from. If None, returns all joint variables found</span>
-<span class="sd">             in the input dataframes. Defaults to None.</span>
-<span class="sd">         df_for_var_order (int): Index of the dataframe used to determine the order of the variables in the output list.</span>
-<span class="sd">             Defaults to 0. This is used only if the `variables` argument is not a list (e.g.: a set or None).</span>
+<span class="sd">        *dfs: One or more pandas DataFrames or balance Samples.</span>
+<span class="sd">        variables: Variables to choose from. Defaults to ``None``, which selects</span>
+<span class="sd">            all shared variables.</span>
+<span class="sd">        df_for_var_order: Zero-based index of the frame that determines the</span>
+<span class="sd">            column order when ``variables`` is a set or ``None``. Defaults to 0.</span>
 
-<span class="sd">     Raises:</span>
-<span class="sd">         ValueError: If one or more requested variables are not present in all dataframes.</span>
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: If any requested variable is missing from an input frame.</span>
 
-<span class="sd">     Returns:</span>
-<span class="sd">         List[str]: A list of the joint variables present in all dataframes and in the `variables` set or list, ordered</span>
-<span class="sd">             based on the input conditions specified.</span>
+<span class="sd">    Returns:</span>
+<span class="sd">        The shared variable names, restricted to ``variables`` when supplied.</span>
 <span class="sd">    """</span>
 
     <span class="k">if</span> <span class="p">(</span><span class="n">variables</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">variables</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">):</span>
@@ -630,20 +619,6 @@
     <span class="k">return</span> <span class="kc">False</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_find_first_equal_fallback_item_index</span><span class="p">(</span>
-    <span class="n">item</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Return the first fallback index whose value equals item."""</span>
-    <span class="k">return</span> <span class="nb">next</span><span class="p">(</span>
-        <span class="p">(</span>
-            <span class="n">existing_index</span>
-            <span class="k">for</span> <span class="n">existing_item</span><span class="p">,</span> <span class="n">existing_index</span> <span class="ow">in</span> <span class="n">fallback_items</span>
-            <span class="k">if</span> <span class="n">_values_equal</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">existing_item</span><span class="p">)</span>
-        <span class="p">),</span>
-        <span class="kc">None</span><span class="p">,</span>
-    <span class="p">)</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_is_safe_hashable_lookup_key</span><span class="p">(</span><span class="n">item</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return whether item can be safely used for dict lookup."""</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)):</span>
@@ -658,53 +633,62 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_remember_first_item_index</span><span class="p">(</span>
     <span class="n">first_index_by_hashable_item</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span>
-    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">]],</span>
+    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
     <span class="n">item</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Store item/index in the fast dict path or the equality-scan fallback."""</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_safe_hashable_lookup_key</span><span class="p">(</span><span class="n">item</span><span class="p">):</span>
-        <span class="n">fallback_items</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">item</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span>
+        <span class="n">fallback_items</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">index</span><span class="p">,</span> <span class="n">item</span><span class="p">))</span>
         <span class="k">return</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">first_index_by_hashable_item</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">index</span><span class="p">)</span>
     <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
-        <span class="n">fallback_items</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">item</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span>
+        <span class="n">fallback_items</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">index</span><span class="p">,</span> <span class="n">item</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_find_first_item_index</span><span class="p">(</span>
+    <span class="n">a_list</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span>
     <span class="n">first_index_by_hashable_item</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span>
-    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">]],</span>
+    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
     <span class="n">item</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Find item in the fast dict path, falling back to robust equality scans."""</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">index</span> <span class="o">=</span> <span class="n">first_index_by_hashable_item</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
-    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
-        <span class="n">index</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">index</span>
-    <span class="k">return</span> <span class="n">_find_first_equal_fallback_item_index</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">fallback_items</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""Return the earliest equal item across the dictionary and fallback scans."""</span>
+    <span class="n">hashable_index</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">candidates</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">a_list</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">_is_safe_hashable_lookup_key</span><span class="p">(</span><span class="n">item</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">hashable_index</span> <span class="o">=</span> <span class="n">first_index_by_hashable_item</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+            <span class="k">pass</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">candidates</span> <span class="o">=</span> <span class="n">fallback_items</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">candidates</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">hashable_index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">index</span> <span class="o">&gt;=</span> <span class="n">hashable_index</span><span class="p">:</span>
+            <span class="k">break</span>
+        <span class="k">if</span> <span class="n">_values_equal</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">candidate</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">index</span>
+    <span class="k">return</span> <span class="n">hashable_index</span>
 
 
 <div class="viewcode-block" id="find_items_index_in_list">
 <a class="viewcode-back" href="../../../balance.util.html#balance.util.find_items_index_in_list">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">find_items_index_in_list</span><span class="p">(</span><span class="n">a_list</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">items</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Finds the index location of a given item in an array.</span>
+<span class="w">    </span><span class="sd">"""Find the first index in a_list for each matching item in items.</span>
 
 <span class="sd">    Helpful references:</span>
 <span class="sd">        - https://stackoverflow.com/a/48898363</span>
 <span class="sd">        - https://stackoverflow.com/a/176921</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        x (List[Any]): a list of items to find their index</span>
-<span class="sd">        items (List[Any]): a list of items to search for</span>
+<span class="sd">        a_list (List[Any]): Source items to search.</span>
+<span class="sd">        items (List[Any]): Items to look up, in the order of the results.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        List[int]: a list of indices of the items in x that appear in the items list.</span>
+<span class="sd">        List[int]: First matching indices, omitting items with no match.</span>
 <span class="sd">    """</span>
     <span class="n">first_index_by_hashable_item</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">fallback_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">a_list</span><span class="p">):</span>
         <span class="n">_remember_first_item_index</span><span class="p">(</span>
             <span class="n">first_index_by_hashable_item</span><span class="p">,</span> <span class="n">fallback_items</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">index</span>
@@ -713,7 +697,7 @@
     <span class="n">indices</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
         <span class="n">index</span> <span class="o">=</span> <span class="n">_find_first_item_index</span><span class="p">(</span>
-            <span class="n">first_index_by_hashable_item</span><span class="p">,</span> <span class="n">fallback_items</span><span class="p">,</span> <span class="n">item</span>
+            <span class="n">a_list</span><span class="p">,</span> <span class="n">first_index_by_hashable_item</span><span class="p">,</span> <span class="n">fallback_items</span><span class="p">,</span> <span class="n">item</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">indices</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>

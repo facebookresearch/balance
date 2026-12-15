@@ -46,7 +46,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">fractions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fraction</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
@@ -150,7 +150,7 @@
     <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">v</span><span class="p">),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">w</span><span class="p">)</span>
 
 
-<span class="n">_Moment</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"variance"</span><span class="p">,</span> <span class="s2">"variance_of_mean"</span><span class="p">]</span>
+<span class="n">_Moment</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"variance"</span><span class="p">,</span> <span class="s2">"standard_deviation"</span><span class="p">,</span> <span class="s2">"variance_of_mean"</span><span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_exact_fraction</span><span class="p">(</span>
@@ -175,23 +175,39 @@
 
     <span class="n">exact_values</span> <span class="o">=</span> <span class="p">[</span><span class="n">_exact_fraction</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span><span class="o">.</span><span class="n">tolist</span><span class="p">()]</span>
     <span class="n">exact_weights</span> <span class="o">=</span> <span class="p">[</span><span class="n">_exact_fraction</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">weights</span><span class="o">.</span><span class="n">tolist</span><span class="p">()]</span>
-    <span class="n">total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">)</span>
-    <span class="n">mean</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">x</span> <span class="o">*</span> <span class="n">w</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">))</span> <span class="o">/</span> <span class="n">total</span>
-    <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance"</span><span class="p">:</span>
-        <span class="n">correction</span> <span class="o">=</span> <span class="n">total</span> <span class="o">-</span> <span class="nb">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">exact_weights</span><span class="p">)</span> <span class="o">/</span> <span class="n">total</span>
+    <span class="n">zero</span> <span class="o">=</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">,</span> <span class="n">zero</span><span class="p">)</span>
+    <span class="n">mean</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">((</span><span class="n">x</span> <span class="o">*</span> <span class="n">w</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">)),</span> <span class="n">zero</span><span class="p">)</span> <span class="o">/</span> <span class="n">total</span>
+    <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance"</span> <span class="ow">or</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"standard_deviation"</span><span class="p">:</span>
+        <span class="n">correction</span> <span class="o">=</span> <span class="n">total</span> <span class="o">-</span> <span class="nb">sum</span><span class="p">((</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">exact_weights</span><span class="p">),</span> <span class="n">zero</span><span class="p">)</span> <span class="o">/</span> <span class="n">total</span>
         <span class="k">if</span> <span class="n">correction</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
         <span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="nb">sum</span><span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">mean</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">))</span>
+            <span class="nb">sum</span><span class="p">(</span>
+                <span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">mean</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">)),</span> <span class="n">zero</span>
+            <span class="p">)</span>
             <span class="o">/</span> <span class="n">correction</span>
         <span class="p">)</span>
     <span class="k">elif</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance_of_mean"</span><span class="p">:</span>
         <span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="nb">sum</span><span class="p">((</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">mean</span><span class="p">))</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">))</span>
+            <span class="nb">sum</span><span class="p">(</span>
+                <span class="p">((</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">mean</span><span class="p">))</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_values</span><span class="p">,</span> <span class="n">exact_weights</span><span class="p">)),</span>
+                <span class="n">zero</span><span class="p">,</span>
+            <span class="p">)</span>
             <span class="o">/</span> <span class="n">total</span><span class="o">**</span><span class="mi">2</span>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">result</span> <span class="o">=</span> <span class="n">mean</span>
+    <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"standard_deviation"</span> <span class="ow">and</span> <span class="n">result</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="c1"># Bring the variance into floating-point range before taking its root.</span>
+        <span class="n">exponent</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="nb">int</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">numerator</span><span class="p">)</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span> <span class="o">-</span> <span class="nb">int</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">denominator</span><span class="p">)</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span>
+        <span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
+        <span class="n">scaled_variance</span> <span class="o">=</span> <span class="n">result</span> <span class="o">/</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span> <span class="o">**</span> <span class="n">exponent</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">math</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">scaled_variance</span><span class="p">)),</span> <span class="n">exponent</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">math</span><span class="o">.</span><span class="n">inf</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
@@ -235,7 +251,7 @@
         <span class="n">means</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">arithmetic_values</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">totals</span>
         <span class="p">)</span>
-        <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance"</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance"</span> <span class="ow">or</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"standard_deviation"</span><span class="p">:</span>
             <span class="n">correction</span> <span class="o">=</span> <span class="n">totals</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">observed_weights</span><span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
             <span class="n">weighted_squares</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="p">(</span><span class="n">arithmetic_values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span>
@@ -243,6 +259,8 @@
                 <span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span><span class="p">)</span>
             <span class="p">)</span>
             <span class="n">result</span> <span class="o">=</span> <span class="p">(</span><span class="n">totals</span> <span class="o">/</span> <span class="n">correction</span><span class="p">)</span> <span class="o">*</span> <span class="n">weighted_squares</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"standard_deviation"</span><span class="p">:</span>
+                <span class="n">result</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">moment</span> <span class="o">==</span> <span class="s2">"variance_of_mean"</span><span class="p">:</span>
             <span class="n">weighted_residuals</span> <span class="o">=</span> <span class="p">(</span><span class="n">arithmetic_values</span> <span class="o">-</span> <span class="n">means</span><span class="p">)</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span>
                 <span class="n">arithmetic_weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"index"</span>
@@ -337,7 +355,9 @@
         <span class="p">]</span>
 
     <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="n">affected_positions</span><span class="p">:</span>
-        <span class="n">exact</span> <span class="o">=</span> <span class="n">_exact_weighted_moment</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="n">position</span><span class="p">],</span> <span class="n">weights</span><span class="p">,</span> <span class="n">moment</span><span class="p">)</span>
+        <span class="n">exact</span> <span class="o">=</span> <span class="n">_exact_weighted_moment</span><span class="p">(</span>
+            <span class="n">values</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="n">position</span><span class="p">],</span> <span class="n">weights</span><span class="p">,</span> <span class="n">cast</span><span class="p">(</span><span class="n">_Moment</span><span class="p">,</span> <span class="n">moment</span><span class="p">)</span>
+        <span class="p">)</span>
         <span class="k">if</span> <span class="n">exact</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">result</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">position</span><span class="p">]</span> <span class="o">=</span> <span class="n">exact</span>
     <span class="k">return</span> <span class="n">result</span>
@@ -346,7 +366,7 @@
 <div class="viewcode-block" id="weighted_mean">
 <a class="viewcode-back" href="../../../balance.stats_and_plots.weighted_stats.html#balance.stats_and_plots.weighted_stats.weighted_mean">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">weighted_mean</span><span class="p">(</span>
-    <span class="n">v</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">,</span>
+    <span class="n">v</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span> <span class="o">|</span> <span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">,</span>
     <span class="n">w</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">inf_rm</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
@@ -361,7 +381,7 @@
 <span class="sd">    Uses :func:`_prepare_weighted_stat_args`.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        v (Union[ List, pd.Series, pd.DataFrame, np.matrix, ]): values to average.</span>
+<span class="sd">        v (Union[List, pd.Series, pd.DataFrame, np.ndarray, np.matrix]): values to average.</span>
 <span class="sd">            Missing values (None, np.nan, or pd.NA) and their weights are omitted</span>
 <span class="sd">            separately for each column. Real zeros remain observations.</span>
 <span class="sd">        w (Union[ List, pd.Series], optional): weights. Defaults to None.</span>
@@ -369,14 +389,13 @@
 <span class="sd">        inf_rm (bool, optional): whether to remove infinite (from weights or values) from the computation. Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        pd.Series(dtype=np.float64): The weighted mean.</span>
-<span class="sd">        If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.</span>
-<span class="sd">        If inf_rm=False then:</span>
-<span class="sd">            If v has Inf then the output will be Inf.</span>
-<span class="sd">            If w has Inf then the output will be np.nan.</span>
+<span class="sd">        pd.Series: The weighted mean of each column, as ``np.float64``.</span>
+<span class="sd">            With ``inf_rm=False``, infinite values in ``v`` produce ``Inf``</span>
+<span class="sd">            and infinite weights in ``w`` produce ``np.nan``.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            from balance.stats_and_plots.weighted_stats import weighted_mean</span>
 
 <span class="sd">            weighted_mean(pd.Series((1, 2, 3, 4)))</span>
@@ -417,22 +436,23 @@
 
 <span class="sd">    Uses :func:`_prepare_weighted_stat_args`.</span>
 
-<span class="sd">    v (Union[List, pd.Series, pd.DataFrame, np.matrix]): A series of values.</span>
-<span class="sd">        Missing values and their weights are omitted separately for each column,</span>
-<span class="sd">        using the same observed rows as weighted_mean. Real zeros are retained.</span>
-<span class="sd">    w (Optional[Union[List, pd.Series, np.ndarray]]): A series of weights to be used with `v`.</span>
-<span class="sd">        Missing weights are omitted. If None, all values will be weighted equally.</span>
-<span class="sd">    inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.</span>
+<span class="sd">    Args:</span>
+<span class="sd">        v (Union[List, pd.Series, pd.DataFrame, np.matrix]): A series of values.</span>
+<span class="sd">            Missing values and their weights are omitted separately for each</span>
+<span class="sd">            column, using the same observed rows as :func:`weighted_mean`.</span>
+<span class="sd">            Real zeros are retained.</span>
+<span class="sd">        w (Optional[Union[List, pd.Series, np.ndarray]]): Weights for ``v``.</span>
+<span class="sd">            Missing weights are omitted. If None, all values are weighted equally.</span>
+<span class="sd">        inf_rm (bool, optional): Whether to omit infinite values and weights.</span>
+<span class="sd">            Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        pd.Series: The variance of the weighted mean. If `v` is a DataFrame with several columns, the pd.Series will have a value for the weighted variance of each column. The values are of data type `np.float64`.</span>
-<span class="sd">        If `inf_rm` is False:</span>
-<span class="sd">            If `v` has infinite values, the output will be `Inf`.</span>
-<span class="sd">            If `w` has infinite values, the output will be `np.nan`.</span>
-
+<span class="sd">        pd.Series: The variance of the weighted mean of each column, as</span>
+<span class="sd">            ``np.float64``. With ``inf_rm=False``, infinite values in ``v``</span>
+<span class="sd">            produce ``Inf`` and infinite weights in ``w`` produce ``np.nan``.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            from balance.stats_and_plots.weighted_stats import var_of_weighted_mean</span>
 
@@ -479,20 +499,26 @@
 
 <span class="sd">    If no weights are supplied, it assumes that all values have equal weights of 1.0.</span>
 
-<span class="sd">    v (Union[List[float], pd.Series, pd.DataFrame, np.ndarray]): A series of values. If v is a DataFrame, the weighted mean and its confidence interval will be calculated for each column using the same set of weights from `w`.</span>
-<span class="sd">    w (Optional[Union[List[float], pd.Series, np.ndarray]]): A series of weights to be used with `v`. If None, all values will be weighted equally.</span>
-<span class="sd">    conf_level (float, optional): Confidence level for the interval, between 0 and 1. Defaults to 0.95.</span>
-<span class="sd">    round_ndigits (Optional[int], optional): Number of decimal places to round the confidence interval. If None, the values will not be rounded. Defaults to None.</span>
-<span class="sd">    inf_rm (bool, optional): Whether to remove infinite (from weights or values) from the computation. Defaults to False.</span>
+<span class="sd">    Args:</span>
+<span class="sd">        v (Union[List[float], pd.Series, pd.DataFrame, np.ndarray]): Values to</span>
+<span class="sd">            summarize. For a DataFrame, each column uses the same weights ``w``.</span>
+<span class="sd">        w (Optional[Union[List[float], pd.Series, np.ndarray]]): Weights for</span>
+<span class="sd">            ``v``. If None, all values are weighted equally.</span>
+<span class="sd">        conf_level (float, optional): Confidence level between 0 and 1.</span>
+<span class="sd">            Defaults to 0.95.</span>
+<span class="sd">        round_ndigits (Optional[int], optional): Number of decimal places to</span>
+<span class="sd">            round the interval to. None keeps full precision. Defaults to None.</span>
+<span class="sd">        inf_rm (bool, optional): Whether to omit infinite values and weights.</span>
+<span class="sd">            Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        pd.Series: The confidence interval of the weighted mean. If `v` is a DataFrame with several columns, the pd.Series will have a value for the confidence interval of each column. The values are of data type Tuple[np.float64, np.float64].</span>
-<span class="sd">        If `inf_rm` is False:</span>
-<span class="sd">            If `v` has infinite values, the output will be `Inf`.</span>
-<span class="sd">            If `w` has infinite values, the output will be `np.nan`.</span>
+<span class="sd">        pd.Series: A confidence interval for the weighted mean of each column,</span>
+<span class="sd">            given as a tuple of two ``np.float64`` values. With ``inf_rm=False``,</span>
+<span class="sd">            infinite values in ``v`` produce ``Inf`` and infinite weights in</span>
+<span class="sd">            ``w`` produce ``np.nan``.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            from balance.stats_and_plots.weighted_stats import ci_of_weighted_mean</span>
 
@@ -576,19 +602,17 @@
 <span class="sd">        inf_rm (bool, optional): whether to remove infinite (from weights or values) from the computation. Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        pd.Series[np.float64]: The weighted variance.</span>
-<span class="sd">        If v is a DataFrame with several columns than the pd.Series will have a value for the weighted mean of each of the columns.</span>
-<span class="sd">        If inf_rm=False then:</span>
-<span class="sd">            If v has Inf then the output will be Inf.</span>
-<span class="sd">            If w has Inf then the output will be np.nan.</span>
+<span class="sd">        pd.Series: The weighted variance of each column, as ``np.float64``.</span>
+<span class="sd">            With ``inf_rm=False``, infinite values in ``v`` produce ``Inf`` and</span>
+<span class="sd">            infinite weights in ``w`` produce ``np.nan``.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        import pandas as pd</span>
-<span class="sd">        from balance.stats_and_plots.weighted_stats import weighted_var</span>
-<span class="sd">        weighted_var(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()</span>
-<span class="sd">        # [1.0]</span>
+<span class="sd">            import pandas as pd</span>
+<span class="sd">            from balance.stats_and_plots.weighted_stats import weighted_var</span>
+<span class="sd">            weighted_var(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()</span>
+<span class="sd">            # [1.0]</span>
 <span class="sd">    """</span>
     <span class="n">v</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">_prepare_weighted_stat_args</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">inf_rm</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">_weighted_moment</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="s2">"variance"</span><span class="p">)</span></div>
@@ -612,18 +636,146 @@
 <span class="sd">        inf_rm (bool, optional): Remove inf. Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        pd.Series: np.sqrt of :func:`weighted_var` (np.float64)</span>
+<span class="sd">        pd.Series: The square root of the sample weighted variance. The result</span>
+<span class="sd">            can be representable even when :func:`weighted_var` overflows or underflows.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        import pandas as pd</span>
-<span class="sd">        from balance.stats_and_plots.weighted_stats import weighted_sd</span>
-<span class="sd">        weighted_sd(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()</span>
-<span class="sd">        # [1.0]</span>
+<span class="sd">            import pandas as pd</span>
+<span class="sd">            from balance.stats_and_plots.weighted_stats import weighted_sd</span>
+<span class="sd">            weighted_sd(pd.DataFrame({"x": [1, 2, 3]}), [1, 1, 1]).tolist()</span>
+<span class="sd">            # [1.0]</span>
 <span class="sd">    """</span>
-    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">weighted_var</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">inf_rm</span><span class="p">)))</span></div>
+    <span class="n">v</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">_prepare_weighted_stat_args</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">inf_rm</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_weighted_moment</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="s2">"standard_deviation"</span><span class="p">)</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_weighted_r2_vector</span><span class="p">(</span>
+    <span class="n">values</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Keep original integer values while converting inputs for finite checks."""</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_extension_array_dtype</span><span class="p">(</span>
+        <span class="n">values</span><span class="o">.</span><span class="n">dtype</span>
+    <span class="p">):</span>
+        <span class="c1"># NumPy-backed columns already hold exact values without pd.NA.</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+    <span class="n">original</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
+        <span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="k">else</span> <span class="nb">object</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">original</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"R² inputs must be one-dimensional."</span><span class="p">)</span>
+    <span class="n">numeric</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">original</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">original</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">original</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"O"</span>
+        <span class="k">else</span> <span class="n">original</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">original</span><span class="p">,</span> <span class="n">numeric</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_has_large_integer</span><span class="p">(</span><span class="n">original</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">numeric</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether converting an integer input to floats can merge distinct values."""</span>
+    <span class="k">return</span> <span class="n">original</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="s2">"iuO"</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span>
+        <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">original</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">numeric</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mf">2.0</span><span class="o">**</span><span class="mi">53</span><span class="p">]</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_subtract_integer</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">shift</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Subtract an integer that floats represent exactly, then convert to floats.</span>
+
+<span class="sd">    Integers are subtracted exactly before rounding, so neighboring large</span>
+<span class="sd">    integers stay distinct when the result is small.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="s2">"iu"</span><span class="p">:</span>
+        <span class="n">lowest</span><span class="p">,</span> <span class="n">highest</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">min</span><span class="p">()),</span> <span class="nb">int</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+        <span class="k">if</span> <span class="o">-</span><span class="p">(</span><span class="mi">2</span><span class="o">**</span><span class="mi">63</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">lowest</span> <span class="o">-</span> <span class="n">shift</span> <span class="ow">and</span> <span class="n">highest</span> <span class="o">-</span> <span class="n">shift</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="o">**</span><span class="mi">63</span><span class="p">:</span>
+            <span class="c1"># Wrapping 64-bit subtraction is exact when every result fits.</span>
+            <span class="n">differences</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">(</span><span class="n">shift</span> <span class="o">%</span> <span class="mi">2</span><span class="o">**</span><span class="mi">64</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">differences</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span> <span class="o">-</span> <span class="n">shift</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"O"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+            <span class="p">[</span>
+                <span class="p">(</span>
+                    <span class="nb">int</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">-</span> <span class="n">shift</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">))</span>
+                    <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">shift</span><span class="p">)</span>
+                <span class="p">)</span>
+                <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span>
+            <span class="p">],</span>
+            <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">shift</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_weighted_r2_from_floats</span><span class="p">(</span>
+    <span class="n">observed</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">predicted</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">weights</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Compute the score after exact power-of-two rescaling.</span>
+
+<span class="sd">    The total and residual sums of squares are rescaled separately, so each</span>
+<span class="sd">    stays finite and precise even when the predictions are far larger than</span>
+<span class="sd">    the spread of the observed values. Terms that underflow are negligible</span>
+<span class="sd">    unless the total sum of squares is tiny; in that case, return None so the</span>
+<span class="sd">    caller can use exact arithmetic.</span>
+<span class="sd">    """</span>
+    <span class="n">_</span><span class="p">,</span> <span class="n">weight_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+    <span class="n">_</span><span class="p">,</span> <span class="n">observed_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">observed</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+    <span class="n">_</span><span class="p">,</span> <span class="n">joint_exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">observed</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">(),</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">predicted</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()))</span>
+    <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">-</span><span class="n">weight_exponent</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">under</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">scaled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">observed</span><span class="p">,</span> <span class="o">-</span><span class="n">observed_exponent</span><span class="p">)</span>
+        <span class="c1"># Center near the weighted mean before averaging to preserve small</span>
+        <span class="c1"># differences between large or closely spaced observations.</span>
+        <span class="n">centered</span> <span class="o">=</span> <span class="n">scaled</span> <span class="o">-</span> <span class="n">scaled</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">weights</span><span class="p">)]</span>
+        <span class="n">mean</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">centered</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">weights</span><span class="p">)</span>
+        <span class="n">ss_total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span> <span class="o">*</span> <span class="p">(</span><span class="n">centered</span> <span class="o">-</span> <span class="n">mean</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
+        <span class="n">residuals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">observed</span><span class="p">,</span> <span class="o">-</span><span class="n">joint_exponent</span><span class="p">)</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span>
+            <span class="n">predicted</span><span class="p">,</span> <span class="o">-</span><span class="n">joint_exponent</span>
+        <span class="p">)</span>
+        <span class="n">ss_residual</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span> <span class="o">*</span> <span class="n">residuals</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+    <span class="c1"># Each underflowed term changes a sum by less than 2**-1074, so a total</span>
+    <span class="c1"># far above n * 2**-1074 keeps full precision.</span>
+    <span class="k">if</span> <span class="n">ss_total</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="o">*</span> <span class="mf">2.0</span><span class="o">**-</span><span class="mi">960</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">ratio</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span>
+            <span class="n">ss_residual</span> <span class="o">/</span> <span class="n">ss_total</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">joint_exponent</span><span class="p">)</span> <span class="o">-</span> <span class="nb">int</span><span class="p">(</span><span class="n">observed_exponent</span><span class="p">))</span>
+        <span class="p">)</span>
+    <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
+        <span class="n">ratio</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">inf</span>
+    <span class="k">return</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">ratio</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exact_weighted_r2</span><span class="p">(</span>
+    <span class="n">observed</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">predicted</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">,</span> <span class="n">weights</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Compute the score with exact rational arithmetic."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">fractions</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Fraction</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">_exact_fraction</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span><span class="p">]</span>
+
+    <span class="n">exact_observed</span> <span class="o">=</span> <span class="n">fractions</span><span class="p">(</span><span class="n">observed</span><span class="p">)</span>
+    <span class="n">exact_predicted</span> <span class="o">=</span> <span class="n">fractions</span><span class="p">(</span><span class="n">predicted</span><span class="p">)</span>
+    <span class="n">exact_weights</span> <span class="o">=</span> <span class="n">fractions</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>
+    <span class="n">mean</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
+        <span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="n">y</span> <span class="k">for</span> <span class="n">w</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">,</span> <span class="n">exact_observed</span><span class="p">)),</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="p">)</span> <span class="o">/</span> <span class="nb">sum</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">,</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+    <span class="n">residual</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
+        <span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">y</span> <span class="o">-</span> <span class="n">predicted_y</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span>
+        <span class="k">for</span> <span class="n">w</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">predicted_y</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">,</span> <span class="n">exact_observed</span><span class="p">,</span> <span class="n">exact_predicted</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">residual</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">1.0</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">y</span> <span class="o">-</span> <span class="n">mean</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">w</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">exact_weights</span><span class="p">,</span> <span class="n">exact_observed</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">total</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">0.0</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">residual</span> <span class="o">/</span> <span class="n">total</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">inf</span>
 
 
 <div class="viewcode-block" id="weighted_r2">
@@ -642,14 +794,14 @@
 <span class="sd">    ``ȳ_w`` the :func:`weighted_mean` of ``y_true``.</span>
 
 <span class="sd">    For a Gaussian/regression target this is also the (weighted) fraction of</span>
-<span class="sd">    deviance explained. When no weights are supplied (or all weights are equal)</span>
-<span class="sd">    this reduces to :func:`sklearn.metrics.r2_score`.</span>
+<span class="sd">    deviance explained. For a nonconstant target with uniform weights, this</span>
+<span class="sd">    uses the same formula as :func:`sklearn.metrics.r2_score`.</span>
 
 <span class="sd">    See: https://en.wikipedia.org/wiki/Coefficient_of_determination</span>
 
-<span class="sd">    Rows that are missing (NaN) or infinite in any of ``y_true``, ``y_pred``, or</span>
-<span class="sd">    ``w`` are dropped before the computation (using :func:`rm_mutual_nas`),</span>
-<span class="sd">    matching the mutual-NA handling of the other weighted-stats helpers.</span>
+<span class="sd">    Rows that are missing or infinite in any of ``y_true``, ``y_pred``, or</span>
+<span class="sd">    ``w`` are dropped by position before the computation.</span>
+<span class="sd">    The score uses only positive-weight rows.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        y_true (Union[List, pd.Series, np.ndarray]): the observed target values.</span>
@@ -658,10 +810,12 @@
 <span class="sd">        inf_rm (bool, optional): kept for signature parity with the other weighted-stats helpers. Infinite values in the inputs are always removed together with NaNs regardless of this flag. Defaults to False.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        float: the weighted R². Matches :func:`sklearn.metrics.r2_score` on the degenerate ``SS_tot == 0`` case: returns ``1.0`` when the predictions are perfect (``SS_res == 0``) and ``0.0`` otherwise.</span>
+<span class="sd">        float: the weighted R². For constant observed values, returns ``1.0``</span>
+<span class="sd">        when the predictions are perfect and ``0.0`` otherwise. Returns NaN</span>
+<span class="sd">        when no positive-weight rows remain.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            import pandas as pd</span>
 <span class="sd">            from balance.stats_and_plots.weighted_stats import weighted_r2</span>
@@ -681,25 +835,44 @@
     <span class="k">if</span> <span class="n">w</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">y_true</span><span class="p">))</span>
 
-    <span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">rm_mutual_nas</span><span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y_pred</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
-    <span class="p">)</span>
-    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="c1"># Every row was NaN/inf in some input; R² is undefined for empty input.</span>
+    <span class="n">inputs</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">_weighted_r2_vector</span><span class="p">(</span><span class="n">values</span><span class="p">)</span> <span class="k">for</span> <span class="n">values</span> <span class="ow">in</span> <span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">w</span><span class="p">))</span>
+    <span class="p">(</span><span class="n">original_true</span><span class="p">,</span> <span class="n">y_true</span><span class="p">),</span> <span class="p">(</span><span class="n">original_pred</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">),</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span> <span class="o">=</span> <span class="n">inputs</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">y_pred</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"All arrays must be of same length"</span><span class="p">)</span>
+
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">y_pred</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">w</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
-    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
+    <span class="n">_check_weights_are_valid</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="n">finite</span><span class="p">]))</span>
+    <span class="n">contributing</span> <span class="o">=</span> <span class="n">finite</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">w</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">contributing</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
 
-    <span class="n">y_bar</span> <span class="o">=</span> <span class="n">weighted_mean</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">y_true</span><span class="p">),</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">w</span><span class="p">))</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="n">ss_res</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">y_true</span> <span class="o">-</span> <span class="n">y_pred</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
-    <span class="n">ss_tot</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span> <span class="o">*</span> <span class="p">(</span><span class="n">y_true</span> <span class="o">-</span> <span class="n">y_bar</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="c1"># Distinct integers at this scale can round to the same binary64 value.</span>
+    <span class="c1"># The score is unchanged when outcomes and predictions shift by the same</span>
+    <span class="c1"># amount, so subtract an integer near the outcomes before rounding.</span>
+    <span class="n">original_true</span><span class="p">,</span> <span class="n">original_pred</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">original_true</span><span class="p">[</span><span class="n">contributing</span><span class="p">],</span>
+        <span class="n">original_pred</span><span class="p">[</span><span class="n">contributing</span><span class="p">],</span>
+    <span class="p">)</span>
+    <span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">y_true</span><span class="p">[</span><span class="n">contributing</span><span class="p">],</span> <span class="n">y_pred</span><span class="p">[</span><span class="n">contributing</span><span class="p">],</span> <span class="n">w</span><span class="p">[</span><span class="n">contributing</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">_has_large_integer</span><span class="p">(</span><span class="n">original_true</span><span class="p">,</span> <span class="n">y_true</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_has_large_integer</span><span class="p">(</span>
+        <span class="n">original_pred</span><span class="p">,</span> <span class="n">y_pred</span>
+    <span class="p">):</span>
+        <span class="c1"># int() of a float is exact, so floats also hold this shift exactly.</span>
+        <span class="n">shift</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">y_true</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">w</span><span class="p">)])</span>
+        <span class="n">y_true</span> <span class="o">=</span> <span class="n">_subtract_integer</span><span class="p">(</span><span class="n">original_true</span><span class="p">,</span> <span class="n">shift</span><span class="p">)</span>
+        <span class="n">y_pred</span> <span class="o">=</span> <span class="n">_subtract_integer</span><span class="p">(</span><span class="n">original_pred</span><span class="p">,</span> <span class="n">shift</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">ss_tot</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="c1"># Matches sklearn.metrics.r2_score: a constant y_true yields 1.0 when the</span>
-        <span class="c1"># residuals are also zero (perfect prediction) and 0.0 otherwise.</span>
-        <span class="k">return</span> <span class="mf">1.0</span> <span class="k">if</span> <span class="n">ss_res</span> <span class="o">==</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
-    <span class="k">return</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">ss_res</span> <span class="o">/</span> <span class="n">ss_tot</span></div>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">):</span>
+        <span class="k">return</span> <span class="mf">1.0</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">y_true</span> <span class="o">==</span> <span class="n">y_true</span><span class="p">[</span><span class="mi">0</span><span class="p">]):</span>
+        <span class="k">return</span> <span class="mf">0.0</span>
+
+    <span class="n">score</span> <span class="o">=</span> <span class="n">_weighted_r2_from_floats</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">score</span>
+    <span class="k">return</span> <span class="n">_exact_weighted_r2</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span></div>
 
 
 
@@ -773,11 +946,11 @@
 <span class="sd">            is undefined and returned as NaN; weight validation emits a warning.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
-<span class="sd">        from balance.stats_and_plots.weighted_stats import weighted_quantile</span>
-<span class="sd">        weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]</span>
-<span class="sd">        # 2.0</span>
+<span class="sd">            from balance.stats_and_plots.weighted_stats import weighted_quantile</span>
+<span class="sd">            weighted_quantile([1, 2, 3], [0.5], w=[1, 1, 1]).iloc[0, 0]</span>
+<span class="sd">            # 2.0</span>
 <span class="sd">    """</span>
 
     <span class="n">v</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">_prepare_weighted_stat_args</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">inf_rm</span><span class="p">)</span>
@@ -832,16 +1005,21 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        df (pd.DataFrame): Some DataFrame to get stats (mean, std, etc.) for.</span>
-<span class="sd">        weights (Union[ List, pd.Series, np.ndarray, ], optional): Weights to apply for the computation. Defaults to None.</span>
+<span class="sd">        weights (Union[ List, pd.Series, np.ndarray, ], optional): Weights paired</span>
+<span class="sd">            by position with the original rows of ``df``. Rows omitted by model</span>
+<span class="sd">            matrix preprocessing also omit their weights. Defaults to None.</span>
 <span class="sd">        stat (str, optional): Which statistic to calculate on the data.</span>
-<span class="sd">            If mean - uses :func:`weighted_mean` (with inf_rm=True)</span>
-<span class="sd">            If std - uses :func:`weighted_sd` (with inf_rm=True)</span>
-<span class="sd">            If var_of_mean - uses :func:`var_of_weighted_mean` (with inf_rm=True)</span>
-<span class="sd">            If ci_of_mean - uses :func:`ci_of_weighted_mean` (with inf_rm=True)</span>
-<span class="sd">            If something else - tries to use :func:`statsmodels.stats.weightstats.DescrStatsW`.</span>
-<span class="sd">                This supports stat such as: std_mean, sum_weights, nobs, etc. See function documentation to see more.</span>
-<span class="sd">                (while removing mutual nan using :func:`rm_mutual_nas`)</span>
-<span class="sd">            Defaults to "mean".</span>
+<span class="sd">            Defaults to ``"mean"``. Supported statistics include:</span>
+
+<span class="sd">            - ``"mean"`` via :func:`weighted_mean`</span>
+<span class="sd">            - ``"std"`` via :func:`weighted_sd`</span>
+<span class="sd">            - ``"var_of_mean"`` via :func:`var_of_weighted_mean`</span>
+<span class="sd">            - ``"ci_of_mean"`` via :func:`ci_of_weighted_mean`</span>
+
+<span class="sd">            These four statistics use ``inf_rm=True``. Other supported</span>
+<span class="sd">            statistics, including ``std_mean``, ``sum_weights`` and ``nobs``,</span>
+<span class="sd">            use :class:`statsmodels.stats.weightstats.DescrStatsW` after</span>
+<span class="sd">            removing mutual missing values with :func:`rm_mutual_nas`.</span>
 <span class="sd">        weighted (bool, optional): If stat is not "mean" or "std", if to use the weights with the DescrStatsW function.</span>
 <span class="sd">            Defaults to True.</span>
 <span class="sd">        numeric_only (bool, optional): Should the statistics be computed only on numeric columns?</span>
@@ -861,7 +1039,7 @@
 <span class="sd">        pd.DataFrame: Returns pd.DataFrame of the output (based on stat argument), for each of the columns in df.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            import numpy as np</span>
 <span class="sd">            import pandas as pd</span>
@@ -944,25 +1122,22 @@
 
 <span class="sd">    """</span>
     <span class="n">df</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">formula</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">formula</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="p">(</span>
+        <span class="ow">not</span> <span class="n">numeric_only</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">select_dtypes</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">if</span> <span class="n">weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"weights (w) and data (v) must have same number of rows, (</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span>
+            <span class="p">)</span>
         <span class="n">model_matrix_result</span> <span class="o">=</span> <span class="n">model_matrix</span><span class="p">(</span>
             <span class="n">df</span><span class="p">,</span> <span class="n">add_na</span><span class="o">=</span><span class="n">add_na</span><span class="p">,</span> <span class="n">return_type</span><span class="o">=</span><span class="s2">"one"</span><span class="p">,</span> <span class="n">formula</span><span class="o">=</span><span class="n">formula</span>
-        <span class="p">)[</span><span class="s2">"model_matrix"</span><span class="p">]</span>
-        <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">)</span>
-    <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">select_dtypes</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">):</span>
-        <span class="c1"># If we have non-numeric columns, and want faster results,</span>
-        <span class="c1"># then we can set numeric_only == True.</span>
-        <span class="c1"># This will skip the model_matrix computation for non-numeric variables.</span>
-        <span class="k">if</span> <span class="n">numeric_only</span><span class="p">:</span>
-            <span class="c1"># TODO: (p2) does this check takes a long time?</span>
-            <span class="c1">#       if it does - then maybe add an option of numeric_only = None</span>
-            <span class="c1">#       to just use df as is.</span>
-            <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">select_dtypes</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">])</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">model_matrix_result</span> <span class="o">=</span> <span class="n">model_matrix</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">add_na</span><span class="o">=</span><span class="n">add_na</span><span class="p">,</span> <span class="n">return_type</span><span class="o">=</span><span class="s2">"one"</span><span class="p">)[</span>
-                <span class="s2">"model_matrix"</span>
-            <span class="p">]</span>
-            <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">sample_rows</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"sample_rows"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">sample_rows</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">):</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="n">sample_rows</span><span class="p">]</span>
+        <span class="n">df</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span><span class="n">model_matrix_result</span><span class="p">[</span><span class="s2">"model_matrix"</span><span class="p">],</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">numeric_only</span><span class="p">:</span>
+        <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">select_dtypes</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">])</span>
 
     <span class="k">if</span> <span class="n">stat</span> <span class="o">==</span> <span class="s2">"mean"</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">weighted_mean</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">inf_rm</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span><span class="o">.</span><span class="n">transpose</span><span class="p">()</span>
@@ -985,9 +1160,10 @@
             <span class="o">.</span><span class="n">transpose</span><span class="p">()</span>
         <span class="p">)</span>
 
-    <span class="c1"># TODO: (p2) check which input DescrStatsW takes, not sure we need to run the next two lines.</span>
+    <span class="c1"># Match the positional pairing used by the other weighted statistics.</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="c1"># TODO: (p2) consider to remove the "weighted" argument, and just use</span>
     <span class="c1">#       whatever is passed to "weights" (if None, than make sure it's replaced with 1s)</span>
     <span class="c1">#  Fallback to statsmodels function</span>
@@ -1022,11 +1198,12 @@
 
 <span class="sd">    Returns:</span>
 <span class="sd">        pd.DataFrame: a pd.DataFrame with columns:</span>
-<span class="sd">            - `column`, the aggregation variable (named `category` if it is called `prop`), and,</span>
-<span class="sd">            -  'prop', the aggregated (weighted) proportion of rows from each group in 'column'.</span>
+
+<span class="sd">            - ``column``, the aggregation variable (named ``category`` if it is called ``prop``).</span>
+<span class="sd">            - ``prop``, the weighted proportion of rows from each group in ``column``.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">    .. code-block:: python</span>
+<span class="sd">        .. code-block:: python</span>
 
 <span class="sd">            from balance.stats_and_plots.weighted_stats import relative_frequency_table</span>
 <span class="sd">            import pandas as pd</span>
@@ -1086,7 +1263,7 @@
         <span class="c1"># Group totals can otherwise overflow even when all weights are finite.</span>
         <span class="k">if</span> <span class="n">largest_weight</span> <span class="o">&gt;=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">max</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">):</span>
             <span class="n">_</span><span class="p">,</span> <span class="n">exponent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frexp</span><span class="p">(</span><span class="n">largest_weight</span><span class="p">)</span>
-            <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">-</span><span class="n">exponent</span><span class="p">)</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="o">-</span><span class="n">exponent</span><span class="p">))</span>
     <span class="n">frequencies</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">plot_data</span><span class="p">[</span><span class="s2">"category"</span><span class="p">],</span> <span class="n">observed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">frequencies</span> <span class="o">/</span> <span class="nb">sum</span><span class="p">(</span><span class="n">frequencies</span><span class="p">))</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"prop"</span><span class="p">)</span>
 </pre></div>

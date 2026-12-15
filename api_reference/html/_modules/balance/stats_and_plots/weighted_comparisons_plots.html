@@ -75,12 +75,7 @@
     <span class="n">_relative_frequencies</span><span class="p">,</span>
     <span class="n">weighted_quantile</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">_assert_type</span><span class="p">,</span>
-    <span class="n">_safe_show_legend</span><span class="p">,</span>
-    <span class="n">choose_variables</span><span class="p">,</span>
-    <span class="n">rm_mutual_nas</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">balance.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">_safe_show_legend</span><span class="p">,</span> <span class="n">choose_variables</span><span class="p">,</span> <span class="n">rm_mutual_nas</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">matplotlib.colors</span><span class="w"> </span><span class="kn">import</span> <span class="n">rgb2hex</span>
 
 <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="n">__package__</span><span class="p">)</span>
@@ -288,11 +283,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.</span>
 <span class="sd">        names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']</span>
@@ -393,11 +390,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.</span>
 <span class="sd">        names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']</span>
@@ -556,11 +555,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`weighted_quantile`.</span>
 <span class="sd">            Uses the last df item in the list as the target.</span>
@@ -590,6 +591,9 @@
 <span class="sd">            # plot_qq(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=None, weighted=False)</span>
 <span class="sd">            plot_qq(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=None, weighted=True)</span>
 <span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">dfs</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"At least one dataset is required for a Q-Q plot."</span><span class="p">)</span>
+    <span class="n">axis</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">gca</span><span class="p">()</span> <span class="k">if</span> <span class="n">axis</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">axis</span>
     <span class="n">target</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>  <span class="c1"># assumes the last item is target</span>
     <span class="n">dfs</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>  <span class="c1"># assumes the non-last item are dfs to be compared to target</span>
 
@@ -608,17 +612,14 @@
             <span class="n">_w</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
         <span class="p">)</span>
 
-        <span class="n">axis</span> <span class="o">=</span> <span class="n">sns</span><span class="o">.</span><span class="n">scatterplot</span><span class="p">(</span>
+        <span class="n">sns</span><span class="o">.</span><span class="n">scatterplot</span><span class="p">(</span>
             <span class="n">x</span><span class="o">=</span><span class="n">target_q</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
             <span class="n">y</span><span class="o">=</span><span class="n">sample_q</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
             <span class="n">label</span><span class="o">=</span><span class="n">names</span><span class="p">[</span><span class="n">ii</span><span class="p">],</span>
             <span class="n">ax</span><span class="o">=</span><span class="n">axis</span><span class="p">,</span>
         <span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [bad-argument-type]</span>
     <span class="n">set_xy_axes_to_use_the_same_lim</span><span class="p">(</span><span class="n">axis</span><span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">axis</span><span class="o">.</span><span class="n">get_xlim</span><span class="p">(),</span> <span class="n">axis</span><span class="o">.</span><span class="n">get_ylim</span><span class="p">(),</span> <span class="s2">"--"</span><span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="sa">f</span><span class="s2">"quantile-quantile plot of covar '</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">' in target vs sample"</span><span class="p">)</span>
     <span class="n">_safe_show_legend</span><span class="p">(</span><span class="n">axis</span><span class="p">)</span></div>
 
@@ -643,11 +644,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`weighted_quantile`.</span>
 <span class="sd">            Uses the last df item in the list as the target.</span>
@@ -688,6 +691,9 @@
 <span class="sd">            # With label trimming if the text is longer than 3.</span>
 <span class="sd">            plot_qq_categorical(dfs1, names=["self", "unadjusted", "target"], column="v1", axis=axs[2], weighted=True, label_threshold=3)</span>
 <span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">dfs</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"At least one dataset is required for a Q-Q plot."</span><span class="p">)</span>
+    <span class="n">axis</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">gca</span><span class="p">()</span> <span class="k">if</span> <span class="n">axis</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">axis</span>
     <span class="n">target</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="s2">"df"</span><span class="p">]</span>
     <span class="n">target_weights</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="s2">"weight"</span><span class="p">]</span> <span class="k">if</span> <span class="n">weighted</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="n">dfs</span> <span class="o">=</span> <span class="n">dfs</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
@@ -705,10 +711,7 @@
         <span class="n">sample_points</span> <span class="o">=</span> <span class="n">sample_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">categories</span><span class="p">,</span> <span class="n">fill_value</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
         <span class="n">target_points</span> <span class="o">=</span> <span class="n">target_props</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">categories</span><span class="p">,</span> <span class="n">fill_value</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
 
-        <span class="n">axis</span> <span class="o">=</span> <span class="n">_assert_type</span><span class="p">(</span>
-            <span class="n">sns</span><span class="o">.</span><span class="n">scatterplot</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="n">sample_points</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="n">target_points</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">names</span><span class="p">[</span><span class="n">ii</span><span class="p">],</span> <span class="n">ax</span><span class="o">=</span><span class="n">axis</span><span class="p">),</span>
-            <span class="n">plt</span><span class="o">.</span><span class="n">Axes</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">sns</span><span class="o">.</span><span class="n">scatterplot</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="n">sample_points</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="n">target_points</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">names</span><span class="p">[</span><span class="n">ii</span><span class="p">],</span> <span class="n">ax</span><span class="o">=</span><span class="n">axis</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">categories</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">label_threshold</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">category</span><span class="p">,</span> <span class="n">sample_prop</span><span class="p">,</span> <span class="n">target_prop</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
@@ -716,13 +719,9 @@
             <span class="p">):</span>
                 <span class="n">axis</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="n">sample_prop</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="n">target_prop</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">category</span><span class="p">))</span>
 
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">set_ylim</span><span class="p">(</span><span class="o">-</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">1.1</span><span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">set_xlim</span><span class="p">(</span><span class="o">-</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">1.1</span><span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">axis</span><span class="o">.</span><span class="n">get_xlim</span><span class="p">(),</span> <span class="n">axis</span><span class="o">.</span><span class="n">get_ylim</span><span class="p">(),</span> <span class="s2">"--"</span><span class="p">)</span>
-    <span class="c1"># pyrefly: ignore [missing-attribute]</span>
     <span class="n">axis</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span>
         <span class="sa">f</span><span class="s2">"proportion-proportion plot of covar '</span><span class="si">{</span><span class="n">column</span><span class="si">}</span><span class="s2">' in target vs sample"</span>
     <span class="p">)</span>
@@ -751,11 +750,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating by the column variable.</span>
 <span class="sd">        names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']</span>
@@ -773,10 +774,10 @@
 
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Union[List[plt.Axes], np.ndarray, None]: Returns None.</span>
-<span class="sd">        However, if return_axes is True then either it returns a list or an np.array of matplotlib AxesSubplot (plt.Subplot).</span>
-<span class="sd">        NOTE: There is no AxesSubplot class until one is invoked and created on the fly.</span>
-<span class="sd">            See details here: https://stackoverflow.com/a/11690800/256662</span>
+<span class="sd">        Union[List[plt.Axes], np.ndarray, None]: With ``return_axes=True``, a</span>
+<span class="sd">            list or array of matplotlib subplot axes. Otherwise, returns None.</span>
+<span class="sd">            Matplotlib creates the subplot class dynamically. See</span>
+<span class="sd">            https://stackoverflow.com/a/11690800/256662 for details.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">        ::</span>
@@ -1077,11 +1078,13 @@
 <span class="sd">        **kwargs: Additional keyword arguments to pass to the update_layout method of the plotly figure object. (e.g.: width and height are 700 and 450, and could be set using the kwargs).</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Optional[Dict[str, go.Figure]]: A dictionary containing plotly figures for each variable</span>
-<span class="sd">        in the given list if `return_dict_of_figures` is True. Otherwise, returns None.</span>
+<span class="sd">        Optional[Dict[str, go.Figure]]: A dictionary containing a Plotly figure</span>
+<span class="sd">            for each requested variable if ``return_dict_of_figures`` is True.</span>
+<span class="sd">            Otherwise, returns None.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">        ::</span>
+<span class="sd">        .. code-block:: python</span>
+
 <span class="sd">            import numpy as np</span>
 <span class="sd">            import pandas as pd</span>
 <span class="sd">            from numpy import random</span>
@@ -1378,12 +1381,9 @@
 <span class="sd">        dist_type (Optional[Literal["kde", "qq"]], optional): The type of plot to draw (relevant only for numerical variables). Defaults to None (which falls back to "kde").</span>
 <span class="sd">        plot_it (bool, optional): If to plot the plots interactively instead of returning a dictionary. Defaults to True.</span>
 <span class="sd">        return_dict_of_figures (bool, optional): If to return the dictionary containing the plots rather than just returning None. Defaults to False.</span>
-<span class="sd">            If returned - the dictionary is of plots.</span>
-<span class="sd">            Keys in this dictionary are the variable names for each plot.</span>
-<span class="sd">            Values are plotly plot objects plotted like:</span>
-<span class="sd">                plotly.offline.iplot(dict_of_all_plots['age'])</span>
-<span class="sd">            Or simply:</span>
-<span class="sd">                dict_of_all_plots['age']</span>
+<span class="sd">            Dictionary keys are variable names and values are Plotly figures.</span>
+<span class="sd">            Display a figure with ``plotly.offline.iplot(dict_of_all_plots['age'])``</span>
+<span class="sd">            or with ``dict_of_all_plots['age']``.</span>
 <span class="sd">        ylim (Optional[Tuple[float, float]], optional): A tuple with two float values representing the lower and upper limits of the y-axis.</span>
 <span class="sd">            If not provided, the y-axis range is determined automatically. Defaults to None.</span>
 <span class="sd">            passed to bar plots only.</span>
@@ -1559,11 +1559,13 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        dfs (List[Dict[str, Union[pd.DataFrame, pd.Series]]]): a list (of length 1 or more) of dictionaries which describe the DataFrames and weights</span>
-<span class="sd">            The structure is as follows:</span>
-<span class="sd">            [</span>
-<span class="sd">                {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
-<span class="sd">                ...</span>
-<span class="sd">            ]</span>
+<span class="sd">            The structure is as follows::</span>
+
+<span class="sd">                [</span>
+<span class="sd">                    {'df': pd.DataFrame(...), "weight": pd.Series(...)},</span>
+<span class="sd">                    ...</span>
+<span class="sd">                ]</span>
+
 <span class="sd">            The 'df' is a DataFrame which includes the column name that was supplied through 'column'.</span>
 <span class="sd">            The "weight" is a pd.Series of weights that are used when aggregating the variable using :func:`relative_frequency_table`.</span>
 <span class="sd">        names (List[str]): a list of the names of the DataFrames that are plotted. E.g.: ['adjusted', 'unadjusted', 'target']</span>
