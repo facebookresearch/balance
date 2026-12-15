@@ -403,8 +403,10 @@ class SampleFrame:
         try:
             is_numeric = np.issubdtype(weight_dtype, np.number)
         except TypeError:
-            # Exact integer weights may still have a pandas extension dtype.
-            is_numeric = pd.api.types.is_integer_dtype(weight_dtype)
+            # Pandas nullable weights can use an integer or floating dtype.
+            is_numeric = pd.api.types.is_integer_dtype(
+                weight_dtype
+            ) or pd.api.types.is_float_dtype(weight_dtype)
         if not is_numeric:
             raise ValueError("Weights must be numeric")
 
@@ -1764,10 +1766,8 @@ class SampleFrame:
         Args:
             data: Optional ``SampleFrame`` whose covariates to score.  Defaults
                 to ``None``, meaning predict on this frame's own covariates.
-                When scoring a *different* frame, prefer ``populate=False``:
-                persisting predictions row-indexed by ``data`` onto this frame
-                would row-misalign (they are reindexed to this frame, NaN-padding
-                or dropping non-matching rows).
+                To persist predictions onto this frame, the scored data must
+                have the same row index and unit IDs in the same order.
             populate: Whether to persist the predictions onto this frame as
                 ``<outcome>_hat`` columns. Defaults to ``True`` when scoring this
                 frame (``data=None``) and ``False`` when ``data=`` is given, since a
@@ -1799,7 +1799,8 @@ class SampleFrame:
             predict_outcome as _predict_outcome,
         )
 
-        if self._outcome_model is None:
+        fitted_model = self._outcome_model
+        if fitted_model is None:
             raise ValueError(
                 "no outcome model has been fit; call fit_outcome_model(...) "
                 "(or fit_predict_outcomes(...)) before predict_outcomes()."
@@ -1810,45 +1811,57 @@ class SampleFrame:
         if populate is None:
             populate = data is None
 
-        # populate=True writes predictions (indexed like the scored frame) onto
-        # THIS frame via add_outcomes_hat_column, which assigns equal-length
-        # values positionally. If `data` has this frame's length but a different
-        # row index/order that would silently misassign, so require an exact
-        # index match when persisting a different frame's predictions.
-        if populate and data is not None and not self._df.index.equals(data._df.index):
+        if (
+            populate
+            and data is not None
+            and (
+                not self._df.index.equals(data._df.index)
+                or not np.array_equal(
+                    self.id_series.to_numpy(), data.id_series.to_numpy()
+                )
+            )
+        ):
             raise ValueError(
                 "predict_outcomes(data=..., populate=True) requires `data` to have "
-                "the same row index as this frame; otherwise the predictions "
-                "(indexed like `data`) would be misassigned onto this frame's rows. "
-                "Pass populate=False and use the returned predictions, or attach "
-                "them to `data` via data.add_outcomes_hat_column(...)."
+                "the same row index and unit IDs in the same order as this frame. "
+                "Pass populate=False to return predictions without assigning them."
             )
 
         source: SampleFrame = data if data is not None else self
         covars = source.df_covars
 
-        predictions = _predict_outcome(self._outcome_model, covars)
+        predictions = _predict_outcome(fitted_model, covars)
         result = pd.DataFrame(
             {f"{col}_hat": values for col, values in predictions.items()},
             index=covars.index,
         )
 
         if populate:
-            for column in result.columns:
-                column_name = str(column)
-                if column_name in self._column_roles["outcomes_hat"]:
-                    self._drop_single_outcomes_hat_column(column_name)
-                self.add_outcomes_hat_column(column_name, result[column_name])
+            self._populate_outcome_predictions(result)
 
         return result
 
-    def _drop_single_outcomes_hat_column(self, name: str) -> None:
-        """Drop one registered ``outcomes_hat`` column from the frame in place."""
-        if name not in self._column_roles["outcomes_hat"]:
-            return
-        self._df = self._df.drop(columns=[name])
-        self._column_roles["outcomes_hat"].remove(name)
-        self._prediction_metadata.pop(name, None)
+    def _populate_outcome_predictions(self, predictions: pd.DataFrame) -> None:
+        """Write predictions in row order and replace any earlier predictions."""
+        prediction_columns = [str(column) for column in predictions.columns]
+        existing = self._column_roles["outcomes_hat"]
+        for column in prediction_columns:
+            if column in self._df.columns and column not in existing:
+                raise ValueError(
+                    f"'{column}' already exists in the DataFrame. Choose a different name."
+                )
+
+        replaced = [column for column in existing if column in prediction_columns]
+        updated = self._df.drop(columns=replaced)
+        for column in prediction_columns:
+            updated[column] = predictions[column].to_numpy()
+
+        self._df = updated
+        existing[:] = [
+            column for column in existing if column not in replaced
+        ] + prediction_columns
+        for column in replaced:
+            self._prediction_metadata.pop(column, None)
 
     def fit_predict_outcomes(
         self,

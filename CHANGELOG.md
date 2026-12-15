@@ -83,6 +83,26 @@
   candidate feasibility against the limit and the solver's tolerance, and
   rejects `max_de` values below 1.
 
+- **Frames keep variable names, predictions and shared targets intact.**
+  Comparisons across linked samples keep variables named `source` or `index`,
+  including the row that shows the change after adjustment. Sample frames
+  accept nullable decimal weights (`Float32`, `Float64`), and summary
+  statistics accept nullable integer weights. A row filter that removes no
+  responders keeps the fitted outcome model. When predicting for both
+  responders and target, both sets of predictions are computed before either
+  is saved, and saving predictions scored on another frame requires the same
+  unit IDs in the same order. Applying a fitted weighting model keeps the
+  frame's original unadjusted weights and leaves the frame unchanged if
+  scoring fails. When the responders and the target are the same frame,
+  changing responder weights, saving responder predictions, and fitting or
+  transferring an outcome model leave the target unchanged. Trimming a frame
+  without a target gives the same result whether it returns a copy or changes
+  the frame in place.
+
+- **Covariate checks keep a literal `_NA` separate from missing values.**
+  KLD, EMD, CVMD, KS and `summary()` no longer fail with "Can't add NA
+  indicator" when a covariate holds both the text `_NA` and missing values.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, get_args, Literal, Protocol, runtime_checkable
+from typing import Any, Callable, cast, get_args, Literal, Protocol, runtime_checkable
 
 import numpy as np
 import numpy.typing as npt
@@ -30,10 +30,13 @@ from balance.stats_and_plots.weighted_comparisons_stats import (
 from balance.typing import FilePathOrBuffer, OutcomeCIMethod
 from balance.util import find_items_index_in_list, get_items_from_list_via_indices
 from balance.utils.input_validation import _assert_type
+from balance.utils.model_matrix import _fit_categorical_na_markers
 from IPython.lib.display import FileLink
 from plotly.graph_objs import Figure
 
 logger: "logging.Logger" = logging.getLogger(__package__)
+
+_LovePlotMetric = Literal["asmd", "kld", "emd", "cvmd", "ks"]
 
 
 @runtime_checkable
@@ -247,7 +250,8 @@ class BalanceDF:
                 The other items are based on the objects in _links. E.g.: it can be 'target'
                 and 'unadjusted', and it will return them after running the same BalanceDF child creation method on them.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 from balance.sample_class import Sample
@@ -417,7 +421,8 @@ class BalanceDF:
                 And the columns are based on the method called. E.g.: using mean will give the
                 per column mean, after applying `model_matrix` to the df from each object.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 from balance.sample_class import Sample
@@ -480,21 +485,10 @@ class BalanceDF:
                     v_att_method = v_att_method(
                         *args, on_linked_samples=False, **kwargs
                     )
-                output.append(v_att_method.assign(source=k).set_index("source"))
+                source_index = pd.Index([k] * len(v_att_method), name="source")
+                output.append(v_att_method.set_axis(source_index, axis=0))
 
         return pd.concat(output)
-
-        # return pd.concat(
-        #     getattr(v, method)(on_linked_samples=False, *args, **kwargs)
-        #     .assign(source=k)
-        #     .set_index("source")
-        #     if callable(getattr(v, method))
-        #     else getattr(v, method)(on_linked_samples=False, *args, **kwargs)
-        #     .assign(source=k)
-        #     .set_index("source")
-        #     for k, v in self._balancedf_child_from_linked_samples().items()
-        #     if v is not None and k not in exclude
-        # )
 
     def model_matrix(
         self: "BalanceDF", formula: str | list[str] | None = None
@@ -513,7 +507,8 @@ class BalanceDF:
         Returns:
             pd.DataFrame: The output from :func:`balance_util.model_matrix`
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -577,6 +572,7 @@ class BalanceDF:
         weighted: bool = True,
         numeric_only: bool = False,
         add_na: bool = True,
+        formula: str | list[str] | None = None,
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
@@ -589,29 +585,32 @@ class BalanceDF:
             weighted (bool, optional): Defaults to True.
             numeric_only (bool, optional): Defaults to False.
             add_na (bool, optional): Defaults to True.
+            formula (str | list[str] | None, optional): Formula to apply to the
+                original data. Defaults to the stored covariate formula when applicable.
             **kwargs: extra args to pass to descriptive_stats
 
         Returns:
             pd.DataFrame: Returns pd.DataFrame of the output (based on stat argument), for each of the columns in df.
         """
-        if numeric_only:
+        if formula is None and not numeric_only:
+            formula = self._kld_formula()
+
+        if formula is not None:
+            df = self.df
+        elif numeric_only:
             df = self.df.select_dtypes(include=[np.number])
         else:
             df = self.model_matrix()
 
-        weights = (
-            self._weights.values if (weighted and self._weights is not None) else None
-        )
+        weights = self._weights if weighted else None
         wdf = weighted_stats.descriptive_stats(
             df,
             weights,
             stat,
             weighted=weighted,
-            # Using numeric_only=True since we know that df is screened in this function
-            # To only include numeric variables. So this saves descriptive_stats from
-            # running model_matrix again.
             numeric_only=True,
             add_na=add_na,
+            formula=formula,
             **kwargs,
         )
         return wdf
@@ -619,16 +618,19 @@ class BalanceDF:
     def to_download(self: "BalanceDF", tempdir: str | None = None) -> FileLink:
         """Creates a downloadable link of the DataFrame, with ids, of the BalanceDF object.
 
-        File name starts with tmp_balance_out_, and some random file name (using :func:`uuid.uuid4`).
+        The file name starts with ``tmp_balance_out_`` and includes a random
+        identifier generated by :func:`uuid.uuid4`.
 
         Args:
             self (BalanceDF): Object.
             tempdir (Optional[str], optional): Defaults to None (which then uses a temporary folder using :func:`tempfile.gettempdir`).
 
         Returns:
-            FileLink: Embedding a local file link in an IPython session, based on path. Using :func:FileLink.
+            FileLink: A local file link embedded in an IPython session using
+                :class:`IPython.lib.display.FileLink`.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -663,7 +665,8 @@ class BalanceDF:
         Returns:
             pd.DataFrame: The df (this is __df, with no weights) from the BalanceDF object.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -690,7 +693,8 @@ class BalanceDF:
         Returns:
             List: Of column names.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 s1 = Sample.from_frame(
@@ -750,7 +754,8 @@ class BalanceDF:
                 If library="seaborn" then returns None, unless return_axes is True. Then either a list or an np.array of matplotlib axis.
                 If library="balance" then returns a string with the ASCII text output.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import numpy as np
@@ -843,7 +848,8 @@ class BalanceDF:
                 With row per object: self if on_linked_samples=False, and self and others (e.g.: target and unadjusted) if True.
                 Columns are for each of the columns in the relevant df (after applying :func:`model_matrix`)
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -911,7 +917,8 @@ class BalanceDF:
                 With row per object: self if on_linked_samples=False, and self and others (e.g.: target and unadjusted) if True.
                 Columns are for each of the columns in the relevant df (after applying :func:`model_matrix`)
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -979,7 +986,8 @@ class BalanceDF:
                 With row per object: self if on_linked_samples=False, and self and others (e.g.: target and unadjusted) if True.
                 Columns are for each of the columns in the relevant df (after applying :func:`model_matrix`)
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1053,7 +1061,8 @@ class BalanceDF:
                 With row per object: self if on_linked_samples=False, and self and others (e.g.: target and unadjusted) if True.
                 Columns are for each of the columns in the relevant df (after applying :func:`model_matrix`)
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1141,7 +1150,8 @@ class BalanceDF:
             pd.DataFrame: A table with two rows for each input column: one for the mean and one for the CI.
                 The columns of the table are labeled with the names of the input columns.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import numpy as np
@@ -1204,7 +1214,8 @@ class BalanceDF:
             Union[pd.DataFrame, str]: A table with two rows for each input column: one for the mean and one for the CI.
                 The columns of the table are labeled with the names of the input columns.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -1227,10 +1238,15 @@ class BalanceDF:
         # TODO add outcome variance ratio
         return self.mean_with_ci(on_linked_samples=on_linked_samples)
 
+    def _weights_at_rows(self: "BalanceDF", rows: npt.NDArray) -> pd.Series | None:
+        """Take weights at the original positions retained by a model matrix."""
+        weights = self._weights
+        return weights.iloc[rows] if weights is not None else None
+
     def _get_df_and_weights(
         self: "BalanceDF",
         use_model_matrix: bool = True,
-    ) -> tuple[pd.DataFrame, npt.NDArray | None]:
+    ) -> tuple[pd.DataFrame, pd.Series | npt.NDArray | None]:
         """Extract df values and weights from a BalanceDF object.
 
         Args:
@@ -1239,16 +1255,24 @@ class BalanceDF:
                 If False, use the raw df. Defaults to True.
 
         Returns:
-            tuple[pd.DataFrame, np.ndarray | None]:
-                A pd.DataFrame output from running :func:`model_matrix` or using the raw df, and
-                A np.ndarray of weights from :func:`_weights`, or just None (if there are no weights).
+            The values and weights. Nullable weights keep their Series dtype.
         """
-        if use_model_matrix:
-            df_values = self.model_matrix()
+        formula = self._kld_formula() if use_model_matrix else None
+        if formula is not None:
+            matrix = balance_util.model_matrix(
+                self.df, add_na=True, return_type="one", formula=formula
+            )
+            df_values = _assert_type(matrix["model_matrix"], pd.DataFrame)
+            weights = self._weights_at_rows(
+                _assert_type(matrix["sample_rows"], np.ndarray)
+            )
         else:
-            df_values = self.df.copy()
-        # get weights (like in BalanceDF._descriptive_stats)
-        weights = self._weights.values if (self._weights is not None) else None
+            df_values = self.model_matrix() if use_model_matrix else self.df.copy()
+            weights = self._weights
+        if weights is not None and not pd.api.types.is_extension_array_dtype(
+            weights.dtype
+        ):
+            return df_values, weights.to_numpy()
         return df_values, weights
 
     @staticmethod
@@ -1299,8 +1323,13 @@ class BalanceDF:
             use_model_matrix=use_model_matrix,
         )
         if not use_model_matrix:
+            # Keep a literal "_NA" category separate from missing values, as the
+            # model-matrix path does.
             combined = balance_util.add_na_indicator_to_combined(
-                pd.concat([sample_df_values, target_df_values], axis=0)
+                pd.concat([sample_df_values, target_df_values], axis=0),
+                categorical_na_markers=_fit_categorical_na_markers(
+                    sample_df_values, target_df_values, ()
+                ),
             )
             sample_n = sample_df_values.shape[0]
             sample_df_values = combined.iloc[:sample_n].copy()
@@ -1338,7 +1367,8 @@ class BalanceDF:
         Returns:
             pd.Series: See :func:`weighted_comparisons_stats.asmd`
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 from balance.balancedf_class import BalanceDF
@@ -1431,21 +1461,15 @@ class BalanceDF:
                 return_type="two",
                 formula=effective_formula,
             )
-            sample_weights = (
-                sample_BalanceDF._weights.values
-                if sample_BalanceDF._weights is not None
-                else None
-            )
-            target_weights = (
-                target_BalanceDF._weights.values
-                if target_BalanceDF._weights is not None
-                else None
-            )
             return weighted_comparisons_stats.kld(
                 _assert_type(mm["sample"], pd.DataFrame),
                 _assert_type(mm["target"], pd.DataFrame),
-                sample_weights,
-                target_weights,
+                sample_BalanceDF._weights_at_rows(
+                    _assert_type(mm["sample_rows"], np.ndarray)
+                ),
+                target_BalanceDF._weights_at_rows(
+                    _assert_type(mm["target_rows"], np.ndarray)
+                ),
                 aggregate_by_main_covar=aggregate_by_main_covar,
             )
 
@@ -1458,7 +1482,7 @@ class BalanceDF:
         )
 
     def _kld_formula(self: "BalanceDF") -> str | list[str] | None:
-        """Formula to use for KLD comparison matrices, if applicable."""
+        """Return a stored formula for covariate diagnostics, if applicable."""
         return None
 
     @staticmethod
@@ -1587,7 +1611,8 @@ class BalanceDF:
                 If on_linked_samples is False, then only one row (index name depends on BalanceDF type, e.g.: covars), with asmd of self vs the target (depending if it's covars, or something else).
                 If on_linked_samples is True, then two rows per source (self, unadjusted), each with the asmd compared to target, and a third row for the difference (self-unadjusted).
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1673,15 +1698,8 @@ class BalanceDF:
                 )
             )
         else:
-            out = (
-                pd.DataFrame(
-                    self._asmd_BalanceDF(self, target, aggregate_by_main_covar)
-                )
-                .transpose()
-                .assign(index=(self.__name,))
-                .set_index("index")
-            )
-            return out
+            results = self._asmd_BalanceDF(self, target, aggregate_by_main_covar)
+            return results.to_frame(name=self.__name).T.rename_axis(index="index")
 
     def kld(
         self: "BalanceDF",
@@ -1722,7 +1740,8 @@ class BalanceDF:
                 If on_linked_samples is False, then only one row (index name depends on BalanceDF type, e.g.: covars), with kld of self vs the target.
                 If on_linked_samples is True, then two rows per source (self, unadjusted), each with the kld compared to target, and a third row for the difference (self-unadjusted).
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1784,13 +1803,8 @@ class BalanceDF:
                 )
             )
         else:
-            out = (
-                pd.DataFrame(self._kld_BalanceDF(self, target, aggregate_by_main_covar))
-                .transpose()
-                .assign(index=(self.__name,))
-                .set_index("index")
-            )
-            return out
+            results = self._kld_BalanceDF(self, target, aggregate_by_main_covar)
+            return results.to_frame(name=self.__name).T.rename_axis(index="index")
 
     def emd(
         self: "BalanceDF",
@@ -1824,7 +1838,8 @@ class BalanceDF:
                 If on_linked_samples is True, then two rows per source (self, unadjusted), each with the emd compared
                 to target, and a third row for the difference (self-unadjusted).
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1876,13 +1891,8 @@ class BalanceDF:
                 )
             )
         else:
-            out = (
-                pd.DataFrame(self._emd_BalanceDF(self, target, aggregate_by_main_covar))
-                .transpose()
-                .assign(index=(self.__name,))
-                .set_index("index")
-            )
-            return out
+            results = self._emd_BalanceDF(self, target, aggregate_by_main_covar)
+            return results.to_frame(name=self.__name).T.rename_axis(index="index")
 
     def cvmd(
         self: "BalanceDF",
@@ -1916,7 +1926,8 @@ class BalanceDF:
                 If on_linked_samples is True, then two rows per source (self, unadjusted), each with the cvmd compared
                 to target, and a third row for the difference (self-unadjusted).
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -1968,15 +1979,8 @@ class BalanceDF:
                 )
             )
         else:
-            out = (
-                pd.DataFrame(
-                    self._cvmd_BalanceDF(self, target, aggregate_by_main_covar)
-                )
-                .transpose()
-                .assign(index=(self.__name,))
-                .set_index("index")
-            )
-            return out
+            results = self._cvmd_BalanceDF(self, target, aggregate_by_main_covar)
+            return results.to_frame(name=self.__name).T.rename_axis(index="index")
 
     def ks(
         self: "BalanceDF",
@@ -2010,7 +2014,8 @@ class BalanceDF:
                 If on_linked_samples is True, then two rows per source (self, unadjusted), each with the ks compared
                 to target, and a third row for the difference (self-unadjusted).
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -2062,13 +2067,8 @@ class BalanceDF:
                 )
             )
         else:
-            out = (
-                pd.DataFrame(self._ks_BalanceDF(self, target, aggregate_by_main_covar))
-                .transpose()
-                .assign(index=(self.__name,))
-                .set_index("index")
-            )
-            return out
+            results = self._ks_BalanceDF(self, target, aggregate_by_main_covar)
+            return results.to_frame(name=self.__name).T.rename_axis(index="index")
 
     def asmd_improvement(
         self: "BalanceDF",
@@ -2092,7 +2092,8 @@ class BalanceDF:
             np.float64: The improvement is taking the (before_mean_asmd-after_mean_asmd)/before_mean_asmd.
                 The asmd is calculated using :func:`asmd`.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -2207,7 +2208,8 @@ class BalanceDF:
         Returns:
             Optional[str]: If path_or_buf is None, returns the resulting csv format as a string. Otherwise returns None.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -2267,14 +2269,16 @@ class BalanceDFOutcomes(BalanceDF):
 
         Args:
             self (BalanceDFOutcomes): Object
-            target (Union[bool, pd.DataFrame], optional): Defaults to False.
-                Determines what is passed to df_target in :func:`general_stats.relative_response_rates`
-                If False: passes None.
-                If True: passes the df from the target of sample (notice, it's the df of target, NOT target.outcome().df).
-                    So it means it will count only rows that are all notnull rows (so if the target has covars and outcomes,
-                        both will need to be notnull to be counted).
-                    If you want to control this in a more specific way, pass pd.DataFrame instead.
-                If pd.DataFrame: passes it as is.
+            target (Union[bool, pd.DataFrame], optional): Determines what is
+                passed as ``df_target`` to :func:`general_stats.relative_response_rates`.
+                Defaults to ``False``.
+
+                - ``False`` passes ``None``.
+                - ``True`` passes the linked target's outcome DataFrame. When
+                  ``per_column=False``, a target row counts only when all its
+                  outcome values are present.
+                - A DataFrame is passed through directly, allowing control over
+                  the rows and columns used in the denominator.
             per_column (bool, optional): Default is False. See :func:`general_stats.relative_response_rates`.
             relative_to (Optional[Literal["self", "target"]], optional):
                 Preferred explicit denominator selector. If ``"self"``, response
@@ -2283,13 +2287,13 @@ class BalanceDFOutcomes(BalanceDF):
                 outcomes. Cannot be combined with a non-default ``target`` value.
 
         Returns:
-            Optional[pd.DataFrame]: A column per outcome, and two rows.
-                One row with number of non-null observations, and
-                A second row with the proportion of non-null observations.
+            Optional[pd.DataFrame]: One column per outcome and two rows, one
+                with the count and one with the proportion of non-null
+                observations. If ``target=True`` and there is no target,
+                returns ``None``.
 
-                If 'target' is set to True but there is no target, the function returns None.
+        .. rubric:: Examples
 
-        Examples:
         .. code-block:: python
 
                 import numpy as np
@@ -2385,7 +2389,8 @@ class BalanceDFOutcomes(BalanceDF):
             Optional[pd.DataFrame]: None if the object doesn't have a target.
                 If the object has a target, it returns the output of :func:`general_stats.relative_response_rates`.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import numpy as np
@@ -2449,7 +2454,8 @@ class BalanceDFOutcomes(BalanceDF):
         Returns:
             Optional[pd.DataFrame]: Outcome-by-statistic table or None if weights are missing.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
@@ -2539,7 +2545,8 @@ class BalanceDFOutcomes(BalanceDF):
         Returns:
             str: A printable string, with mean of outcome variables and response rates.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import numpy as np
@@ -2676,7 +2683,8 @@ class BalanceDFOutcomes(BalanceDF):
         Raises:
             ValueError: If there are no unadjusted outcomes linked.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -2729,7 +2737,8 @@ class BalanceDFOutcomes(BalanceDF):
         Raises:
             ValueError: If there are no unadjusted outcomes linked.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -2766,15 +2775,11 @@ class BalanceDFOutcomes(BalanceDF):
             raise ValueError(
                 "No unadjusted outcomes available. This requires an adjusted sample."
             )
-        adjusted_w = self._weights
-        adjusted_weights = adjusted_w.values if adjusted_w is not None else None
-        unadjusted_w = unadjusted_outcomes._weights
-        unadjusted_weights = unadjusted_w.values if unadjusted_w is not None else None
         return _outcome_variance_ratio(
             self.df,
             unadjusted_outcomes.df,
-            adjusted_weights,
-            unadjusted_weights,
+            self._weights,
+            unadjusted_outcomes._weights,
         )
 
 
@@ -2796,7 +2801,8 @@ class BalanceDFOutcomesHat(BalanceDF):
     :meth:`BalanceFrame.outcomes_hat` (which return ``None`` when there are no
     predicted-outcome columns) rather than directly.
 
-    Examples:
+    .. rubric:: Examples
+
     .. code-block:: python
 
             import pandas as pd
@@ -3320,7 +3326,7 @@ class BalanceDFCovars(BalanceDF):
         return {"formula": self._formula}
 
     def _kld_formula(self: "BalanceDFCovars") -> str | list[str] | None:
-        """Formula to use for KLD when comparing covariates."""
+        """Return the formula used to encode these covariates."""
         return self._formula
 
     @classmethod
@@ -3352,7 +3358,8 @@ class BalanceDFCovars(BalanceDF):
         Returns:
             BalanceDFCovars: Object.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -3416,7 +3423,7 @@ class BalanceDFCovars(BalanceDF):
         weight_column = "weight"
         while weight_column in df.columns:
             weight_column = "_" + weight_column
-        df[weight_column] = 1.0 if weights is None else weights.to_numpy()
+        df[weight_column] = 1.0 if weights is None else weights.array
         return Sample.from_frame(
             df, id_column=id_column, weight_column=weight_column
         ).covars(formula=formula)
@@ -3425,13 +3432,13 @@ class BalanceDFCovars(BalanceDF):
     # ``Literal`` type drives the static (Pyre) check, and the runtime
     # tuple is derived from it via ``typing.get_args`` so the two cannot
     # drift.
-    LovePlotMetric = Literal["asmd", "kld", "emd", "cvmd", "ks"]
-    _LOVE_PLOT_METRICS: tuple[str, ...] = get_args(LovePlotMetric)
+    LovePlotMetric = _LovePlotMetric
+    _LOVE_PLOT_METRICS: tuple[str, ...] = get_args(_LovePlotMetric)
 
     def love_plot(
         self: "BalanceDFCovars",
         *,
-        metric: LovePlotMetric = "asmd",
+        metric: _LovePlotMetric = "asmd",
         threshold: float | None = None,
         ax: Any | None = None,
         library: _love_plot_module.LovePlotLibrary = "plotly",
@@ -3676,7 +3683,8 @@ class BalanceDFWeights(BalanceDF):
                 If library="plotly" then returns a dictionary containing plots if return_dict_of_figures is True. None otherwise.
                 If library="seaborn" then returns None, unless return_axes is True. Then either a list or an np.array of matplotlib axis.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import numpy as np
@@ -3736,7 +3744,8 @@ class BalanceDFWeights(BalanceDF):
         Returns:
             np.float64: Deff.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -3763,7 +3772,8 @@ class BalanceDFWeights(BalanceDF):
         Raises:
             ValueError: If there are no unadjusted weights linked.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -3838,7 +3848,8 @@ class BalanceDFWeights(BalanceDF):
                 linked target row count, or if the weights are non-finite /
                 non-positive.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -3898,8 +3909,7 @@ class BalanceDFWeights(BalanceDF):
                 )
             target_propensity = np.full(
                 len(target_sample.weight_series),
-                # pyrefly: ignore [bad-argument-type]
-                float(target_propensity),
+                float(cast("float | str", target_propensity)),
                 dtype=float,
             )
         elif target_sample is not None:
@@ -3914,8 +3924,7 @@ class BalanceDFWeights(BalanceDF):
 
         return weighted_comparisons_stats.r_indicator(
             sample_propensity,
-            # pyrefly: ignore [bad-argument-type]
-            target_propensity,
+            cast(npt.ArrayLike, target_propensity),
         )
 
     # TODO: in the future, consider if this type of overriding is the best solution.
@@ -3955,7 +3964,8 @@ class BalanceDFWeights(BalanceDF):
         Returns:
             None. Mutates the backing sample's weights in-place.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
             import pandas as pd
@@ -4001,7 +4011,8 @@ class BalanceDFWeights(BalanceDF):
         Note:
             The weights are normalized to sum to the sample size, n.
 
-        Examples:
+        .. rubric:: Examples
+
         .. code-block:: python
 
                 import pandas as pd
