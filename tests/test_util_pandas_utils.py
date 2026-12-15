@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
+from typing import Any, Callable
+from unittest.mock import patch
 
 import balance.testutil
 import numpy as np
@@ -16,6 +19,7 @@ from balance.util import _coerce_scalar
 from balance.utils.pandas_utils import (
     _are_dtypes_equal,
     _astype_in_df_from_dtypes,
+    _concat_rows,
     _detect_high_cardinality_features,
     _dict_intersect,
     _is_categorical_dtype,
@@ -120,6 +124,8 @@ class TestUtil(
         self.assertEqual(_coerce_scalar(True), 1.0)
         self.assertEqual(_coerce_scalar("7.125"), 7.125)
         self.assertTrue(np.isnan(_coerce_scalar(complex(1, 2))))
+        self.assertTrue(np.isnan(_coerce_scalar(np.complex128(1 + 2j))))
+        self.assertTrue(np.isnan(_coerce_scalar(10**400)))
         self.assertTrue(np.isnan(_coerce_scalar(())))
         self.assertTrue(np.isnan(_coerce_scalar(np.array([4.5]))))
 
@@ -374,6 +380,86 @@ class TestUtil(
         result = _safe_groupby_apply(df, "group", len)
         expected = pd.Series([2, 2, 1], index=pd.Index(["A", "B", "C"], name="group"))
         pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_filters_both_pandas_warning_categories(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
+
+        for category in (DeprecationWarning, FutureWarning):
+
+            def apply(
+                aggregate: Callable[[pd.DataFrame], float],
+                category: type[Warning] = category,
+            ) -> pd.Series:
+                warnings.warn(
+                    "DataFrameGroupBy.apply operated on the grouping columns. "
+                    "This behavior is deprecated.",
+                    category,
+                    stacklevel=2,
+                )
+                return pd.Series([aggregate(frame)], index=expected.index)
+
+            with (
+                self.subTest(category=category.__name__),
+                patch.object(frame, "groupby") as groupby,
+                warnings.catch_warnings(),
+            ):
+                groupby.return_value.apply.side_effect = apply
+                warnings.simplefilter("error")
+                result = _safe_groupby_apply(frame, "group", lambda x: x["value"].sum())
+                pd.testing.assert_series_equal(result, expected)
+
+    def test_safe_groupby_apply_preserves_callback_warnings(self) -> None:
+        frame = pd.DataFrame({"group": ["A", "A"], "value": [1.0, 2.0]})
+
+        def aggregate(group: pd.DataFrame) -> float:
+            warnings.warn("custom aggregation warning", FutureWarning, stacklevel=2)
+            return float(group["value"].sum())
+
+        with self.assertWarnsRegex(FutureWarning, "custom aggregation warning"):
+            result = _safe_groupby_apply(frame, "group", aggregate)
+
+        expected = pd.Series([3.0], index=pd.Index(["A"], name="group"))
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_concat_rows_ignores_only_the_interval_hashing_warning(self) -> None:
+        # Simulate the warning pandas 2.3 can raise while comparing interval
+        # categories. Other frames and other warnings must still surface.
+        intervals = pd.DataFrame({"key": pd.cut([0.2, 0.7], [0.0, 0.5, 1.0])})
+        numbers = pd.DataFrame({"key": [0.2, 0.7]})
+        real_concat = pd.concat
+
+        def concat_warning(message: str) -> Callable[..., Any]:
+            def concat(*args: Any, **kwargs: Any) -> Any:
+                warnings.warn_explicit(
+                    message,
+                    RuntimeWarning,
+                    "hashing.py",
+                    1,
+                    module="pandas.core.util.hashing",
+                )
+                return real_concat(*args, **kwargs)
+
+            return concat
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with patch.object(
+                pd, "concat", concat_warning("invalid value encountered in cast")
+            ):
+                result = _concat_rows((intervals, intervals), ignore_index=True)
+                with self.assertRaisesRegex(RuntimeWarning, "invalid value"):
+                    _concat_rows((numbers, numbers))
+            with patch.object(
+                pd, "concat", concat_warning("overflow encountered in cast")
+            ):
+                with self.assertRaisesRegex(RuntimeWarning, "overflow"):
+                    _concat_rows((intervals, intervals))
+
+        self.assertEqual(result["key"].dtype, intervals["key"].dtype)
+        self.assertEqual(
+            result["key"].astype(str).tolist(), ["(0.0, 0.5]", "(0.5, 1.0]"] * 2
+        )
 
     def test__safe_show_legend(self) -> None:
         """Test safe legend display that only shows legends when there are labeled artists."""

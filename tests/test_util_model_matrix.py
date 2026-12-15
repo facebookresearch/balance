@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import balance.testutil
 import numpy as np
 import pandas as pd
@@ -768,6 +770,83 @@ class TestUtil(
 class TestModelMatrixEdgeCases(balance.testutil.BalanceTestCase):
     """Test edge cases in model_matrix functions."""
 
+    def test_model_matrix_dropna_warns_only_when_it_drops_rows(self) -> None:
+        sample = pd.DataFrame({"x": [1.0, 2.0]})
+        target = pd.DataFrame({"x": [3.0, 4.0]})
+        self.assertNotWarns(model_matrix, sample, target, add_na=False)
+
+        target.loc[1, "x"] = np.nan
+        with self.assertLogs("balance.utils", level="WARNING") as captured:
+            result = model_matrix(sample, target, add_na=False)
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn("Dropping all rows with NAs", captured.output[0])
+        np.testing.assert_array_equal(result["sample_rows"], [0, 1])
+        np.testing.assert_array_equal(result["target_rows"], [0])
+
+    def test_model_matrix_keeps_literal_na_separate_from_missing(self) -> None:
+        # "_NA" is a real answer here; only None is missing.
+        df = pd.DataFrame({"a": pd.Categorical(["_NA", None, "a"])})
+        result = model_matrix(df, return_type="one")
+        matrix = _assert_type(result["model_matrix"], pd.DataFrame)
+        np.testing.assert_array_equal(matrix["a[_NA]"], [1, 0, 0])
+        np.testing.assert_array_equal(matrix["a[__balance_na__]"], [0, 1, 0])
+
+    def test_stateless_replay_rejects_literal_na_with_missing_values(self) -> None:
+        # Without the fit's state, "_NA" in new data could mean the literal answer
+        # or the label the fit gave to missing values, so replay must refuse.
+        sample = pd.DataFrame({"a": pd.Categorical(["x", None, "x", "y"])})
+        target = pd.DataFrame({"a": pd.Categorical(["x", "y"])})
+        fit = build_design_matrix(
+            sample, target, use_model_matrix=False, na_action="add_indicator"
+        )
+        holdout = pd.DataFrame({"a": pd.Categorical(["_NA", None, "x"])})
+        with self.assertRaisesRegex(ValueError, "Can't add NA indicator"):
+            build_design_matrix(
+                holdout,
+                target,
+                use_model_matrix=False,
+                na_action="add_indicator",
+                project_to_columns=fit["columns"],
+            )
+
+    def test_unused_na_level_holds_missing_values_at_replay(self) -> None:
+        # An unused "_NA" category is where missing values go, so a literal
+        # "_NA" in new data cannot be told apart from them without a refit.
+        levels = ["x", "_NA"]
+        fit = model_matrix(
+            pd.DataFrame({"a": pd.Categorical(["x", None, "x"], categories=levels)}),
+            return_type="one",
+        )
+        state = _assert_type(fit["preprocessing_state"], dict)
+        fit_matrix = _assert_type(fit["model_matrix"], pd.DataFrame)
+        np.testing.assert_array_equal(fit_matrix["a[_NA]"], [0, 1, 0])
+
+        scoring = pd.DataFrame(
+            {"a": pd.Categorical(["_NA", None, "x"], categories=levels)}
+        )
+        with self.assertRaisesRegex(ValueError, "declared but never used"):
+            model_matrix(scoring, preprocessing_state=state, return_type="one")
+
+    def test_replay_ignores_a_new_column_with_a_similar_name(self) -> None:
+        # "x-a" and "x a" both become "x_a" once names are made formula-safe.
+        fit = model_matrix(pd.DataFrame({"x-a": [None, 1.0, 2.0]}), return_type="one")
+        state = _assert_type(fit["preprocessing_state"], dict)
+        scoring = pd.DataFrame({"x-a": [1.0, None, 2.0]})
+
+        with_extra = model_matrix(
+            scoring.assign(**{"x a": [None, 2.0, 3.0]}),
+            preprocessing_state=state,
+            return_type="one",
+        )
+        without_extra = model_matrix(
+            scoring, preprocessing_state=state, return_type="one"
+        )
+
+        pd.testing.assert_frame_equal(
+            _assert_type(with_extra["model_matrix"], pd.DataFrame),
+            _assert_type(without_extra["model_matrix"], pd.DataFrame),
+        )
+
     def test_model_matrix_with_bracket_in_variable_names(self) -> None:
         """Test that model_matrix raises error for variable names with brackets (line 306)."""
         sample_df = pd.DataFrame({"var[one]": [1, 2, 3], "b": [4, 5, 6]})
@@ -814,6 +893,134 @@ class TestBuildProjectedModelMatrix(
     balance.testutil.BalanceTestCase,
 ):
     """Tests for _build_projected_model_matrix and build_design_matrix uncovered lines."""
+
+    def test_projection_reuses_indicator_for_sanitized_name_without_warning(
+        self,
+    ) -> None:
+        sample = pd.DataFrame({"a-b": [1.0, None, 3.0]})
+        target = pd.DataFrame({"a-b": [4.0, 5.0]})
+        fitted = build_design_matrix(sample, target)
+
+        with self.assertLogs("balance.utils", level="DEBUG") as captured:
+            replay = build_design_matrix(
+                sample,
+                target,
+                formula=fitted["resolved_formula"],
+                project_to_columns=fitted["columns"],
+                preprocessing_state=fitted["preprocessing_state"],
+            )
+
+        self.assertFalse(
+            any(record.levelno >= logging.WARNING for record in captured.records),
+            captured.output,
+        )
+        self.assertEqual(replay["columns"], fitted["columns"])
+        np.testing.assert_array_equal(
+            replay["combined_matrix"].toarray(), fitted["combined_matrix"].toarray()
+        )
+
+    def test_projection_still_warns_when_input_names_collide_after_sanitization(
+        self,
+    ) -> None:
+        sample = pd.DataFrame({"a-b": [1.0, None], "a b": [3.0, 4.0]})
+        target = pd.DataFrame({"a-b": [5.0], "a b": [6.0]})
+        with self.assertLogs("balance.utils", level="WARNING"):
+            fitted = build_design_matrix(sample, target)
+
+        with self.assertLogs("balance.utils", level="WARNING") as captured:
+            replay = build_design_matrix(
+                sample,
+                target,
+                formula=fitted["resolved_formula"],
+                project_to_columns=fitted["columns"],
+                preprocessing_state=fitted["preprocessing_state"],
+            )
+
+        self.assertTrue(
+            any("renaming it to be a_b_1" in message for message in captured.output),
+            captured.output,
+        )
+        self.assertFalse(
+            any("renaming it to be _is_na_a_b_1" in msg for msg in captured.output),
+            captured.output,
+        )
+        np.testing.assert_array_equal(
+            replay["combined_matrix"].toarray(), fitted["combined_matrix"].toarray()
+        )
+
+    def test_projection_preserves_both_colliding_indicator_sources(self) -> None:
+        sample = pd.DataFrame({"x-a": [None, 1.0, 2.0], "x a": [2.0, None, 2.0]})
+        target = sample.iloc[:0]
+        with self.assertLogs("balance.utils", level="WARNING"):
+            fitted = build_design_matrix(sample, target)
+
+        for rows in ([0, 1, 2], [0, 2], [1, 2]):
+            with self.subTest(rows=rows):
+                with self.assertLogs("balance.utils", level="WARNING") as captured:
+                    replay = build_design_matrix(
+                        sample.iloc[rows][["x a", "x-a"]],
+                        target,
+                        formula=fitted["resolved_formula"],
+                        project_to_columns=fitted["columns"],
+                        preprocessing_state=fitted["preprocessing_state"],
+                    )
+
+                renames = [
+                    msg.split("renaming it to be ")[-1]
+                    for msg in captured.output
+                    if "renaming it to be " in msg
+                ]
+                self.assertEqual(renames, ["x_a_1", "_is_na_x_a_1"])
+                np.testing.assert_array_equal(
+                    replay["combined_matrix"].toarray(),
+                    fitted["combined_matrix"].toarray()[rows],
+                )
+
+        legacy_state = dict(fitted["preprocessing_state"])
+        legacy_state.pop("raw_column_order")
+        with self.assertRaisesRegex(ValueError, "cannot align NA indicators.*Refit"):
+            build_design_matrix(
+                sample.iloc[[1, 2]],
+                target,
+                formula=fitted["resolved_formula"],
+                project_to_columns=fitted["columns"],
+                preprocessing_state=legacy_state,
+            )
+
+    def test_projection_does_not_use_a_new_indicator_for_a_fitted_source(self) -> None:
+        sample = pd.DataFrame({"x-a": [None, 1.0, 2.0], "x a": [2.0, 3.0, 2.0]})
+        target = sample.iloc[:0]
+        with self.assertLogs("balance.utils", level="WARNING"):
+            fitted = build_design_matrix(sample, target)
+
+        scoring = sample.iloc[[1, 2]].copy()
+        scoring.loc[1, "x a"] = np.nan
+        with self.assertLogs("balance.utils", level="WARNING") as captured:
+            replay = build_design_matrix(
+                scoring,
+                target,
+                formula=fitted["resolved_formula"],
+                project_to_columns=fitted["columns"],
+                preprocessing_state=fitted["preprocessing_state"],
+            )
+
+        self.assertFalse(
+            any("renaming it to be _is_na_" in msg for msg in captured.output)
+        )
+        expected = fitted["combined_matrix"].toarray()[[1, 2]]
+        expected[0, fitted["columns"].index("x_a_1")] = 0.0
+        np.testing.assert_array_equal(replay["combined_matrix"].toarray(), expected)
+
+    def test_direct_replay_rejects_ambiguous_legacy_indicator(self) -> None:
+        sample = pd.DataFrame({"x-a": [None, 1.0, 2.0], "x a": [2.0, 3.0, 2.0]})
+        with self.assertLogs("balance.utils", level="WARNING"):
+            fit = model_matrix(sample, return_type="one")
+        legacy_state = dict(_assert_type(fit["preprocessing_state"], dict))
+        legacy_state.pop("raw_column_order")
+
+        scoring = pd.DataFrame({"x-a": [1.0, 2.0], "x a": [None, 2.0]})
+        with self.assertRaisesRegex(ValueError, "cannot align NA indicators.*Refit"):
+            model_matrix(scoring, preprocessing_state=legacy_state, return_type="one")
 
     def test_build_projected_model_matrix_na_action_drop_raises(self) -> None:
         """Test that _build_projected_model_matrix raises ValueError when na_action='drop' (line 546)."""

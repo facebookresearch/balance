@@ -18,6 +18,24 @@
 
 ## Bug Fixes
 
+- **Model matrices keep a literal `_NA` category separate from missing
+  values.** A covariate that holds both the text `_NA` and missing values no
+  longer fails with "Can't add NA indicator"; the two get separate columns
+  when fitting and when replaying a stored formula. Formula replay no longer
+  reports a duplicate column when a generated missingness indicator has a
+  sanitized name, and dropping rows with missing values warns only when a row
+  is actually dropped.
+
+- **Data helpers keep row labels, column names and values.**
+  `row_pairwise_diffs` keeps a column named `source` and rows with duplicate
+  labels. `rm_mutual_nas` keeps a Series' values and metadata and matches a
+  Series with an unlabeled array by position. `find_items_index_in_list`
+  returns the first match when tuples and NumPy arrays compare equal. Grouped
+  computations no longer show pandas' grouping-column warning, whether pandas
+  raises it as a `DeprecationWarning` (2.2) or a `FutureWarning` (2.3), and
+  combining frames that hold interval categories no longer shows a pandas
+  hashing warning.
+
 - **Sample standardization and numeric transformations preserve exact integers.**
   Standardization widens a float dtype or retains the original integer dtype.
   When pandas would round a value before a callback runs, the combined column
