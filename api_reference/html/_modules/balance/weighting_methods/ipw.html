@@ -1049,7 +1049,7 @@
         <span class="c1"># The default penalty is scaled by the weight total, so fitting on a</span>
         <span class="c1"># unit weight scale leaves the solution unchanged. Rescale only weights</span>
         <span class="c1"># whose squares could overflow or underflow, so ordinary fits (and the</span>
-        <span class="c1"># stored model's `C`) stay exactly as before.</span>
+        <span class="c1"># stored model's regularization strength) stay exactly as before.</span>
         <span class="n">max_model_weight</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">model_weights</span><span class="p">))</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">max_model_weight</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span>
             <span class="n">max_model_weight</span> <span class="o">&gt;=</span> <span class="mf">2.0</span><span class="o">**</span><span class="mi">256</span> <span class="ow">or</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">max_model_weight</span> <span class="o">&lt;=</span> <span class="mf">2.0</span><span class="o">**-</span><span class="mi">256</span>
@@ -1115,8 +1115,8 @@
             <span class="n">lambdas</span> <span class="o">=</span> <span class="n">lambdas</span><span class="p">[:</span><span class="mi">1</span><span class="p">]</span>
 
         <span class="c1"># Using L2 regression since L1 is too slow. Observed "lbfgs" was the most computationally efficient solver.</span>
-        <span class="c1"># NOTE: default uses "penalty": "l2", for sklearn &lt; 1.18</span>
-        <span class="c1">#       and "l1_ratio": -.0, for sklearn &gt;= 1.18</span>
+        <span class="c1"># NOTE: the default penalty is L2: "penalty": "l2" before scikit-learn 1.8,</span>
+        <span class="c1">#       and "l1_ratio": 0.0 from 1.8 on (1.10 removed "penalty")</span>
         <span class="c1">#       see: https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html</span>
         <span class="n">lr_kwargs</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
             <span class="s2">"solver"</span><span class="p">:</span> <span class="s2">"lbfgs"</span><span class="p">,</span>
@@ -1126,6 +1126,9 @@
         <span class="p">}</span>
 
         <span class="n">lr</span> <span class="o">=</span> <span class="n">LogisticRegression</span><span class="p">(</span><span class="o">**</span><span class="n">lr_kwargs</span><span class="p">)</span>
+        <span class="c1"># scikit-learn 1.10 deprecated C in favor of alpha = 1 / C, and warns on</span>
+        <span class="c1"># every fit that sets C.</span>
+        <span class="n">sets_alpha</span> <span class="o">=</span> <span class="s2">"alpha"</span> <span class="ow">in</span> <span class="n">lr</span><span class="o">.</span><span class="n">get_params</span><span class="p">()</span>
         <span class="n">fits</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">ClassifierMixin</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">lambdas</span><span class="p">))]</span>
         <span class="n">links</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">lambdas</span><span class="p">))]</span>
         <span class="n">prop_dev</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">lambdas</span><span class="p">))]</span>
@@ -1138,7 +1141,11 @@
         <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">lambdas</span><span class="p">)):</span>
             <span class="c1"># Conversion between glmnet lambda penalty parameter and sklearn 'C' parameter referenced</span>
             <span class="c1"># from https://stats.stackexchange.com/questions/203816/logistic-regression-scikit-learn-vs-glmnet</span>
-            <span class="n">lr</span><span class="o">.</span><span class="n">C</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">/</span> <span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">model_weights</span><span class="p">)</span> <span class="o">*</span> <span class="n">lambdas</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
+            <span class="n">alpha</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">model_weights</span><span class="p">)</span> <span class="o">*</span> <span class="n">lambdas</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">sets_alpha</span><span class="p">:</span>
+                <span class="n">lr</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="n">alpha</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">lr</span><span class="o">.</span><span class="n">C</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">alpha</span>
 
             <span class="n">model</span> <span class="o">=</span> <span class="n">lr</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_matrix</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">sample_weight</span><span class="o">=</span><span class="n">model_weights</span><span class="p">)</span>
             <span class="c1"># pyrefly: ignore [missing-attribute]</span>
