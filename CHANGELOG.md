@@ -25,6 +25,14 @@
 
 ## Bug Fixes
 
+- **IPW diagnostics report the model's penalty with scikit-learn 1.8 and
+  later.** The `ipw_penalty` row showed `deprecated` with scikit-learn 1.8 and
+  1.9 and was missing with 1.10, which removed `LogisticRegression(penalty=...)`.
+  It now shows the penalty the model uses (`l2` by default, or `l1` or
+  `elasticnet`), worked out from `l1_ratio` and from `C` or `alpha`. An
+  unpenalized model, or a cross-validated model that chooses `l1_ratio` while
+  fitting, gets no row.
+
 - **Model matrices keep a literal `_NA` category separate from missing
   values.** A covariate that holds both the text `_NA` and missing values no
   longer fails with "Can't add NA indicator"; the two get separate columns

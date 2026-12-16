@@ -23,6 +23,7 @@ import logging
 from copy import deepcopy
 from textwrap import dedent
 from typing import Any, Callable
+from unittest.mock import patch
 
 import balance.testutil
 import IPython.display
@@ -31,8 +32,10 @@ import pandas as pd
 from balance.balance_frame import BalanceFrame
 from balance.sample_class import Sample
 from balance.sample_frame import SampleFrame
+from balance.summary_utils import _get_ipw_penalty
 from balance.testutil import tempfile_path
 from balance.util import _assert_type
+from sklearn.linear_model import LogisticRegression
 
 # Test sample fixtures - shared across multiple test methods
 # These represent common test scenarios for Sample functionality
@@ -2502,13 +2505,81 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
 
         penalty_rows = [idx for idx in diagnostics.index if idx[0] == "ipw_penalty"]
         self.assertEqual(len(penalty_rows), 1)
-        self.assertEqual(penalty_rows[0][1], str(fit_params.get("penalty")))
+        self.assertEqual(penalty_rows[0][1], "l2")
         self.assertEqual(diagnostics[penalty_rows[0]], 0)
 
         solver_rows = [idx for idx in diagnostics.index if idx[0] == "ipw_solver"]
         self.assertEqual(len(solver_rows), 1)
         self.assertEqual(solver_rows[0][1], str(fit_params.get("solver")))
         self.assertEqual(diagnostics[solver_rows[0]], 0)
+
+    def test_ipw_penalty_reads_every_scikit_learn_parameter_layout(self) -> None:
+        # The parameters a fitted LogisticRegression reports in each release.
+        # An instance without attributes keeps the test independent of the
+        # installed scikit-learn.
+        fit = LogisticRegression.__new__(LogisticRegression)
+        cases = {
+            "before 1.8, explicit l1": ({"penalty": "l1", "C": 1.0}, "l1"),
+            "before 1.8, no penalty": ({"penalty": None, "C": 1.0}, None),
+            "1.8, default": (
+                {"penalty": "deprecated", "C": 1.0, "l1_ratio": 0.0},
+                "l2",
+            ),
+            "1.8, l1": ({"penalty": "deprecated", "C": 1.0, "l1_ratio": 1.0}, "l1"),
+            "1.8, elastic net": (
+                {"penalty": "deprecated", "C": 1.0, "l1_ratio": 0.5},
+                "elasticnet",
+            ),
+            "1.8, unpenalized": (
+                {"penalty": "deprecated", "C": np.inf, "l1_ratio": 0.0},
+                None,
+            ),
+            "1.10, default": ({"C": "deprecated", "alpha": 1.0, "l1_ratio": 0.0}, "l2"),
+            "1.10, unpenalized": (
+                {"C": "deprecated", "alpha": 0.0, "l1_ratio": 0.0},
+                None,
+            ),
+            # A C other than its default overrides alpha.
+            "1.10, C set": ({"C": 0.5, "alpha": 0.0, "l1_ratio": 0.0}, "l2"),
+            # LogisticRegressionCV chooses l1_ratio while fitting.
+            "1.10, cross-validated": (
+                {"Cs": "deprecated", "alphas": 10, "l1_ratios": (1.0,)},
+                None,
+            ),
+        }
+        for name, (params, expected) in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(_get_ipw_penalty(fit, params), expected)
+
+        # Other estimators keep their own value.
+        self.assertEqual(
+            _get_ipw_penalty(object(), {"penalty": "deprecated"}), "deprecated"
+        )
+
+    def test_diagnostics_report_the_penalty_of_a_custom_l1_model(self) -> None:
+        # scikit-learn 1.8 and later set the L1 penalty through l1_ratio only.
+        default_penalty = LogisticRegression().get_params().get("penalty")
+        if default_penalty in (None, "deprecated"):
+            l1_model = LogisticRegression(solver="saga", l1_ratio=1.0, max_iter=10000)
+        else:
+            l1_model = LogisticRegression(solver="saga", penalty="l1", max_iter=10000)
+        rng = np.random.default_rng(0)
+        sample = Sample.from_frame(
+            pd.DataFrame({"a": rng.normal(size=100), "id": range(100), "w": 1.0}),
+            weight_column="w",
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {"a": rng.normal(1, size=100), "id": range(100, 200), "w": 1.0}
+            ),
+            weight_column="w",
+        )
+
+        adjusted = sample.set_target(target).adjust(method="ipw", model=l1_model)
+
+        diagnostics = adjusted.diagnostics()
+        penalty = diagnostics[diagnostics["metric"] == "ipw_penalty"]
+        self.assertEqual(penalty["var"].tolist(), ["l1"])
 
     def test_diagnostics_include_tol_and_l1_ratio_scalars(self) -> None:
         """Diagnostics should include scalar model parameters for IPW fit."""
@@ -2540,11 +2611,10 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
         adjusted = self._make_adjusted_ipw_sample()
 
         fit = self._get_ipw_fit(adjusted)
-        original_solver = getattr(fit, "solver", None)
-        original_penalty = getattr(fit, "penalty", None)
-        try:
-            fit.solver = 123
-            fit.penalty = None
+        with (
+            patch.object(fit, "solver", 123),
+            patch.object(fit, "penalty", None, create=True),
+        ):
             diagnostics = adjusted.diagnostics()
             self.assertEqual(
                 len(diagnostics[diagnostics["metric"] == "ipw_solver"]),
@@ -2554,9 +2624,6 @@ class TestSampleDiagnosticsIPWModelParams(balance.testutil.BalanceTestCase):
                 len(diagnostics[diagnostics["metric"] == "ipw_penalty"]),
                 0,
             )
-        finally:
-            fit.solver = original_solver
-            fit.penalty = original_penalty
 
     def test_diagnostics_coerces_non_scalar_tol_and_l1_ratio(self) -> None:
         """Non-scalar values for tol/l1_ratio should be coerced to NaN."""

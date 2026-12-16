@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 from balance.typing import DiagnosticScalar
 from balance.util import _coerce_scalar
+from sklearn.linear_model import LogisticRegression
 
 logger: logging.Logger = logging.getLogger(__package__)
 
@@ -484,6 +485,44 @@ def _build_summary(
     return "\n".join(filter(None, sections))
 
 
+def _get_ipw_penalty(fit: Any, params: dict[str, Any]) -> str | None:
+    """Return the regularization penalty of a fitted IPW model for diagnostics.
+
+    scikit-learn 1.8 deprecated ``LogisticRegression(penalty=...)``, which then
+    holds ``"deprecated"``, and 1.10 removed it. For those versions the penalty
+    is read from ``l1_ratio``, and from ``C`` or its 1.10 replacement ``alpha``.
+    Returns ``None`` for an unpenalized model or a penalty that is unknown.
+    """
+    is_logistic_regression = isinstance(fit, LogisticRegression)
+    fallback = "deprecated" if is_logistic_regression else None
+    penalty = params.get("penalty", getattr(fit, "penalty", fallback))
+    if not isinstance(penalty, str):
+        return None
+    if penalty != "deprecated" or not is_logistic_regression:
+        return penalty
+
+    # C=inf, or alpha=0 while C keeps its 1.10 default, fits without a penalty.
+    inverse_strength = params.get("C", "deprecated")
+    if _coerce_scalar(inverse_strength) == np.inf or (
+        isinstance(inverse_strength, str)
+        and inverse_strength == "deprecated"
+        and _coerce_scalar(params.get("alpha")) == 0
+    ):
+        return None
+    # LogisticRegressionCV has no l1_ratio parameter: it chooses one when fitting.
+    if "l1_ratio" not in params:
+        return None
+    l1_ratio = params["l1_ratio"]
+    ratio = 0.0 if l1_ratio is None else _coerce_scalar(l1_ratio)
+    if ratio == 0:
+        return "l2"
+    if ratio == 1:
+        return "l1"
+    if 0 < ratio < 1:
+        return "elasticnet"
+    return None
+
+
 def _build_diagnostics(
     *,
     covars_df: pd.DataFrame,
@@ -619,11 +658,10 @@ def _build_diagnostics(
                         )
                     )
 
-            for param_key, metric_name in (
-                ("penalty", "ipw_penalty"),
-                ("solver", "ipw_solver"),
+            for metric_name, param_val in (
+                ("ipw_penalty", _get_ipw_penalty(fit, params)),
+                ("ipw_solver", params.get("solver", getattr(fit, "solver", None))),
             ):
-                param_val = params.get(param_key, getattr(fit, param_key, None))
                 if isinstance(param_val, str):
                     fit_list.append(
                         _concat_metric_val_var(
