@@ -995,7 +995,7 @@ def ipw(
         # The default penalty is scaled by the weight total, so fitting on a
         # unit weight scale leaves the solution unchanged. Rescale only weights
         # whose squares could overflow or underflow, so ordinary fits (and the
-        # stored model's `C`) stay exactly as before.
+        # stored model's regularization strength) stay exactly as before.
         max_model_weight = float(np.max(model_weights))
         if np.isfinite(max_model_weight) and (
             max_model_weight >= 2.0**256 or 0 < max_model_weight <= 2.0**-256
@@ -1061,8 +1061,8 @@ def ipw(
             lambdas = lambdas[:1]
 
         # Using L2 regression since L1 is too slow. Observed "lbfgs" was the most computationally efficient solver.
-        # NOTE: default uses "penalty": "l2", for sklearn < 1.18
-        #       and "l1_ratio": -.0, for sklearn >= 1.18
+        # NOTE: the default penalty is L2: "penalty": "l2" before scikit-learn 1.8,
+        #       and "l1_ratio": 0.0 from 1.8 on (1.10 removed "penalty")
         #       see: https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html
         lr_kwargs: Dict[str, Any] = {
             "solver": "lbfgs",
@@ -1072,6 +1072,9 @@ def ipw(
         }
 
         lr = LogisticRegression(**lr_kwargs)
+        # scikit-learn 1.10 deprecated C in favor of alpha = 1 / C, and warns on
+        # every fit that sets C.
+        sets_alpha = "alpha" in lr.get_params()
         fits: list[ClassifierMixin | None] = [None for _ in range(len(lambdas))]
         links: list[np.ndarray | None] = [None for _ in range(len(lambdas))]
         prop_dev = [np.nan for _ in range(len(lambdas))]
@@ -1084,7 +1087,11 @@ def ipw(
         for i in range(len(lambdas)):
             # Conversion between glmnet lambda penalty parameter and sklearn 'C' parameter referenced
             # from https://stats.stackexchange.com/questions/203816/logistic-regression-scikit-learn-vs-glmnet
-            lr.C = 1 / (sum(model_weights) * lambdas[i])
+            alpha = sum(model_weights) * lambdas[i]
+            if sets_alpha:
+                lr.set_params(alpha=alpha)
+            else:
+                lr.C = 1 / alpha
 
             model = lr.fit(X_matrix, y, sample_weight=model_weights)
             # pyrefly: ignore [missing-attribute]

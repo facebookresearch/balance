@@ -25,6 +25,14 @@
 
 ## Bug Fixes
 
+- **IPW fits no longer warn with scikit-learn 1.10.** scikit-learn 1.10
+  deprecated `LogisticRegression(C=...)` in favor of `alpha = 1 / C`, warns on
+  every fit that sets `C`, and removes `C` in 1.14. The default IPW model now
+  sets `alpha` when scikit-learn has it, so each fit no longer raises a
+  `FutureWarning` per candidate penalty, and IPW keeps working once `C` is
+  removed. Weights are unchanged with earlier scikit-learn versions and agree to
+  about 12 significant digits with 1.10.
+
 - **IPW diagnostics report the model's penalty with scikit-learn 1.8 and
   later.** The `ipw_penalty` row showed `deprecated` with scikit-learn 1.8 and
   1.9 and was missing with 1.10, which removed `LogisticRegression(penalty=...)`.

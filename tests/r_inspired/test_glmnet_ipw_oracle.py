@@ -9,8 +9,9 @@ glmnet 4.1-4, third-party/R/glmnet/data/BinomialExample.rda, declared GPL-2.
 All 100x30 doubles/labels are reused, not regenerated. Source hash, authors,
 R recipe, runtime/build compatibility and measured tolerances: fixtures/ipw/.
 Matching objective: alpha=0, unpenalized intercept, weighted population scaling,
-C=1/(sum(model_weights)*lambda). Output weights are inverse membership odds,
-normalized to target total 44, not causal ATE inverse-probability weights.
+C=1/(sum(model_weights)*lambda), set as scikit-learn's own alpha=1/C from 1.10.
+Output weights are inverse membership odds, normalized to target total 44, not
+causal ATE inverse-probability weights.
 """
 
 from __future__ import annotations
@@ -93,10 +94,15 @@ class GlmnetIPWOracleTest(unittest.TestCase):
                 self._assert_vectors(
                     result, reference, probability_atol=2e-4, weight_atol=5e-4
                 )
+                params = result["model"]["fit"].get_params()
+                # scikit-learn 1.10 replaced C with alpha = 1 / C.
+                inverse_strength = (
+                    1 / params["alpha"]
+                    if params.get("C") == "deprecated"
+                    else params["C"]
+                )
                 self.assertAlmostEqual(
-                    float(result["model"]["fit"].C),
-                    1 / (112 if balanced else 100),
-                    places=14,
+                    float(inverse_strength), 1 / (112 if balanced else 100), places=14
                 )
 
     def test_cross_validated_selected_model_is_the_full_data_glmnet_fit(self) -> None:

@@ -13,6 +13,7 @@ from __future__ import (
 )
 
 import unittest
+import warnings
 from typing import Any
 from unittest import mock
 
@@ -172,6 +173,29 @@ class TestIPW(
         self.assertTrue(np.isfinite(result["model"]["perf"]["cv_dev_mean"]))
         self.assertTrue(np.isfinite(result["weight"]).all())
         self.assertAlmostEqual(result["weight"].sum(), 3.0)
+
+    def test_default_model_sets_its_penalty_without_deprecated_parameters(
+        self,
+    ) -> None:
+        # scikit-learn 1.10 deprecated C in favor of alpha = 1 / C and warns on
+        # every fit that sets C.
+        sample = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0]})
+        target = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0]})
+        weights = pd.Series([1.0] * 4)
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", category=FutureWarning, module="sklearn")
+            result = ipw(
+                sample, weights, target, weights, transformations=None, num_lambdas=1
+            )
+
+        params = result["model"]["fit"].get_params()
+        if params.get("C") == "deprecated":
+            alpha = params["alpha"]
+        else:
+            alpha = 1 / params["C"]
+        # glmnet's lambda times the total weight of the 8 rows.
+        self.assertAlmostEqual(alpha, 8 * result["model"]["lambda"])
 
     def test_ipw_uses_strongest_penalty_if_cv_cannot_train_both_classes(self) -> None:
         sample = pd.DataFrame({"x": [0.0, 1.0]})
