@@ -1378,11 +1378,11 @@ class CommonCoverageExtra(unittest.TestCase):
         s = _make_sample()
 
         class ReadOnly:
-            def __setattr__(self, name, value):
+            def __setattr__(self, name: str, value: object) -> None:
                 raise AttributeError("frozen")
 
             @property
-            def __dict__(self):  # pyre-ignore[14]
+            def __dict__(self) -> dict[str, Any]:  # pyrefly: ignore[bad-override]
                 class D(dict):
                     def __setitem__(self, k: object, v: object) -> None:
                         raise TypeError("ro")
