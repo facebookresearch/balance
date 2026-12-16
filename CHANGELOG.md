@@ -25,6 +25,53 @@
 
 ## Bug Fixes
 
+- **Numerical change for reordered transformation results.** A custom weighting
+  transformation that reordered its pandas Series could shift covariate values
+  between sample and target rows and change fitted weights. Series results now
+  align by index before the sample and target are split. Refit any saved model
+  that used a callback that reordered its Series results.
+
+- **CBPS scoring reuses the covariates selected at fit time.** A custom
+  transformation that adds a covariate can now run during scoring even if an
+  excluded raw covariate has the same name. Refit older models affected by
+  this error to save the original covariate selection.
+
+- **Custom adjustment history records the applied weights.** The stored history
+  uses the responder label order and numeric precision of the active weights.
+  A failed in-place trim also preserves a shared responder and target.
+
+- **Weighted outcome fits and bootstrap intervals validate row alignment.**
+  They require covariates, outcomes and labeled weights to have matching row
+  indexes in the same order. When reusing a fitted model, bootstrap refits match
+  the original responder weights when the model stores them. Responder weights
+  must remain finite and strictly positive in the estimator's precision.
+
+- **Model matrices preserve sanitized categories and nullable Booleans.**
+  Dropping rows with missing data preserves category levels under their final
+  column names. Extra scoring columns cannot displace a fitted covariate with
+  the same sanitized name or alter which rows are kept. Boolean formulas use
+  Boolean values and retain a separate missingness indicator when fitted with one.
+
+- **Weighted diagnostics handle missing and zero-weight observations.**
+  Rounded confidence intervals return `(NaN, NaN)` for columns with no observed
+  positive weight and handle confidence levels near zero and one. Median
+  breakdown uses observed weights and compares totals accurately even at extreme
+  scales. KLD validates weight shape, uses positive-weight observations to
+  classify numeric columns, and normalizes large finite weights for density
+  estimation.
+
+- **Distribution plots preserve covariate names.** Seaborn plots keep covariates
+  named `_w` or `dataset`, and Plotly plots keep a covariate named `weight`.
+  Unweighted Seaborn plots ignore supplied weights. Plotly computes densities
+  at extreme finite scales and omits datasets with insufficient positive-weight
+  variation.
+
+- **Trimming and raking preserve representable weights at extreme scales.**
+  `trim_weights` can normalize finite weights even when their sum exceeds the
+  floating-point range. Raking avoids overflow and underflow when scaling
+  margins, updating cells, and scoring a new sample, while keeping structural
+  zeros at zero.
+
 - **IPW fits no longer warn with scikit-learn 1.10.** scikit-learn 1.10
   deprecated `LogisticRegression(C=...)` in favor of `alpha = 1 / C`, warns on
   every fit that sets `C`, and removes `C` in 1.14. The default IPW model now

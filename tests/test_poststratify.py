@@ -1209,6 +1209,22 @@ class Testpoststratify(
 
         pd.testing.assert_series_equal(transformed_only, via_variables)
 
+    def test_reordered_transformation_preserves_poststratification_cells(self) -> None:
+        sample = pd.DataFrame({"group": ["b", "a", "a", "b"]}, index=(5, 2, 5, 8))
+        target = pd.DataFrame({"group": ["a", "b", "b"]}, index=(5, 0, 3))
+
+        result = poststratify(
+            sample_df=sample,
+            sample_weights=pd.Series(1.0, index=sample.index),
+            target_df=target,
+            target_weights=pd.Series(1.0, index=target.index),
+            transformations={"group": lambda values: values.iloc[::-1]},
+        )["weight"]
+
+        pd.testing.assert_series_equal(
+            result, pd.Series([1.0, 0.5, 0.5, 1.0], index=sample.index)
+        )
+
     def test_transformations_drop_false_keeps_untransformed_columns(self) -> None:
         sample_df = pd.DataFrame(
             {

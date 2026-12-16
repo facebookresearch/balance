@@ -233,6 +233,57 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
         expected = pd.Series([largest], index=weights.index, name=weights.name)
         pd.testing.assert_series_equal(scaled, expected, check_exact=True)
 
+    def test_trim_weights_with_finite_rows_and_an_overflowing_sum(self) -> None:
+        unchanged = pd.Series([1.6e308, 1.5e308], name="weight")
+        pd.testing.assert_series_equal(
+            trim_weights(unchanged), unchanged, check_exact=True
+        )
+        weights = pd.Series([1.6e308, 8e307, 0.0], index=[4, 4, 7], name="weight")
+        pd.testing.assert_series_equal(trim_weights(weights), weights, check_exact=True)
+        pd.testing.assert_series_equal(
+            trim_weights(weights, weight_trimming_mean_ratio=np.float64(3.0)),
+            weights,
+            check_exact=True,
+        )
+
+        for keep_sum, positive_weight in ((False, 8e307), (True, 1.2e308)):
+            with self.subTest(keep_sum=keep_sum):
+                trimmed = trim_weights(
+                    weights,
+                    weight_trimming_mean_ratio=1.0,
+                    keep_sum_of_weights=keep_sum,
+                )
+                expected = pd.Series(
+                    [positive_weight, positive_weight, 0.0],
+                    index=weights.index,
+                    name=weights.name,
+                )
+                pd.testing.assert_series_equal(trimmed, expected, rtol=1e-14, atol=0.0)
+
+    def test_trim_weights_normalizes_an_overflowing_sum_to_a_finite_target(
+        self,
+    ) -> None:
+        largest = np.finfo(np.float64).max
+        smallest = np.nextafter(0.0, 1.0)
+        weights = pd.Series([largest, largest / 2, 3e-300, 0.0], name="weight")
+
+        for keep_sum in (False, True):
+            for target, expected in (
+                (largest, [largest * (2 / 3), largest * (1 / 3), 2e-300, 0.0]),
+                (1.0, [2 / 3, 1 / 3, 0.0, 0.0]),
+                (smallest, [smallest, 0.0, 0.0, 0.0]),
+            ):
+                with self.subTest(keep_sum=keep_sum, target=target):
+                    scaled = trim_weights(
+                        weights, keep_sum_of_weights=keep_sum, target_sum_weights=target
+                    )
+                    pd.testing.assert_series_equal(
+                        scaled,
+                        pd.Series(expected, name=weights.name),
+                        rtol=1e-14,
+                        atol=0.0,
+                    )
+
     def test_trim_weights_target_sum_zero_raises(self) -> None:
         """Scaling to a target sum fails when trimmed weights sum to zero."""
 
@@ -589,6 +640,50 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
         expected = (source_df, target_df)
         self.assertEqual(result[0], expected[0])
         self.assertEqual(result[1], expected[1])
+
+    def test_apply_transformations_aligns_reordered_series_and_positional_arrays(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {"score": [80, 10], "count": [1, 2]}, index=pd.Index([6, 6], name="sample")
+        )
+        target = pd.DataFrame(
+            {"score": [50, 25], "count": [3, 4]}, index=pd.Index([6, 2], name="target")
+        )
+
+        transformed_sample, transformed_target = apply_transformations(
+            (sample, target),
+            {
+                "score": lambda values: values.sort_values().diff(),
+                "count": lambda values: values.to_numpy() * 2,
+            },
+        )
+
+        pd.testing.assert_frame_equal(
+            transformed_sample,
+            pd.DataFrame(
+                {"score": [30.0, np.nan], "count": [2, 4]}, index=sample.index
+            ),
+        )
+        pd.testing.assert_frame_equal(
+            transformed_target,
+            pd.DataFrame({"score": [25.0, 15.0], "count": [6, 8]}, index=target.index),
+        )
+
+    def test_apply_transformations_keeps_rows_omitted_by_a_series_result(self) -> None:
+        sample = pd.DataFrame({"x": [1, 2]}, index=pd.Index([5, 5], name="sample"))
+        target = pd.DataFrame({"x": [3]}, index=pd.Index([5], name="target"))
+
+        transformed_sample, transformed_target = apply_transformations(
+            (sample, target), {"x": lambda values: values.iloc[[2, 0]].astype(float)}
+        )
+
+        pd.testing.assert_frame_equal(
+            transformed_sample, pd.DataFrame({"x": [1.0, np.nan]}, index=sample.index)
+        )
+        pd.testing.assert_frame_equal(
+            transformed_target, pd.DataFrame({"x": [3.0]}, index=target.index)
+        )
 
     def test_apply_transformations_index_reset_case(self) -> None:
         """Test specific index handling case that requires reset_index internally."""

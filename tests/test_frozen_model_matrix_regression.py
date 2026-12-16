@@ -52,6 +52,111 @@ class FrozenModelMatrixRegressionTest(unittest.TestCase):
             replay_sample.values.tolist(), [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]
         )
 
+    def test_drop_path_freezes_levels_under_unique_sanitized_names(self) -> None:
+        training = pd.DataFrame(
+            {
+                "plan type": pd.Categorical(["basic", "standard", "premium"]),
+                "plan-type": pd.array(["none", "annual", "monthly"], dtype="string"),
+                "score": [10.0, 20.0, None],
+                "_is_na_note": [0, 1, 0],
+            },
+            index=[8, 8, 4],
+        )
+        fitted = model_matrix(
+            training, formula=["plan_type", "plan_type_1"], add_na=False
+        )
+        expected = pd.DataFrame(
+            {
+                "plan_type[basic]": [1.0, 0.0],
+                "plan_type[premium]": [0.0, 0.0],
+                "plan_type[standard]": [0.0, 1.0],
+                "plan_type_1[annual]": [0.0, 1.0],
+                "plan_type_1[monthly]": [0.0, 0.0],
+                "plan_type_1[none]": [1.0, 0.0],
+            },
+            index=[8, 8],
+        )
+        pd.testing.assert_frame_equal(
+            _assert_type(fitted["sample"], pd.DataFrame), expected
+        )
+        np.testing.assert_array_equal(fitted["sample_rows"], [0, 1])
+
+        # Score the dropped categories with a different input column order.
+        scoring = training.iloc[[2, 0]][
+            ["score", "plan-type", "plan type", "_is_na_note"]
+        ].assign(score=[30.0, 10.0])
+        state = pickle.loads(pickle.dumps(fitted["preprocessing_state"]))
+        replay = model_matrix(
+            scoring,
+            add_na=False,
+            preprocessing_state=state,
+        )
+        pd.testing.assert_frame_equal(
+            _assert_type(replay["sample"], pd.DataFrame),
+            pd.DataFrame(
+                [[0.0, 1.0, 0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0, 1.0]],
+                index=scoring.index,
+                columns=expected.columns,
+            ),
+        )
+        with self.assertRaisesRegex(
+            ValueError, "missing fit-time variables.*_is_na_note"
+        ):
+            model_matrix(
+                scoring.drop(columns="_is_na_note"),
+                add_na=False,
+                preprocessing_state=state,
+            )
+
+    def test_drop_path_requires_an_ordinary_covariate_with_an_indicator_prefix(
+        self,
+    ) -> None:
+        training = pd.DataFrame({"x": [1.0, 2.0], "_is_na_x": [1.0, 0.0]})
+        fitted = model_matrix(training, formula="x + _is_na_x", add_na=False)
+        state = pickle.loads(pickle.dumps(fitted["preprocessing_state"]))
+        replay = model_matrix(training, add_na=False, preprocessing_state=state)
+        pd.testing.assert_frame_equal(replay["sample"], fitted["sample"])
+
+        with self.assertRaisesRegex(ValueError, "missing fit-time variables.*_is_na_x"):
+            model_matrix(training[["x"]], add_na=False, preprocessing_state=state)
+
+    def test_drop_path_ignores_new_aliases_of_unsanitized_fit_columns(self) -> None:
+        training = pd.DataFrame({"a_b": [10.0, 20.0]})
+        fitted = model_matrix(training, add_na=False)
+        state = pickle.loads(pickle.dumps(fitted["preprocessing_state"]))
+
+        scoring = pd.DataFrame({"a-b": [900.0, None], "a_b": [10.0, 20.0]})
+        replay = model_matrix(scoring, add_na=False, preprocessing_state=state)
+        np.testing.assert_array_equal(replay["sample_rows"], [0, 1])
+        pd.testing.assert_frame_equal(replay["sample"], training)
+
+        legacy_state = {
+            k: v for k, v in state.items() if k not in ("raw_column_order", "add_na")
+        }
+        legacy_replay = model_matrix(
+            training, add_na=False, preprocessing_state=legacy_state
+        )
+        pd.testing.assert_frame_equal(legacy_replay["sample"], training)
+
+    def test_projected_replay_ignores_unused_column_before_filling_missing_values(
+        self,
+    ) -> None:
+        training = pd.DataFrame({"a_b": [10.0, 20.0]})
+        target = training.iloc[:0]
+        fitted = build_design_matrix(training, target)
+        scoring = pd.DataFrame({"a-b": ["_NA", None], "a_b": [10.0, 20.0]})
+
+        replay = build_design_matrix(
+            scoring,
+            target,
+            formula=fitted["resolved_formula"],
+            project_to_columns=fitted["columns"],
+            preprocessing_state=fitted["preprocessing_state"],
+        )
+        np.testing.assert_array_equal(
+            replay["combined_matrix"].toarray(), [[10.0], [20.0]]
+        )
+
     def test_numeric_object_comparisons_keep_their_value_types(self) -> None:
         frame = pd.DataFrame({"grp": pd.Series([1, 2, 3], dtype=object)})
         formula = "grp + I(grp == 1)"
@@ -244,6 +349,67 @@ class FrozenModelMatrixRegressionTest(unittest.TestCase):
             np.testing.assert_array_equal(
                 _assert_type(replay["sample"], pd.DataFrame).values, expected
             )
+
+    def test_nullable_bool_inversion_preserves_false_and_missing_rows(self) -> None:
+        sample = pd.DataFrame({"b": pd.array([True, None, False], dtype="boolean")})
+        empty = sample.iloc[:0]
+        fit = build_design_matrix(sample, empty, formula="I(~b) + _is_na_b")
+        np.testing.assert_array_equal(
+            fit["combined_matrix"].toarray(),
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 1.0], [0.0, 1.0, 0.0]],
+        )
+        self.assertTrue(fit["columns"][0].endswith("[False]"))
+        self.assertTrue(fit["columns"][1].endswith("[True]"))
+
+        for rows in ([2, 0], [1, 0]):
+            with self.subTest(rows=rows):
+                replay = build_design_matrix(
+                    sample.iloc[rows],
+                    empty,
+                    formula=fit["resolved_formula"],
+                    project_to_columns=fit["columns"],
+                    preprocessing_state=pickle.loads(
+                        pickle.dumps(fit["preprocessing_state"])
+                    ),
+                )
+                np.testing.assert_array_equal(
+                    replay["combined_matrix"].toarray(),
+                    fit["combined_matrix"].toarray()[rows],
+                )
+
+        dropped = model_matrix(sample, formula="I(~b)", add_na=False)
+        np.testing.assert_array_equal(dropped["sample_rows"], [0, 2])
+        np.testing.assert_array_equal(
+            _assert_type(dropped["sample"], pd.DataFrame).to_numpy(),
+            [[1.0, 0.0], [0.0, 1.0]],
+        )
+
+    def test_legacy_nullable_bool_replay_keeps_numeric_replacement(self) -> None:
+        sample = pd.DataFrame({"b": pd.array([True, None], dtype="boolean")})
+        # Earlier fits could observe integer zero instead of Boolean False.
+        factor = "I(b.map(type) == int)"
+        state = {
+            "version": 1,
+            "variables": ["b", "_is_na_b"],
+            "category_levels": {"b": [0, True], "_is_na_b": [False, True]},
+            "stringify_categoricals": [],
+            "formula": [factor],
+            "one_hot_encoding": False,
+            "unsupported_stateful_formulas": [],
+            "raw_column_order": ["b", "_is_na_b"],
+            "factor_levels": {factor: [False, True]},
+        }
+        columns = [f"{factor}[False]", f"{factor}[True]"]
+        replay = build_design_matrix(
+            sample,
+            sample.iloc[:0],
+            formula=[factor],
+            project_to_columns=columns,
+            preprocessing_state=state,
+        )
+        np.testing.assert_array_equal(
+            replay["combined_matrix"].toarray(), [[1.0, 0.0], [0.0, 1.0]]
+        )
 
     def test_object_numeric_ordering_and_multiplication_keep_values_on_replay(
         self,

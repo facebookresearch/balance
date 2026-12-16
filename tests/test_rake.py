@@ -1489,7 +1489,7 @@ class Testrake(
             self.assertAlmostEqual(observed_ratio, expected_ratio, places=4)
 
         # Per-cell totals must match m_fit after the same global rescaling
-        # induced by trim_weights (m_fit is on the pre-trim sample-sum scale).
+        # induced by trim_weights (m_fit is on the pre-trim fitting scale).
         weighted_by_cell = (
             sample_df.assign(final_weight=w)
             .groupby(["a", "b"], observed=False)["final_weight"]

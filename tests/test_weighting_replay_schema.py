@@ -44,6 +44,10 @@ def _subset(sample: Sample, target: Sample, rows: list[int]) -> Sample:
     )
 
 
+def _derive_y(frame: pd.DataFrame) -> pd.Series:
+    return frame["x"] * 2
+
+
 class WeightingReplaySchemaTest(unittest.TestCase):
     def test_ipw_reuses_training_encoding_when_a_category_is_absent(self) -> None:
         sample, target = _frames()
@@ -88,6 +92,44 @@ class WeightingReplaySchemaTest(unittest.TestCase):
 
         self.assertEqual(actual.index.tolist(), expected.index.tolist())
         np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-5)
+
+        # Older CBPS models stored only the covariates after transformation.
+        _assert_type(fitted.model).pop("variables_before_transformations", None)
+        pd.testing.assert_series_equal(fitted.predict_weights(data=subset), actual)
+
+    def test_cbps_replay_selects_fitted_columns_before_transforming(self) -> None:
+        sample = Sample.from_frame(
+            pd.DataFrame({"id": range(8), "x": np.arange(8, dtype=float), "y": 10.0})
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": range(8, 16),
+                    "x": [0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.5],
+                    "y": 20.0,
+                }
+            )
+        )
+        original = sample.set_target(target)
+        fitted = original.fit(
+            method="cbps",
+            variables=["x"],
+            transformations={"y": _derive_y},
+            inplace=False,
+        )
+
+        expected = _assert_type(fitted.weight_series)
+        pd.testing.assert_series_equal(fitted.predict_weights(), expected)
+        pd.testing.assert_series_equal(fitted.predict_weights(data=original), expected)
+
+        rows = [6, 0, 3]
+        holdout_sample = Sample.from_frame(sample.df.iloc[rows].assign(y=100.0))
+        holdout = holdout_sample.set_target(target)
+        expected_holdout = expected.iloc[rows]
+        expected_holdout = expected_holdout / expected_holdout.sum() * len(target.df)
+        pd.testing.assert_series_equal(
+            fitted.predict_weights(data=holdout), expected_holdout
+        )
 
     def test_default_ipw_transfer_reports_data_dependent_transformations(self) -> None:
         sample, target = _frames()

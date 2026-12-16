@@ -302,22 +302,37 @@ def _kl_divergence_continuous_quad(
         if samples.size == 0:
             raise ValueError(f"{label} must not be empty.")
         weights_arr = None if weights is None else np.asarray(weights, dtype=float)
-        if weights_arr is not None and weights_arr.shape[0] != samples.shape[0]:
-            raise ValueError(f"{label} weights must match the number of samples.")
-        if weights_arr is not None and weights_arr.sum() <= 0:
-            raise ValueError(f"{label} weights must sum to a positive value.")
         if samples.size < 2:
             raise ValueError(f"{label} must contain at least two samples for KDE.")
-        if weights_arr is not None and np.any(weights_arr < 0):
+        if weights_arr is None:
+            return samples, None
+        if weights_arr.ndim != 1 or weights_arr.shape != samples.shape:
+            raise ValueError(
+                f"{label} weights must match the number of samples in a 1D array."
+            )
+        if not np.isfinite(weights_arr).all():
+            raise ValueError(f"{label} weights must be finite.")
+        if np.any(weights_arr < 0):
             raise ValueError(f"{label} weights must be non-negative.")
-        if weights_arr is not None:
-            contributing = weights_arr > 0
-            samples = samples[contributing]
-            weights_arr = weights_arr[contributing]
-            if samples.size < 2:
-                raise ValueError(
-                    f"{label} must contain at least two positive-weight samples for KDE."
-                )
+
+        contributing = weights_arr > 0
+        samples, weights_arr = samples[contributing], weights_arr[contributing]
+        if samples.size == 0:
+            raise ValueError(f"{label} weights must sum to a positive value.")
+        if samples.size < 2:
+            raise ValueError(
+                f"{label} must contain at least two positive-weight samples for KDE."
+            )
+
+        # KDE normalizes its weights. Rescale first to keep their sum finite and
+        # check that SciPy's weighted covariance still has positive degrees of freedom.
+        with np.errstate(under="ignore"):
+            weights_arr = weights_arr / weights_arr.max()
+            probabilities = weights_arr / weights_arr.sum()
+            mass = probabilities.sum()
+            degrees_of_freedom = mass - (probabilities**2).sum() / mass
+        if degrees_of_freedom <= 0:
+            raise ValueError(f"{label} weights leave no effective variation for KDE.")
         return samples, weights_arr
 
     p_samples, p_weights = _validate_samples(p_samples, p_weights, "p_samples")
@@ -375,6 +390,21 @@ def _weighted_pmf(series: pd.Series, weights: np.ndarray) -> pd.Series:
     scaled_weights = observed_weights / observed_weights.max()
     grouped = scaled_weights.groupby(df["value"], sort=False, observed=False).sum()
     return grouped / grouped.sum()
+
+
+def _kld_observed_support(
+    series: pd.Series, weights: np.ndarray, label: str
+) -> tuple[pd.Series, np.ndarray]:
+    """Return the observations that determine the KLD distribution and its type."""
+    if weights.ndim != 1:
+        raise ValueError("KLD weights must be a 1D array.")
+    series, weights = _extract_series_and_weights(series, weights, label)
+    if not np.isfinite(weights).all() or np.any(weights < 0):
+        raise ValueError("KLD weights must be finite and non-negative.")
+    contributing = weights > 0
+    if not contributing.any():
+        raise ValueError("KLD weights must sum to a positive value.")
+    return series.iloc[contributing], weights[contributing]
 
 
 def _validate_distribution_weights(
@@ -728,7 +758,8 @@ def kld(
     Numeric columns are compared using weighted kernel density estimates integrated
     via adaptive quadrature. Categorical (including binary/one-hot encoded)
     columns are treated as general discrete distributions based on their weighted
-    empirical probability mass functions. A category with positive sample mass
+    empirical probability mass functions. Zero-weight observations are omitted
+    before determining whether a column is binary. A category with positive sample mass
     and zero target mass is assigned target mass of ``1e-12`` before renormalizing
     the target distribution. Each column's contribution is aggregated
     into ``mean(kld)`` using the same weighting scheme as ASMD.
@@ -816,10 +847,10 @@ def kld(
         if col.startswith("_is_na_"):
             continue
 
-        sample_series, sample_w = _extract_series_and_weights(
+        sample_series, sample_w = _kld_observed_support(
             sample_df[col], sample_weights_arr, "sample_df column"
         )
-        target_series, target_w = _extract_series_and_weights(
+        target_series, target_w = _kld_observed_support(
             target_df[col], target_weights_arr, "target_df column"
         )
 
@@ -837,15 +868,14 @@ def kld(
                 pmfs["sample"].to_numpy(), pmfs["target"].to_numpy()
             )
         else:
-            sample_vals = pd.to_numeric(sample_series, errors="coerce").dropna()
-            target_vals = pd.to_numeric(target_series, errors="coerce").dropna()
-            sample_w_numeric = sample_w[sample_series.index.isin(sample_vals.index)]
-            target_w_numeric = target_w[target_series.index.isin(target_vals.index)]
+            sample_vals, sample_w = _coerce_to_numeric_and_validate(
+                sample_series, sample_w, "Sample numeric column"
+            )
+            target_vals, target_w = _coerce_to_numeric_and_validate(
+                target_series, target_w, "Target numeric column"
+            )
             out[col] = _kl_divergence_continuous_quad(
-                sample_vals.to_numpy(),
-                target_vals.to_numpy(),
-                sample_w_numeric if sample_w_numeric.size else None,
-                target_w_numeric if target_w_numeric.size else None,
+                sample_vals, target_vals, sample_w, target_w
             )
 
     if not out:

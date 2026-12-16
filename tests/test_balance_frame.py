@@ -65,6 +65,15 @@ class TestBalanceFrameConstruction(BalanceTestCase):
         self.assertIs(bf.responders, self.resp_sf)
         self.assertIs(bf.target, self.tgt_sf)
 
+    def test_subclass_can_read_responders_in_its_initializer(self) -> None:
+        class CountRows(BalanceFrame):
+            def __init__(self, sample: SampleFrame) -> None:
+                self.row_count = len(self.df)
+
+        frame = CountRows(sample=self.resp_sf)
+        self.assertIs(frame.responders, self.resp_sf)
+        self.assertEqual(frame.row_count, len(self.resp_sf))
+
     def test_is_adjusted_false_on_creation(self) -> None:
         bf = BalanceFrame(sample=self.resp_sf, target=self.tgt_sf)
         self.assertFalse(bf.is_adjusted)
@@ -89,10 +98,17 @@ class TestBalanceFrameConstruction(BalanceTestCase):
         self.assertFalse(bf.has_target())
 
     def test_no_args_returns_bare_instance(self) -> None:
-        # BalanceFrame() with no args returns a bare instance to support
-        # copy.deepcopy(), which calls __new__ without arguments.
         bf = BalanceFrame()
         self.assertIsInstance(bf, BalanceFrame)
+
+    def test_deepcopy_and_pickle_preserve_shared_target_links(self) -> None:
+        original = BalanceFrame(sample=self.resp_sf, target=self.resp_sf)
+        for restored in (copy.deepcopy(original), pickle.loads(pickle.dumps(original))):
+            self.assertIs(restored.responders, restored.target)
+            self.assertIs(restored._links["target"], restored.target)
+            self.assertIsNot(restored.responders, original.responders)
+            self.assertIsNot(restored._links, original._links)
+            self.assertFalse(restored.is_adjusted)
 
     def test_non_sampleframe_responders_raises(self) -> None:
         with self.assertRaises(TypeError):
@@ -360,6 +376,29 @@ class TestBalanceFrameAdjust(BalanceTestCase):
         model = adjusted.model
         assert model is not None
         self.assertEqual(model["method"], "dummy")
+
+    def test_adjust_records_custom_weights_in_responder_index_order(self) -> None:
+        original = self.resp_sf.weight_series
+        for values in ([2.0, 3.0, 4.0, 5.0, 6.0], [2**53 + 1, 3, 4, 5, 6]):
+            with self.subTest(values=values):
+                returned = pd.Series(values, index=original.index, name=original.name)
+                expected = returned.astype("float64")
+
+                def custom_method(**kwargs: Any) -> dict[str, Any]:
+                    return {"weight": returned.iloc[::-1]}
+
+                adjusted = self.bf.adjust(method=custom_method)
+
+                pd.testing.assert_series_equal(adjusted.weight_series, expected)
+                pd.testing.assert_series_equal(
+                    adjusted.df_responders["weight_adjusted_1"],
+                    expected.rename("weight_adjusted_1"),
+                )
+                pd.testing.assert_series_equal(
+                    adjusted.df_responders["weight_pre_adjust"],
+                    original.rename("weight_pre_adjust"),
+                )
+        pd.testing.assert_series_equal(self.bf.weight_series, original)
 
     def test_adjust_unadjusted_stored(self) -> None:
         adjusted = self.bf.adjust(method="null")
@@ -2548,6 +2587,27 @@ class TestBalanceFrameTrim(BalanceTestCase):
             _assert_type(bf.df_target)["weight"].tolist(), [1.0, 1.0, 10.0]
         )
         self.assertLess(_assert_type(bf.weight_series).max(), 10.0)
+
+    def test_failed_inplace_trim_preserves_shared_responder_and_target(self) -> None:
+        shared = self._make_bf().responders
+        original = shared.df
+        bf = BalanceFrame(sample=shared, target=shared)
+
+        with self.assertRaisesRegex(ValueError, "Only one of"):
+            bf.trim(ratio=2, percentile=0.1, inplace=True)
+
+        self.assertIs(bf.responders, shared)
+        self.assertIs(bf.target, shared)
+        pd.testing.assert_frame_equal(bf.df_responders, original)
+        self.assertFalse(bf.is_adjusted)
+
+        self.assertIs(bf.trim(ratio=2, inplace=True), bf)
+        self.assertIs(bf.target, shared)
+        pd.testing.assert_frame_equal(_assert_type(bf.df_target), original)
+        self.assertEqual(
+            bf.responders.weight_columns_all,
+            ["weight", "weight_pre_adjust", "weight_trimmed_1"],
+        )
 
     def test_trim_after_adjust_global_counter(self) -> None:
         """trim after adjust uses global action counter."""

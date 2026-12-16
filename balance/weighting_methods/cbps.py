@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from importlib.metadata import version as importlib_version
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -441,7 +441,7 @@ def cbps(  # noqa
     target_df: pd.DataFrame,
     target_weights: pd.Series,
     variables: list[str] | None = None,
-    transformations: str | None = "default",
+    transformations: dict[str, Callable[..., Any]] | str | None = "default",
     na_action: str = "add_indicator",
     formula: str | list[str] | None = None,
     balance_classes: bool = True,
@@ -474,8 +474,9 @@ def cbps(  # noqa
         target_weights (pd.Series): design weights for target
         variables (Optional[List[str]], optional): list of variables to include in the model.
             If None all joint variables of sample_df and target_df are used. Defaults to None.
-        transformations (str, optional): what transformations to apply to data before fitting the model.
-            Default is "default" (see apply_transformations function). Defaults to "default".
+        transformations (dict[str, Callable[..., Any]] | str | None, optional):
+            Covariate transformations applied before fitting. Defaults to "default".
+            See :func:`balance.adjustment.apply_transformations` for callback inputs.
         na_action (str, optional): what to do with NAs. (see add_na_indicator function).
             Defaults to "add_indicator".
         formula (Optional[Union[str, List[str]]], optional): The formula according to which build the model.
@@ -570,6 +571,7 @@ def cbps(  # noqa
 
     # Choose joint variables from sample and target
     variables = balance_util.choose_variables(sample_df, target_df, variables=variables)
+    variables_before_transformations = list(variables)
     logger.debug(f"Joint variables for sample and target: {variables}")
 
     sample_df = sample_df.loc[:, variables]
@@ -931,6 +933,7 @@ def cbps(  # noqa
         cast(dict[str, Any], out["model"]).update(
             {
                 "variables": variables,
+                "variables_before_transformations": variables_before_transformations,
                 "transformations": transformations,
                 "na_action": na_action,
                 "formula": model_matrix_output["formula"],

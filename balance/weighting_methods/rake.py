@@ -35,6 +35,14 @@ from balance.utils.data_transformation import _restore_weights_at_retained_rows
 logger: logging.Logger = logging.getLogger(__package__)
 
 
+def _ipf_marginal_sum(table: np.ndarray, axes: tuple[int, ...]) -> np.ndarray:
+    """Sum marginal cells whose table has a representable total."""
+    # At the largest supported total, rounding individual cells can push a
+    # reduction over the float64 limit even when the margin itself is finite.
+    with np.errstate(over="ignore"):
+        return np.minimum(table.sum(axis=axes), np.finfo(np.float64).max)
+
+
 def _run_ipf_numpy(
     original: np.ndarray,
     target_margins: List[np.ndarray],
@@ -78,6 +86,7 @@ def _run_ipf_numpy(
     old_conv = -np.inf
     conv_history: List[float] = []
     iteration = 0
+    float_limits = np.finfo(np.float64)
 
     while (
         iteration <= max_iteration
@@ -91,9 +100,32 @@ def _run_ipf_numpy(
         # factors at once, avoiding the expensive Python loops present in the
         # reference implementation.
         for axis, margin in enumerate(margins):
-            current = table.sum(axis=sum_axes[axis])
+            current = _ipf_marginal_sum(table, sum_axes[axis])
             factors = np.ones_like(margin, dtype=np.float64)
-            np.divide(margin, current, out=factors, where=current != 0)
+            with np.errstate(over="ignore", under="ignore"):
+                np.divide(margin, current, out=factors, where=current != 0)
+
+            # An extreme ratio can overflow or lose precision even when the
+            # individual updated cells are representable. Rescale just those
+            # levels together with their cells, leaving structural zeros intact.
+            unstable = (
+                (current != 0)
+                & (margin != 0)
+                & (
+                    ~np.isfinite(factors)
+                    | (np.abs(factors) < float_limits.tiny)
+                    | (np.abs(margin) >= float_limits.max / 2)
+                )
+            )
+            if unstable.any():
+                table_by_level = np.moveaxis(table, axis, -1)
+                cells = table_by_level[..., unstable]
+                table_by_level[..., unstable] = balance_adjustment._apply_weight_ratios(
+                    np.broadcast_to(margin[unstable], cells.shape),
+                    cells,
+                    np.broadcast_to(current[unstable], cells.shape),
+                )
+                factors[unstable] = 1.0
             table *= factors.reshape(axis_shapes[axis])
 
         # Measure convergence using the same criterion as ``ipfn.ipfn``.  The
@@ -102,8 +134,8 @@ def _run_ipf_numpy(
         # match that behaviour by treating NaNs as zero deviation.
         conv = 0.0
         for axis, margin in enumerate(margins):
-            current = table.sum(axis=sum_axes[axis])
-            with np.errstate(divide="ignore", invalid="ignore"):
+            current = _ipf_marginal_sum(table, sum_axes[axis])
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 diff = np.abs(np.divide(current, margin) - 1.0)
             current_conv = float(np.max(diff[~np.isnan(diff)], initial=0.0))
             if current_conv > conv:
@@ -699,8 +731,9 @@ def rake(
         f"Final covariates and levels that will be used in raking: {dict(zip(alphabetized_variables, categories))}."
     )
 
-    sample_sum_weights = sample_weights.sum()
-    target_sum_weights = target_weights.sum()
+    with np.errstate(over="ignore"):
+        sample_sum_weights = float(sample_weights.sum())
+        target_sum_weights = float(target_weights.sum())
     if not all(
         np.isfinite(total) and total > 0
         for total in (sample_sum_weights, target_sum_weights)
@@ -725,9 +758,9 @@ def rake(
     index = pd.MultiIndex.from_product(categories, names=alphabetized_variables)
     grouped_sample_full = grouped_sample_series.reindex(index, fill_value=0)
     m_sample = grouped_sample_full.to_numpy().reshape([len(c) for c in categories])
-    m_fit_input = m_sample.copy()
-
-    # Calculate target margins for ipfn
+    # Use the larger total so a joint cell can retain mass that will be
+    # representable in the output, even if the sample scale is too small.
+    fit_weight_total = max(sample_sum_weights, target_sum_weights)
     ipf_target_margins = []
     for col, cats in zip(alphabetized_variables, categories):
         sums = (
@@ -736,13 +769,17 @@ def rake(
             .reindex(cats, fill_value=0)
         )
         # Each margin must have the same total after excluding target-only levels.
-        supported_total = sums.sum()
+        supported_total = float(sums.sum())
         if not np.isfinite(supported_total) or supported_total <= 0:
             raise ValueError(
                 f"Rake requires positive target weight on levels of '{col}' "
                 "present in the sample."
             )
-        ipf_target_margins.append((sums / supported_total * sample_sum_weights).values)
+        ipf_target_margins.append(
+            balance_adjustment._rescale_weights(
+                sums, supported_total, fit_weight_total
+            ).to_numpy()
+        )
 
     logger.debug(
         "Raking algorithm running following settings: "
@@ -754,7 +791,7 @@ def rake(
     # no longer uses the dataframe version of the ipfn algorithm
     # due to incompatability with latest Python versions
     m_fit, converged, iterations = _run_ipf_numpy(
-        m_fit_input,
+        m_sample.copy(),
         ipf_target_margins,
         convergence_rate,
         max_iteration,
@@ -1097,6 +1134,22 @@ def _rake_target_sum(
     return float(training_target_weights.sum())
 
 
+def _scaled_rake_transfer_weights(
+    fitted_cells: np.ndarray, design_weights: np.ndarray, sample_cells: np.ndarray
+) -> np.ndarray:
+    """Apply cell ratios up to a shared scale before target normalization."""
+    fit_mantissa, fit_exponent = np.frexp(fitted_cells)
+    weight_mantissa, weight_exponent = np.frexp(design_weights)
+    sample_mantissa, sample_exponent = np.frexp(sample_cells)
+    mantissas, adjustment = np.frexp(fit_mantissa * weight_mantissa / sample_mantissa)
+    exponents = fit_exponent + weight_exponent - sample_exponent + adjustment
+    # Put the largest product at the top of the representable range to retain
+    # as much precision as possible for the smaller products.
+    offset = int(exponents.max()) - np.finfo(np.float64).maxexp
+    with np.errstate(under="ignore"):
+        return np.ldexp(mantissas, exponents - offset)
+
+
 def _predict_weights_from_model(
     model: dict[str, Any],
     sample_df: pd.DataFrame,
@@ -1187,16 +1240,24 @@ def _predict_weights_from_model(
             "zero fit-time sample mass (m_sample==0). Re-fit rake on data with "
             "compatible joint support."
         )
-    raw = pd.Series(
-        balance_adjustment._apply_weight_ratios(
-            m_fit_at_cells, design_weights, m_sample_at_cells
-        ),
-        index=sample_weights.index,
-        dtype=float,
+    raw_weights = balance_adjustment._apply_weight_ratios(
+        m_fit_at_cells, design_weights, m_sample_at_cells
     )
+    supported = raw_weights != 0
+    if is_transfer:
+        positive = (m_fit_at_cells > 0) & (design_weights > 0)
+        unstable = (raw_weights < np.finfo(np.float64).tiny) | ~np.isfinite(raw_weights)
+        if np.any(positive & unstable):
+            raw_weights[positive] = _scaled_rake_transfer_weights(
+                m_fit_at_cells[positive],
+                design_weights[positive],
+                m_sample_at_cells[positive],
+            )
+            supported = positive
+    raw = pd.Series(raw_weights, index=sample_weights.index, dtype=float)
     predicted = balance_adjustment._trim_weights_on_support(
         raw,
-        raw.to_numpy() != 0,
+        supported,
         target_sum_weights=_rake_target_sum(
             model,
             target_weights,
