@@ -826,6 +826,7 @@ def _apply_na_action_and_transformations(
     if sample_rows_kept is not None:
         complete = np.asarray(sample_df.notna().all(axis=1), dtype=bool)
         sample_rows_kept[sample_rows_kept] = complete
+        # pyrefly: ignore [invalid-argument]
         if not complete.all() or target_df.isna().any(axis=None):
             sample_df, sample_weights, target_df, target_weights = (
                 balance_util._apply_na_action_to_frame_pair(

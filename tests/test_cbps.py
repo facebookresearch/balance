@@ -553,6 +553,7 @@ class Testcbps(
                     "cbps returned a dict with 'weight' key that is not a pandas Series; "
                     f"got {type(weight_series).__name__}"
                 )
+                # pyrefly: ignore [unreachable]
                 return
         elif isinstance(unconstrained_result, pd.Series):
             unconstrained_de = design_effect(unconstrained_result)
@@ -561,6 +562,7 @@ class Testcbps(
                 "cbps returned unexpected type; expected either a pandas Series or a "
                 f"dict containing a 'weight' Series, got {type(unconstrained_result).__name__}"
             )
+            # pyrefly: ignore [unreachable]
             return
         self.assertTrue(
             unconstrained_de > MAX_DESIGN_EFFECT,
@@ -590,6 +592,7 @@ class Testcbps(
                     "cbps returned a dict with 'weight' key that is not a pandas Series; "
                     f"got {type(weight_series).__name__}"
                 )
+                # pyrefly: ignore [unreachable]
                 return
         elif isinstance(constrained_result_over, pd.Series):
             constrained_de_over = design_effect(constrained_result_over)
@@ -598,6 +601,7 @@ class Testcbps(
                 "cbps returned unexpected type; expected either a pandas Series or a "
                 f"dict containing a 'weight' Series, got {type(constrained_result_over).__name__}"
             )
+            # pyrefly: ignore [unreachable]
             return
         self.assertTrue(
             # pyrefly: ignore [no-matching-overload]
@@ -629,6 +633,7 @@ class Testcbps(
                     "cbps returned a dict with 'weight' key that is not a pandas Series; "
                     f"got {type(weight_series).__name__}"
                 )
+                # pyrefly: ignore [unreachable]
                 return
         elif isinstance(constrained_result_exact, pd.Series):
             constrained_de_exact = design_effect(constrained_result_exact)
@@ -637,6 +642,7 @@ class Testcbps(
                 "cbps returned unexpected type; expected either a pandas Series or a "
                 f"dict containing a 'weight' Series, got {type(constrained_result_exact).__name__}"
             )
+            # pyrefly: ignore [unreachable]
             return
         self.assertTrue(
             # pyrefly: ignore [no-matching-overload]

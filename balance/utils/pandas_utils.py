@@ -667,6 +667,7 @@ def _warn_of_df_dtypes_change(
     compare_df_dtypes_before_and_after = _are_dtypes_equal(
         original_df_dtypes, new_df_dtypes
     )
+    # pyrefly: ignore [invalid-argument]
     if not compare_df_dtypes_before_and_after["is_equal"]:
         logger.warning(
             f"The dtypes of {new_str} were changed from the original dtypes of the input {original_str}, here are the differences - "

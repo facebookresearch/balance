@@ -848,6 +848,7 @@ def kld(
                 target_w_numeric if target_w_numeric.size else None,
             )
 
+    # pyrefly: ignore [invalid-argument]
     if not out:
         return pd.Series({"mean(kld)": np.nan})
     out = _safe_replace_and_infer(pd.DataFrame([out]))
