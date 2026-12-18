@@ -512,8 +512,19 @@ def _validate_fit_inputs(
             "covars_df has no rows; cannot fit an outcome model on an empty "
             "sample. Provide at least one row with observed covariates and outcome."
         )
+
+
+def _validate_outcome_rows(
+    covars_df: pd.DataFrame, outcomes_df: pd.DataFrame, *, weighted: bool
+) -> None:
+    """Ensure that positional pairing is valid for the outcome fit."""
     if len(outcomes_df) != len(covars_df):
         raise ValueError("covars_df and outcomes_df must have the same number of rows.")
+    if weighted and not outcomes_df.index.equals(covars_df.index):
+        raise ValueError(
+            "outcomes_df and covars_df must have the same row index for weighted "
+            "fitting. Provide matching row labels in the same order."
+        )
 
 
 def _prepare_sample_weight(
@@ -550,16 +561,21 @@ def _prepare_sample_weight(
         "sample_weight must contain only finite, strictly positive real numeric values."
     )
     try:
-        _check_weights_series_are_valid(
-            sample_weight_series,
-            require_finite=True,
-            require_strictly_positive=True,
-        )
+        with np.errstate(over="ignore", under="ignore"):
+            _check_weights_series_are_valid(
+                sample_weight_series,
+                require_finite=True,
+                require_strictly_positive=True,
+            )
+            sample_weight_arr = sample_weight_series.to_numpy(
+                dtype=float, na_value=np.nan
+            )
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{invalid_value_message} Validation failed: {exc}") from exc
-    # The shared validator has already proved conversion is safe and all
-    # values satisfy the requested finite/strictly-positive contract.
-    sample_weight_arr = sample_weight_series.to_numpy(dtype=float, na_value=np.nan)
+    if (sample_weight_arr == 0).any():
+        raise ValueError(
+            f"{invalid_value_message} Some weights round to zero in double precision."
+        )
     fit_weight_column: str | None = (
         str(sample_weight_series.name)
         if sample_weight_series.name is not None
@@ -712,9 +728,12 @@ def fit_outcome_model(
         covars_df: Responder covariates ``X_R`` (one row per responder).
         outcomes_df: Observed outcome(s) ``Y_R`` with one fitted estimator per
             column. Column names become string keys in the fitted model and must
-            be unique after conversion.
+            be unique after conversion. Outcome and covariate rows are paired
+            by position. For weighted fits, both frames must have the same
+            row index in the same order.
         sample_weight: Optional per-row weights ``w_R``. When ``None`` the fit is
-            unweighted. Its index must match ``covars_df`` / ``outcomes_df``.
+            unweighted. A Series must have the same row index as ``covars_df``.
+            An array supplies weights in covariate row order.
         model: ``"auto"`` (HistGradientBoosting regressor/classifier by outcome
             type), a single sklearn estimator (cloned per outcome column — must be
             a single type when the outcomes are mixed), a ``{"_discrete": clf,
@@ -774,12 +793,13 @@ def fit_outcome_model(
     Raises:
         ValueError: If ``na_action="drop"``, if ``transformations`` is not
             ``None``, if ``outcomes_df`` has no columns or repeats a column name
-            after conversion to strings, if ``covars_df`` has no rows, if a
-            classifier is paired with an outcome that is not binary 0/1 (or
-            boolean) or a regressor with one that is, if a binary outcome has a
-            single observed class, if a single ``model`` estimator is given for
-            mixed-type outcomes, or if a ``model`` column map lacks an outcome
-            column.
+            after conversion to strings, if ``covars_df`` has no rows, if the
+            frames have different row counts, if their indexes differ in a
+            weighted fit, if a classifier is paired with an outcome that is
+            not binary 0/1 (or boolean) or a regressor with one that is, if a
+            binary outcome has a single observed class, if a single ``model``
+            estimator is given for mixed-type outcomes, or if a ``model``
+            column map lacks an outcome column.
         TypeError: If ``weighted`` (``sample_weight`` given) but the resolved
             estimator's ``fit`` does not accept ``sample_weight``.
 
@@ -806,6 +826,7 @@ def fit_outcome_model(
         # ['X_matrix_columns', 'fit', 'perf']
     """
     _validate_fit_inputs(na_action, transformations, outcomes_df, covars_df)
+    _validate_outcome_rows(covars_df, outcomes_df, weighted=sample_weight is not None)
     outcomes_df = _normalize_outcome_columns(outcomes_df)
 
     weighted, sample_weight_arr, fit_weight_column = _prepare_sample_weight(
@@ -1235,9 +1256,12 @@ def bootstrap_outcome_estimate(
     Args:
         sample_covars: Responder covariates ``X_R`` (rows are resampled).
         outcomes: Observed responder outcome(s) ``Y_R``; must be row-aligned to
-            ``sample_covars``.  One estimate is returned per outcome column.
+            ``sample_covars``. For weighted fits, both frames must have the same
+            row index in the same order. One estimate is returned per outcome column.
         sample_weight: Responder weights ``w_R`` (resampled alongside the rows),
-            or ``None`` for an unweighted fit.  Row-aligned to ``sample_covars``.
+            or ``None`` for an unweighted fit. Weights must be finite and
+            strictly positive. A Series must share the ``sample_covars`` row
+            index. An array supplies weights in covariate row order.
         target_covars: The **fixed** target covariates ``X_T`` scored every
             replicate.
         target_weight: Target weights ``w_T`` used to average ``ĝ*(X_T)``, or
@@ -1250,7 +1274,9 @@ def bootstrap_outcome_estimate(
             ``sample_weight``, not by ``fit_kwargs``.
         fitted_model: Optional stored model used only for the point estimate.
             The supplied training inputs and ``fit_kwargs`` must describe its
-            original fit, not a holdout or subsequently reweighted frame.
+            original fit. Supply the original ``sample_weight`` for a weighted
+            model and ``None`` for an unweighted model. If the model retains its
+            fitting weights, the supplied weights must match those values.
         n_bootstrap: Number of bootstrap replicates ``B``.  Defaults to 200.
         random_seed: Seed for the resampling RNG.  Defaults to 2020.
         conf_level: Confidence level for the percentile interval.  Defaults to
@@ -1300,6 +1326,34 @@ def bootstrap_outcome_estimate(
             sample_weight=sample_weight,
             **point_fit_kwargs,
         )
+        sample_weight_arr = (
+            None if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        )
+    else:
+        weighted = sample_weight is not None
+        training = full_model.get("training_inputs")
+        original_weights = (
+            training.get("sample_weight", sample_weight)
+            if isinstance(training, Mapping)
+            else sample_weight
+        )
+        if full_model.get("weighted", original_weights is not None) != weighted:
+            raise ValueError(
+                "sample_weight must match the weighting of fitted_model. Supply "
+                "the original fitting weights for a weighted model or None for "
+                "an unweighted model."
+            )
+        _validate_outcome_rows(sample_covars, outcomes, weighted=weighted)
+        _, sample_weight_arr, _ = _prepare_sample_weight(sample_weight, sample_covars)
+        if original_weights is not sample_weight and (
+            sample_weight_arr is None
+            or not np.array_equal(
+                sample_weight_arr, np.asarray(original_weights, dtype=float)
+            )
+        ):
+            raise ValueError(
+                "sample_weight must match fitted_model's original fitting weights."
+            )
     full_predictions = predict_outcome(full_model, target_covars)
     point_estimate: Dict[str, float] = {
         col: float(
@@ -1344,10 +1398,7 @@ def bootstrap_outcome_estimate(
             # index so the design-matrix / weighting-input validators stay aligned.
             boot_covars = sample_covars.iloc[idx].reset_index(drop=True)
             boot_outcomes = outcomes.iloc[idx].reset_index(drop=True)
-            boot_weight: pd.Series | None = None
-            if sample_weight is not None:
-                weight_values = np.asarray(sample_weight, dtype=float)[idx]
-                boot_weight = pd.Series(weight_values, index=boot_covars.index)
+            boot_weight = None if sample_weight_arr is None else sample_weight_arr[idx]
 
             try:
                 boot_model = fit_outcome_model(

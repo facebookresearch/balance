@@ -103,6 +103,20 @@ def test_fit_rejects_invalid_sample_weights(
     assert reason in str(exc_info.value)
 
 
+@pytest.mark.parametrize("value", ("1e4000", "1e-4000"))
+def test_fit_rejects_weights_outside_double_precision_range(value: str) -> None:
+    if np.finfo(np.longdouble).max == np.finfo(float).max:
+        pytest.skip("NumPy longdouble has the same range as double")
+    covars = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+    outcomes = pd.DataFrame({"y": [2.0, 4.0, 6.0]})
+    weights = np.array([1.0, np.longdouble(value), 1.0], dtype=np.longdouble)
+
+    with pytest.raises(ValueError, match="finite, strictly positive real numeric"):
+        fit_outcome_model(
+            covars, outcomes, sample_weight=weights, model=LinearRegression()
+        )
+
+
 @pytest.mark.parametrize(
     "invalid_weights, expected_message",
     (
@@ -138,6 +152,39 @@ def test_prepare_sample_weight_preserves_series_metadata_and_none() -> None:
     np.testing.assert_array_equal(values, np.array([1.0, 2.0]))
     assert column == "design_weight"
     assert _prepare_sample_weight(None, covars) == (False, None, None)
+
+
+@pytest.mark.parametrize("positional_weights", [False, True])
+def test_weighted_outcome_fit_requires_matching_outcome_index(
+    positional_weights: bool,
+) -> None:
+    index = pd.Index([20, 30, 10])
+    covars = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=index)
+    outcomes = pd.DataFrame({"y": [2.0, 4.0, 6.0]}, index=index)
+    weights = pd.Series([1.0, 2.0, 4.0], index=index)
+    sample_weight = weights.to_numpy() if positional_weights else weights
+
+    with pytest.raises(ValueError, match="outcomes_df and covars_df.*same row index"):
+        fit_outcome_model(
+            covars,
+            outcomes.iloc[::-1],
+            sample_weight=sample_weight,
+            model=LinearRegression(),
+        )
+
+    fitted = fit_outcome_model(
+        covars, outcomes, sample_weight=sample_weight, model=LinearRegression()
+    )
+    np.testing.assert_allclose(predict_outcome(fitted, covars)["y"], outcomes["y"])
+
+
+def test_unweighted_outcome_fit_pairs_rows_by_position() -> None:
+    covars = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=pd.Index([20, 30, 10]))
+    outcomes = pd.DataFrame({"y": [2.0, 4.0, 6.0]})
+
+    fitted = fit_outcome_model(covars, outcomes, model=LinearRegression())
+
+    np.testing.assert_allclose(predict_outcome(fitted, covars)["y"], outcomes["y"])
 
 
 def test_prepare_sample_weight_reuses_canonical_weight_validation() -> None:
@@ -1017,6 +1064,7 @@ class TestBootstrapOutcomeEstimate(balance.testutil.BalanceTestCase):
         fitted = fit_outcome_model(covars, outcomes, **fit_kwargs)
         legacy_fitted = dict(fitted)
         legacy_fitted.pop("prediction_kind")
+        legacy_fitted.pop("weighted")
 
         seed, n_bootstrap = 5, 8
         draws = np.random.default_rng(seed).integers(
@@ -1045,6 +1093,145 @@ class TestBootstrapOutcomeEstimate(balance.testutil.BalanceTestCase):
                 self.assertAlmostEqual(result["estimate"], outcomes["y"].mean())
                 self.assertAlmostEqual(result["ci_low"], low)
                 self.assertAlmostEqual(result["ci_high"], high)
+
+    def test_weighted_bootstrap_validates_outcome_index_with_prefitted_model(
+        self,
+    ) -> None:
+        covars, outcomes, weights, target, target_weights = self._data()
+        fit_kwargs = {"model": LinearRegression()}
+        fitted = fit_outcome_model(
+            covars, outcomes, sample_weight=weights, **fit_kwargs
+        )
+
+        with self.assertRaisesRegex(
+            ValueError, "outcomes_df and covars_df.*same row index"
+        ):
+            bootstrap_outcome_estimate(
+                covars,
+                outcomes.iloc[::-1],
+                weights,
+                target,
+                target_weights,
+                fit_kwargs=fit_kwargs,
+                fitted_model=fitted,
+                n_bootstrap=5,
+            )
+
+    def test_weighted_bootstrap_validates_weights_with_prefitted_model(self) -> None:
+        index = pd.Index([20, 10, 40, 30])
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0]}, index=index)
+        outcomes = pd.DataFrame({"y": [2.0, 4.0, 8.0, 10.0]}, index=index)
+        weights = pd.Series(1.0, index=index)
+        fit_kwargs = {"model": LinearRegression()}
+        fitted = fit_outcome_model(
+            covars, outcomes, sample_weight=weights, **fit_kwargs
+        )
+        kwargs = {"fit_kwargs": fit_kwargs, "fitted_model": fitted, "n_bootstrap": 5}
+
+        for invalid_weights, message in (
+            (
+                weights.iloc[::-1],
+                "sample_df index must be the same as sample_weights index",
+            ),
+            (weights.where(index != 10), "Validation failed:.*only finite values"),
+            (
+                weights.where(index != 10, 0.0),
+                "Validation failed:.*strictly positive values",
+            ),
+        ):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    bootstrap_outcome_estimate(
+                        covars, outcomes, invalid_weights, covars, None, **kwargs
+                    )
+
+        labeled = bootstrap_outcome_estimate(
+            covars, outcomes, weights, covars, None, **kwargs
+        )
+        positional = bootstrap_outcome_estimate(
+            covars, outcomes, weights.to_numpy(), covars, None, **kwargs
+        )
+        self.assertAlmostEqual(labeled["y"]["estimate"], 6.0)
+        self.assertEqual(positional, labeled)
+
+    def test_bootstrap_matches_prefitted_model_weighting(self) -> None:
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]})
+        outcomes = pd.DataFrame({"y": [1.0, 2.0, 3.0, 4.0, 5.0, 100.0]})
+        weights = pd.Series([1.0, 1.0, 1.0, 1.0, 1.0, 100.0])
+        fit_kwargs = {"model": DummyRegressor()}
+
+        for fit_weights, bootstrap_weights in ((weights, None), (None, weights)):
+            with self.subTest(weighted_fit=fit_weights is not None):
+                fitted = fit_outcome_model(
+                    covars, outcomes, sample_weight=fit_weights, **fit_kwargs
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "sample_weight must match the weighting of fitted_model"
+                ):
+                    bootstrap_outcome_estimate(
+                        covars,
+                        outcomes,
+                        bootstrap_weights,
+                        covars,
+                        None,
+                        fit_kwargs=fit_kwargs,
+                        fitted_model=fitted,
+                        n_bootstrap=5,
+                    )
+
+    def test_prefitted_bootstrap_requires_original_weights_when_stored(self) -> None:
+        index = pd.Index([4, 9, 2, 9])
+        covars = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0]}, index=index)
+        outcomes = pd.DataFrame({"y": [2.0, 4.0, 8.0, 10.0]}, index=index)
+        weights = pd.Series([1.0, 2.0, 3.0, 4.0], index=index)
+        fit_kwargs = {"model": DummyRegressor()}
+        fitted = fit_outcome_model(
+            covars, outcomes, sample_weight=weights, **fit_kwargs
+        )
+        changed = pd.Series([4.0, 3.0, 2.0, 1.0], index=index)
+
+        for model in (fitted, {k: v for k, v in fitted.items() if k != "weighted"}):
+            for invalid in (changed, changed.to_numpy()):
+                with self.subTest(
+                    fit_has_weighted_flag="weighted" in model,
+                    positional=isinstance(invalid, np.ndarray),
+                ):
+                    with self.assertRaisesRegex(ValueError, "original fitting weights"):
+                        bootstrap_outcome_estimate(
+                            covars,
+                            outcomes,
+                            invalid,
+                            covars,
+                            None,
+                            fit_kwargs=fit_kwargs,
+                            fitted_model=model,
+                            n_bootstrap=5,
+                        )
+
+        legacy = {k: v for k, v in fitted.items() if k != "training_inputs"}
+        expected = bootstrap_outcome_estimate(
+            covars,
+            outcomes,
+            weights,
+            covars,
+            None,
+            fit_kwargs=fit_kwargs,
+            fitted_model=fitted,
+            n_bootstrap=5,
+        )
+        self.assertEqual(
+            bootstrap_outcome_estimate(
+                covars,
+                outcomes,
+                weights.to_numpy(),
+                covars,
+                None,
+                fit_kwargs=fit_kwargs,
+                fitted_model=legacy,
+                n_bootstrap=5,
+            ),
+            expected,
+        )
 
     def test_bootstrap_binary_outcome_skips_single_class_resamples(self) -> None:
         covars = pd.DataFrame({"x": [0.0, 1.0, 2.0]})

@@ -8,6 +8,7 @@ from __future__ import annotations
 import unittest
 
 import numpy as np
+import pandas as pd
 from balance.stats_and_plots.weights_stats import weighted_median_breakdown_point
 
 
@@ -44,3 +45,28 @@ class MedianBreakdownRegressionTest(unittest.TestCase):
         self.assertAlmostEqual(
             weighted_median_breakdown_point([2.0 - 1e-12, 1.0, 1.0]), 2 / 3
         )
+
+    def test_missing_weights_are_excluded_but_zero_weights_count_as_rows(self) -> None:
+        for weights in (
+            [np.nan, 4.0, 3.0, 3.0, 0.0],
+            pd.Series([pd.NA, 4, 3, 3, 0], dtype="Int64"),
+        ):
+            with self.subTest(weights=weights):
+                self.assertEqual(weighted_median_breakdown_point(weights), 0.5)
+
+    def test_finite_weights_can_sum_outside_the_float_range(self) -> None:
+        self.assertEqual(weighted_median_breakdown_point([1e308] * 4), 0.5)
+        self.assertEqual(
+            weighted_median_breakdown_point([1.6e308, 1.2e308, 1.2e308]), 2 / 3
+        )
+        self.assertEqual(weighted_median_breakdown_point([5e-324, 0.0, 0.0]), 1 / 3)
+
+    def test_positive_mass_below_machine_precision_still_breaks_a_tie(self) -> None:
+        for weights in (
+            [1.0, 1.0, 1e-16],
+            [1e308, 1e308, 5e-324],
+            [2**53, 2**53, 1],
+            [2**53, 2**53 - 1, 2],
+        ):
+            with self.subTest(weights=weights):
+                self.assertEqual(weighted_median_breakdown_point(weights), 2 / 3)

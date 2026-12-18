@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 import logging
-import math
 import warnings
+from itertools import accumulate
 from typing import Any, Literal, NamedTuple, overload, TypedDict
 
 import numpy as np
@@ -594,6 +594,24 @@ def prop_above_and_below(
     return out
 
 
+def _exact_half_weight_count(sorted_weights: pd.Series) -> int:
+    """Compare cumulative weights with half the total in exact integer units."""
+    if pd.api.types.is_integer_dtype(sorted_weights.dtype):
+        units = [int(weight) for weight in sorted_weights]
+    else:
+        ratios = [weight.as_integer_ratio() for weight in sorted_weights]
+        # Floating-point denominators are powers of two, so the largest is a
+        # common denominator for every weight.
+        denominator = max(bottom for _, bottom in ratios)
+        units = [top * (denominator // bottom) for top, bottom in ratios]
+    threshold = (sum(units) + 1) // 2
+    return next(
+        count
+        for count, total in enumerate(accumulate(units), start=1)
+        if total >= threshold
+    )
+
+
 def weighted_median_breakdown_point(
     w: list[Any] | pd.Series | npt.NDArray | pd.DataFrame,
 ) -> np.float64:
@@ -613,7 +631,8 @@ def weighted_median_breakdown_point(
             DataFrame, only the first column is used.
 
     Returns:
-        np.float64: A minimal percent of users that contain at least 50% of the weights.
+        np.float64: The smallest proportion of rows with observed weights that
+            carry at least half the total weight. Zero weights count as rows.
 
     Examples:
         ::
@@ -633,18 +652,30 @@ def weighted_median_breakdown_point(
     w = _weights_to_series(w)
     _check_weights_series_are_valid(w, require_positive=True)
 
-    n = len(w)  # n users
-    # pyrefly: ignore [missing-attribute]
-    sorted_w = w.sort_values(ascending=False).to_numpy(dtype=np.float64)
-    half_total = math.fsum(sorted_w) / 2
-    # Locate the row whose cumulative weight first reaches half the total on the
-    # float cumsum, then confirm it with correctly rounded partial sums so that
-    # rounding in the running total cannot move the answer by one row.
-    crossing = min(
-        int(np.searchsorted(np.cumsum(sorted_w), half_total, side="left")), n - 1
-    )
-    while crossing > 0 and math.fsum(sorted_w[:crossing]) >= half_total:
-        crossing -= 1
-    while crossing < n - 1 and math.fsum(sorted_w[: crossing + 1]) < half_total:
-        crossing += 1
-    return np.float64((crossing + 1) / n)
+    observed = w.dropna()
+    n = len(observed)
+    largest = observed.max()
+    if np.isinf(largest):
+        return np.float64(1 / n)
+    if observed.min() == largest:
+        return np.float64(((n + 1) // 2) / n)
+
+    sorted_weights = observed.sort_values(ascending=False)
+    dtype = np.longdouble if getattr(observed.dtype, "itemsize", 8) > 8 else np.float64
+    values = sorted_weights.to_numpy(dtype=dtype)
+    _, exponent = np.frexp(values[0])
+    with np.errstate(under="ignore"):
+        cumulative = np.cumsum(np.ldexp(values, -exponent))
+    half_total = cumulative[-1] / 2
+    crossing = int(np.searchsorted(cumulative, half_total))
+    previous = cumulative[crossing - 1] if crossing else 0.0
+
+    # Each cumulative sum has at most n rounding steps. Recompute close
+    # crossings exactly so even a weight too small to change the float total
+    # can decide whether the cumulative weight reached half the total.
+    tolerance = 4 * n * float(np.finfo(dtype).eps) * half_total
+    if min(cumulative[crossing] - half_total, half_total - previous) <= tolerance:
+        count = _exact_half_weight_count(sorted_weights)
+    else:
+        count = crossing + 1
+    return np.float64(count / n)

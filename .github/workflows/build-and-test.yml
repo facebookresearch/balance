@@ -117,6 +117,8 @@ jobs:
     # stubs that reject tuple/list for DataFrame index/columns. This causes ~85 false-positive
     # errors in tests that don't occur internally. The main library code (balance/) is still
     # fully type-checked.
+    # The external configuration excludes an unused Matplotlib 3D module whose valid
+    # Unicode escapes trigger warnings in the pinned Pyre parser.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -128,7 +130,8 @@ jobs:
       - name: Install project dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .[dev]
+          # Editable install keeps the checkout as Pyre's source for balance.
+          python -m pip install -e '.[dev]'
       - name: Install Pyre nightly
         run: |
           pip install pyre-check-nightly==0.0.101750936314

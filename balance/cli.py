@@ -72,14 +72,14 @@ def _same_output_destination(output: Any, diagnostics: Any) -> bool:
         return False
 
     # pandas expands "~" when it opens a path, so compare the expanded paths.
-    output = os.path.expanduser(output)
-    diagnostics = os.path.expanduser(diagnostics)
-    output_stat = _stat_or_none(output)
-    diagnostics_stat = _stat_or_none(diagnostics)
+    output_path = os.path.expanduser(os.fsdecode(output))
+    diagnostics_path = os.path.expanduser(os.fsdecode(diagnostics))
+    output_stat = _stat_or_none(output_path)
+    diagnostics_stat = _stat_or_none(diagnostics_path)
     if output_stat is None and diagnostics_stat is None:
         # Neither file exists yet: equal resolved paths would create one file.
         try:
-            return Path(output).resolve() == Path(diagnostics).resolve()
+            return Path(output_path).resolve() == Path(diagnostics_path).resolve()
         except (OSError, RuntimeError):
             return False
     return (

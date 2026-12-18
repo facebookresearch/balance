@@ -138,6 +138,147 @@ class WeightingReplayRegressionTest(unittest.TestCase):
             fitted.predict_weights(data=held_out), weights.iloc[::-1]
         )
 
+    def test_rake_fits_and_replays_extreme_marginal_ratios(self) -> None:
+        for design, calibrated in (
+            ([1e-310, 1.0], [0.5, 0.5]),
+            ([1e200, 1.0], [1e-200, 1e200]),
+            ([1.0, 1.0], [1e-200, 1e200]),
+            ([2.8490014909433037, 1.0], [np.finfo(np.float64).max, 1e-300]),
+        ):
+            with self.subTest(design=design, calibrated=calibrated):
+                sample = pd.DataFrame(
+                    {
+                        "id": ["s0", "s1", "s2"],
+                        "a": ["a", "b", "a"],
+                        "b": ["x", "y", "y"],
+                        "weight": [*design, 0.0],
+                    },
+                    index=pd.Index([7, 7, 2], name="row"),
+                )
+                target = _weighted_frame(
+                    sample.iloc[:2].assign(id=["t0", "t1"], weight=calibrated)
+                )
+                fitted = BalanceFrame(
+                    sample=_weighted_frame(sample), target=target
+                ).fit(method="rake", transformations=None)
+                self.assertEqual(_assert_type(fitted.model)["converged"], 1)
+                expected = pd.Series(
+                    [*calibrated, 0.0], index=sample.index, name="weight"
+                )
+                pd.testing.assert_series_equal(
+                    fitted.weight_series, expected, rtol=1e-14, atol=0.0
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(), expected, rtol=1e-14, atol=0.0
+                )
+                holdout = BalanceFrame(
+                    sample=_weighted_frame(sample.iloc[::-1]), target=target
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(data=holdout),
+                    expected.iloc[::-1],
+                    rtol=1e-14,
+                    atol=0.0,
+                )
+
+    def test_rake_preserves_a_small_joint_cell_when_target_scale_is_larger(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1", "s2", "s3"],
+                "a": ["a", "a", "b", "b"],
+                "b": ["x", "y", "x", "y"],
+                "weight": [1.0, 1.0, 1.0, 1.0],
+            }
+        )
+        # These target margins are independent, so the uniform sample's fitted
+        # joint cells equal the target joint cells, including the smallest one.
+        expected = pd.Series([1e100, 1e-100, 1e-100, 1e-300], name="weight")
+        target = _weighted_frame(
+            sample.assign(id=["t0", "t1", "t2", "t3"], weight=expected)
+        )
+        fitted = BalanceFrame(sample=_weighted_frame(sample), target=target).fit(
+            method="rake", transformations=None
+        )
+
+        self.assertEqual(_assert_type(fitted.model)["converged"], 1)
+        pd.testing.assert_series_equal(
+            fitted.weight_series, expected, rtol=1e-14, atol=0.0
+        )
+        pd.testing.assert_series_equal(
+            fitted.predict_weights(), expected, rtol=1e-14, atol=0.0
+        )
+
+    def test_rake_does_not_overflow_marginal_reductions_at_float_limit(self) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": [f"s{i}" for i in range(6)],
+                "a": [0, 0, 0, 1, 1, 1],
+                "b": [0, 1, 2, 0, 1, 2],
+                "weight": [1.0, 2.0, 2.0, 1.0, 1.0, 1.0],
+            }
+        )
+        large_cells = (np.array([1.0, 3.0, 3.0]) / 7.0) * np.finfo(np.float64).max
+        target = _weighted_frame(
+            sample.iloc[:4].assign(
+                id=[f"t{i}" for i in range(4)], weight=[*large_cells, 1e-300]
+            )
+        )
+        fitted = BalanceFrame(sample=_weighted_frame(sample), target=target).fit(
+            method="rake", transformations=None
+        )
+
+        self.assertEqual(_assert_type(fitted.model)["converged"], 1)
+        expected = pd.Series(
+            [*large_cells, 2.5e-301, 3.75e-301, 3.75e-301], name="weight"
+        )
+        pd.testing.assert_series_equal(
+            fitted.weight_series, expected, rtol=1e-14, atol=0.0
+        )
+        pd.testing.assert_series_equal(
+            fitted.predict_weights(), expected, rtol=1e-14, atol=0.0
+        )
+
+    def test_rake_transfer_normalizes_extreme_row_products(self) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s0", "s1", "s2"],
+                "a": ["a", "b", "a"],
+                "b": ["x", "y", "y"],
+                "weight": [1.0, 1.0, 0.0],
+            },
+            index=pd.Index([5, 5, 3], name="row"),
+        )
+        smallest_positive = np.nextafter(0.0, 1.0)
+        for target_weights, scoring_weights, expected_weights in (
+            ([1e200, 2e200], [1e200, 2e200], [6e199, 2.4e200, 0.0]),
+            ([1e-100, 1e-50], [1e-300, 1e-300], [1e-100, 1e-50, 0.0]),
+            ([0.75, 1.25], [smallest_positive] * 2, [0.75, 1.25, 0.0]),
+        ):
+            with self.subTest(target_weights=target_weights):
+                target = _weighted_frame(
+                    sample.iloc[:2].assign(id=["t0", "t1"], weight=target_weights)
+                )
+                fitted = BalanceFrame(
+                    sample=_weighted_frame(sample), target=target
+                ).fit(method="rake", transformations=None)
+                scoring = BalanceFrame(
+                    sample=_weighted_frame(
+                        sample.assign(weight=[*scoring_weights, 0.0]).iloc[::-1]
+                    ),
+                    target=target,
+                )
+                expected = pd.Series(
+                    expected_weights, index=sample.index, name="weight"
+                )
+                pd.testing.assert_series_equal(
+                    fitted.predict_weights(data=scoring),
+                    expected.iloc[::-1],
+                    rtol=1e-14,
+                    atol=0.0,
+                )
+
     def test_propensity_fit_and_scoring_keep_zero_design_weights(self) -> None:
         sample = pd.DataFrame(
             {

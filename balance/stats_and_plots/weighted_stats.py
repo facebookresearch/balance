@@ -20,7 +20,7 @@ from balance.stats_and_plots.weights_stats import (
 )
 from balance.util import model_matrix, rm_mutual_nas
 from balance.utils.input_validation import _assert_type
-from scipy.stats import norm
+from scipy.special import erfinv
 from statsmodels.stats.weightstats import DescrStatsW
 
 logger: logging.Logger = logging.getLogger(__package__)
@@ -459,7 +459,7 @@ def ci_of_weighted_mean(
             summarize. For a DataFrame, each column uses the same weights ``w``.
         w (Optional[Union[List[float], pd.Series, np.ndarray]]): Weights for
             ``v``. If None, all values are weighted equally.
-        conf_level (float, optional): Confidence level between 0 and 1.
+        conf_level (float, optional): Confidence level from 0 to 1, inclusive.
             Defaults to 0.95.
         round_ndigits (Optional[int], optional): Number of decimal places to
             round the interval to. None keeps full precision. Defaults to None.
@@ -503,25 +503,24 @@ def ci_of_weighted_mean(
                 # {'a': (1.738, 4.262), 'b': (1.0, 1.0)}
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
-    weighed_mean_of_v = weighted_mean(v, w, inf_rm)
-    var_weighed_mean_of_v = var_of_weighted_mean(v, w, inf_rm)
-    z_value = norm.ppf((1 + conf_level) / 2)
+    means = weighted_mean(v, w, inf_rm)
+    variances = var_of_weighted_mean(v, w, inf_rm)
+    # The inverse error function retains the requested confidence level near
+    # the endpoints, where converting it to an upper-tail quantile loses precision.
+    z_value = np.sqrt(2) * erfinv(conf_level)
 
-    # After _prepare_weighted_stat_args, v is always a DataFrame
-    ci_index = v.columns
-
-    ci = pd.Series(
-        [
-            (
-                weighed_mean_of_v.iloc[i]
-                - z_value * np.sqrt(var_weighed_mean_of_v.iloc[i]),
-                weighed_mean_of_v.iloc[i]
-                + z_value * np.sqrt(var_weighed_mean_of_v.iloc[i]),
-            )
-            for i in range(len(weighed_mean_of_v))
-        ],
-        index=ci_index,
-    )
+    intervals = []
+    for mean, variance in zip(means, variances):
+        if pd.isna(mean) or pd.isna(variance) or pd.isna(z_value):
+            intervals.append((np.nan, np.nan))
+        elif variance == 0 or z_value == 0:
+            intervals.append((mean, mean))
+        else:
+            margin = z_value * np.sqrt(variance)
+            # Infinite input values can give an undefined interval endpoint.
+            with np.errstate(invalid="ignore"):
+                intervals.append((mean - margin, mean + margin))
+    ci = pd.Series(intervals, index=v.columns, dtype=object)
 
     if round_ndigits is not None:
         # Apply a lambda function to round a pd.Series of tuples to x decimal places

@@ -91,6 +91,7 @@ def add_na_indicator(
     replace_val_obj: str = "_NA",
     replace_val_num: int = 0,
     *,
+    replace_val_bool: bool | None = None,
     unfilled_columns: Collection[str] = (),
     categorical_na_markers: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
@@ -102,6 +103,8 @@ def add_na_indicator(
         df (pd.DataFrame): The input DataFrame
         replace_val_obj (str, optional): The value to put instead of nulls for object columns. Defaults to "_NA".
         replace_val_num (int, optional): The value to put instead of nulls for numeric columns. Defaults to 0.
+        replace_val_bool: Optional fill for Boolean columns, preserving their dtype.
+            Defaults to the numeric replacement.
         unfilled_columns: Columns whose missing values remain for a native learner.
             Indicators are still added for these columns.
         categorical_na_markers: Optional fitted replacement labels by column.
@@ -143,7 +146,12 @@ def add_na_indicator(
         if c in categorical_cols or c in non_numeric_cols:
             df[c] = _safe_fillna_and_infer(df[c], marker)
         else:
-            df[c] = _safe_fillna_and_infer(df[c], replace_val_num)
+            replacement = (
+                replace_val_bool
+                if replace_val_bool is not None and pd.api.types.is_bool_dtype(df[c])
+                else replace_val_num
+            )
+            df[c] = _safe_fillna_and_infer(df[c], replacement)
 
     return pd.concat((df, na_indicators), axis=1)
 
@@ -151,6 +159,7 @@ def add_na_indicator(
 def add_na_indicator_to_combined(
     df: pd.DataFrame,
     *,
+    replace_val_bool: bool | None = None,
     unfilled_columns: Collection[str] = (),
     categorical_na_markers: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
@@ -164,6 +173,7 @@ def add_na_indicator_to_combined(
     Args:
         df (pd.DataFrame): The input DataFrame, which may or may not already
             contain ``_is_na_*`` columns.
+        replace_val_bool: Optional fill for Boolean columns, preserving their dtype.
         unfilled_columns: Columns to mark with indicators while leaving their
             missing values for a native learner.
         categorical_na_markers: Optional fitted replacement labels by column.
@@ -203,6 +213,7 @@ def add_na_indicator_to_combined(
     if not existing_indicator_cols:
         return add_na_indicator(
             df,
+            replace_val_bool=replace_val_bool,
             unfilled_columns=unfilled_columns,
             categorical_na_markers=categorical_na_markers,
         )
@@ -210,6 +221,7 @@ def add_na_indicator_to_combined(
     base_cols = [col for col in df.columns if col not in existing_indicator_cols]
     combined_base = add_na_indicator(
         df[base_cols],
+        replace_val_bool=replace_val_bool,
         unfilled_columns=unfilled_columns,
         categorical_na_markers=categorical_na_markers,
     )

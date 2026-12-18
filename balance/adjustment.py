@@ -125,28 +125,65 @@ def _quantile_with_method(
         return float(quantile(array_data, q, interpolation=method))
 
 
-def _rescale_weights(weights: pd.Series, source: float, target: float) -> pd.Series:
+def _rescale_weights(
+    weights: pd.Series, source: float, target: float, *, source_exponent: int = 0
+) -> pd.Series:
     """Apply a ratio without rounding away small weights before the final scale."""
-    scale = target / source
-    if math.isfinite(scale) and (
-        target == 0.0
-        or (abs(scale) >= sys.float_info.min and abs(target) < sys.float_info.max / 2)
-    ):
-        return weights * scale
-    if not (math.isfinite(source) and math.isfinite(target)):
-        return (weights / source) * target
+    if source_exponent == 0:
+        if source == target and 0.0 < abs(source) < math.inf:
+            return weights
+        scale = target / source
+        if math.isfinite(scale) and (
+            target == 0.0
+            or (
+                abs(scale) >= sys.float_info.min
+                and abs(target) < sys.float_info.max / 2
+            )
+        ):
+            return weights * scale
+        if not (math.isfinite(source) and math.isfinite(target)):
+            return (weights / source) * target
 
-    # Combine exponents before rounding the result, including at the limits
-    # of float64. Each nonzero mantissa is between 0.5 and 1 in magnitude.
-    source_mantissa, source_exponent = math.frexp(source)
+    # The optional exponent accounts for a source total that could not be
+    # represented directly. Combine exponents before rounding the row weights.
+    source_mantissa, mantissa_exponent = math.frexp(source)
     target_mantissa, target_exponent = math.frexp(target)
     mantissas, exponents = np.frexp(weights.to_numpy(dtype=np.float64))
     with np.errstate(over="ignore", under="ignore"):
         scaled = np.ldexp(
             (mantissas / source_mantissa) * target_mantissa,
-            exponents + (target_exponent - source_exponent),
+            exponents + (target_exponent - mantissa_exponent - source_exponent),
         )
     return pd.Series(scaled, index=weights.index, name=weights.name)
+
+
+def _weight_mean(weights: pd.Series) -> float:
+    """Compute the mean when the finite weights have an overflowing sum."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        mean = float(weights.mean())
+    if not math.isfinite(mean):
+        magnitude = float(weights.abs().max())
+        if 0 < magnitude < math.inf:
+            mean = float((weights / magnitude).mean()) * magnitude
+    return mean
+
+
+def _weight_total(weights: pd.Series) -> tuple[float, int]:
+    """Return the sum and a power-of-two scale for a sum outside float64."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        total = float(weights.sum())
+    if math.isfinite(total):
+        return total, 0
+
+    values = weights.to_numpy(dtype=np.float64)
+    if np.isinf(values).any():
+        return total, 0
+
+    # Scale only the sum computation. Scaling the rows themselves could
+    # erase tiny weights that are representable after final normalization.
+    exponent = len(weights).bit_length()
+    with np.errstate(under="ignore"):
+        return float(np.nansum(np.ldexp(values, -exponent))), exponent
 
 
 def _apply_weight_ratios(
@@ -302,10 +339,10 @@ def trim_weights(
             "weight_trimming_percentile can be set"
         )
 
-    original_mean = float(np.mean(weights))
+    original_mean = _weight_mean(weights)
 
     if weight_trimming_mean_ratio is not None:
-        max_val = weight_trimming_mean_ratio * original_mean
+        max_val = float(weight_trimming_mean_ratio) * original_mean
         percent_trimmed = weights[weights > max_val].count() / weights.count()
         weights = weights.clip(upper=max_val)
         if verbose:
@@ -393,21 +430,26 @@ def trim_weights(
         )
 
     if keep_sum_of_weights:
-        trimmed_mean = float(np.mean(weights))
+        trimmed_mean = _weight_mean(weights)
         if trimmed_mean == 0.0:
             if original_mean != 0.0:
                 raise ValueError(
                     "Trimming removed all weight mass; cannot preserve the original sum."
                 )
-        else:
+        elif target_sum_weights is None or not (
+            abs(original_mean) > sys.float_info.max / n_weights
+            and math.isfinite(original_mean)
+        ):
             weights = _rescale_weights(weights, trimmed_mean, original_mean)
 
     if target_sum_weights is not None:
         target_total = float(target_sum_weights)
-        current_total = float(weights.sum())
+        current_total, source_exponent = _weight_total(weights)
         if current_total == 0.0:
             raise ValueError("Cannot normalise weights because their sum is zero.")
-        weights = _rescale_weights(weights, current_total, target_total)
+        weights = _rescale_weights(
+            weights, current_total, target_total, source_exponent=source_exponent
+        )
 
     return weights.rename(original_name)
 
@@ -592,6 +634,8 @@ def apply_transformations(
     - DataFrames are concatenated first, so functions such as ``max`` operate on
       values from all inputs. Columns use object dtype when numeric promotion
       would round their integer values.
+    - Series results align to the concatenated input by index. Array results
+      align by position. Each returned DataFrame gets back its original index.
     - Each variable can be transformed once. To transform a new variable,
       include the transformation in its definition.
     - If data types mismatch, use ``_set_warnings("DEBUG")`` to check whether
@@ -679,7 +723,8 @@ def apply_transformations(
         # Adding .copy(deep=False) solves this.
         # See: https://stackoverflow.com/a/54914752
         transformed = pd.DataFrame(
-            {k: v(all_data.copy(deep=False)[k]) for k, v in transformations.items()}
+            {k: v(all_data.copy(deep=False)[k]) for k, v in transformations.items()},
+            index=all_data.index,
         )
     else:
         transformed = None

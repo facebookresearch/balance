@@ -40,6 +40,7 @@ from balance.stats_and_plots.weighted_stats import (
 )
 from balance.util import _safe_show_legend, choose_variables, rm_mutual_nas
 from matplotlib.colors import rgb2hex
+from matplotlib.figure import Figure
 
 logger: logging.Logger = logging.getLogger(__package__)
 
@@ -297,7 +298,7 @@ def plot_bar(
     plot_data = []
     for ii, i in enumerate(dfs):
         a_series = i["df"][column]
-        _w = i["weight"]
+        _w = i.get("weight") if weighted else None
         if weighted:
             a_series, _w = rm_mutual_nas(a_series, _w)
 
@@ -445,32 +446,32 @@ def plot_hist_kde(
     plot_data = []
     for ii, i in enumerate(dfs):
         a_series = i["df"][column]
-        _w = i["weight"]
-        if _w is None:
-            _w = pd.Series(np.ones(len(a_series)), index=a_series.index)
+        _w = i.get("weight") if weighted else None
         if weighted:
+            if _w is None:
+                _w = pd.Series(1.0, index=a_series.index)
             a_series, _w = rm_mutual_nas(a_series, _w)
-            a_series.name = column  # rm_mutual_nas removes name, so we set it back
             # TODO: verify if this normalization to sum to 1 is needed (if so, how come we don't do it when _w is None)?
             _w = _w / np.sum(_w)
 
-        df_plot_data = pd.DataFrame({column: a_series, "_w": _w})
-        df_plot_data["dataset"] = names[ii]  # a recycled column for barplot's hue.
-
-        plot_data.append(df_plot_data)
+        plot_data.append(
+            pd.DataFrame({"value": a_series, "weight": _w, "dataset": names[ii]})
+        )
 
     plot_data = pd.concat(plot_data)
 
     sample_palette = _return_sample_palette(names)
     if title is None:
         title = f"distribution plot of covar '{column}'"
+    axis = plt.gca() if axis is None else axis
+    xlabel = axis.get_xlabel() or column
 
     kwargs_for_dist_function = {
         "data": plot_data,
-        "x": column,
+        "x": "value",
         "hue": "dataset",
         "ax": axis,
-        "weights": plot_data["_w"] if weighted else None,
+        "weights": "weight" if weighted else None,
         # common_norm:False,
         "palette": sample_palette,
         "linewidth": 2,
@@ -491,6 +492,7 @@ def plot_hist_kde(
     if dist_type == "hist" and weighted:
         kwargs_for_dist_function["bins"] = "fd"
     ax = dist_function(**kwargs_for_dist_function)
+    ax.set_xlabel(xlabel)
     ax.set_title(title)
 
 
@@ -551,17 +553,17 @@ def plot_qq(
 
     for ii, i in enumerate(dfs):
         d = i["df"]
-        _w = i["weight"]
+        _w = i.get("weight") if weighted else None
 
         target_q = weighted_quantile(
             target["df"][column],
             np.arange(0, 1, 0.001),
-            target["weight"] if weighted else None,
+            target.get("weight") if weighted else None,
         )
         sample_q = weighted_quantile(
             d.loc[:, column],
             np.arange(0, 1, 0.001),
-            _w if weighted else None,
+            _w,
         )
 
         sns.scatterplot(
@@ -644,7 +646,7 @@ def plot_qq_categorical(
         raise ValueError("At least one dataset is required for a Q-Q plot.")
     axis = plt.gca() if axis is None else axis
     target = dfs[-1]["df"]
-    target_weights = dfs[-1]["weight"] if weighted else None
+    target_weights = dfs[-1].get("weight") if weighted else None
     dfs = dfs[:-1]
 
     target_props = _relative_frequencies(target[column], target_weights).rename(
@@ -653,7 +655,7 @@ def plot_qq_categorical(
 
     for ii, i in enumerate(dfs):
         d = i["df"]
-        _w = i["weight"] if weighted else None
+        _w = i.get("weight") if weighted else None
 
         sample_props = _relative_frequencies(d[column], _w).rename("prop_sample")
         categories = sample_props.index.union(target_props.index)
@@ -852,11 +854,20 @@ def set_xy_axes_to_use_the_same_lim(ax: plt.Axes) -> None:
 ################################################################################
 
 
+def _plotly_weights(
+    name: str, frame: pd.DataFrame, weights: dict[str, pd.Series | None] | None
+) -> pd.Series | None:
+    """Use separate weights when supplied, or the direct Plotly API's column."""
+    return frame.get("weight") if weights is None else weights.get(name)
+
+
 def plotly_plot_qq(
     dict_of_dfs: Dict[str, pd.DataFrame],
     variables: List[str],
     plot_it: bool = True,
     return_dict_of_figures: bool = False,
+    *,
+    _weights: dict[str, pd.Series | None] | None = None,
     **kwargs: Any,
 ) -> Optional[Dict[str, go.Figure]]:
     """
@@ -911,15 +922,12 @@ def plotly_plot_qq(
         # Extract 'col1' because weighted_quantile will return a DataFrame
         # https://www.statsmodels.org/dev/_modules/statsmodels/stats/weightstats.html#DescrStatsW.quantile
 
+        target = dict_of_dfs["target"]
         line_data = list(
             weighted_quantile(
-                dict_of_dfs["target"][variable],
+                target[variable],
                 np.arange(0, 1, 0.001),
-                (
-                    dict_of_dfs["target"]["weight"]
-                    if "weight" in dict_of_dfs["target"].columns
-                    else None
-                ),
+                _plotly_weights("target", target, _weights),
             )["col1"]
         )
 
@@ -927,7 +935,7 @@ def plotly_plot_qq(
         # since in this case the color of self should be red, since it's likely unadjusted.
         only_self_and_target = set(dict_of_dfs.keys()) == {"self", "target"}
 
-        for name in dict_of_dfs:
+        for name, frame in dict_of_dfs.items():
             # Cast once at the start of the loop for type safety
             sample_name = cast(SampleName, name)
 
@@ -943,13 +951,9 @@ def plotly_plot_qq(
                     x=line_data,
                     y=list(
                         weighted_quantile(
-                            dict_of_dfs[name][variable],
+                            frame[variable],
                             np.arange(0, 1, 0.001),
-                            (
-                                dict_of_dfs[name]["weight"]
-                                if "weight" in dict_of_dfs[name].columns
-                                else None
-                            ),
+                            _plotly_weights(name, frame, _weights),
                         )["col1"]
                     ),
                     marker={
@@ -993,15 +997,18 @@ def plotly_plot_density(
     plot_it: bool = True,
     return_dict_of_figures: bool = False,
     plot_width: int = 800,
+    *,
+    _weights: dict[str, pd.Series | None] | None = None,
     **kwargs: Any,
 ) -> Optional[Dict[str, go.Figure]]:
     """
     Plots interactive density plots of the given variables using kernel density estimation.
 
     Creates a plotly plot of the kernel density estimate for each variable in the given list
-    across multiple DataFrames. The function assumes there is a DataFrame with the key 'target'.
-    The density plot shows the distribution of the variable for each DataFrame in the dictionary.
-    It looks for a `weights` column and uses it to normalize the data. If no weight column is found, it assumes all weights are equal to 1.
+    across multiple DataFrames. By default, a ``weight`` column supplies the
+    weights. If no weight column is found, all observations have equal weight.
+    A dataset is omitted when its finite, positively weighted values cannot
+    support a density estimate.
     It relies on the seaborn library to create the KDE (`sns.kdeplot`).
 
     Args:
@@ -1082,41 +1089,60 @@ def plotly_plot_density(
         # since in this case the color of self should be red, since it's likely unadjusted.
         only_self_and_target = set(dict_of_dfs.keys()) == {"self", "target"}
 
-        for name, df in dict_of_dfs.items():
-            # Cast once at the start of the loop for type safety
-            sample_name = cast(SampleName, name)
+        for name, frame in dict_of_dfs.items():
+            values = frame[variable].to_numpy(dtype=float, na_value=np.nan)
+            weight_series = _plotly_weights(name, frame, _weights)
+            weights = (
+                np.ones(len(values))
+                if weight_series is None
+                else weight_series.to_numpy(dtype=float, na_value=np.nan)
+            )
+            finite = np.isfinite(values) & np.isfinite(weights)
+            if (weights[finite] < 0).any():
+                raise ValueError("Density weights must be non-negative.")
+            contributing = finite & (weights > 0)
+            values, weights = values[contributing], weights[contributing]
+            if values.size < 2 or values.min() == values.max():
+                continue
 
-            if "weight" in df.columns:
-                weights = df["weight"]
-                # TODO: verify if this normalization to sum to 1 is needed (if so, how come we don't do it when _w is None)?
-                weights = weights / weights.sum()  # normalize weights by sum of weights
-            else:
-                weights = np.ones(len(df))
+            # Scale before summing and skip weights that give a rounded sample size of one.
+            weights = weights / weights.max()
+            weights = weights / weights.sum()
+            if np.sum(weights**2) >= 1:
+                continue
 
-            # Convert the data to long format
-            long_df = pd.DataFrame({"value": df[variable], "weight": weights})
-
-            # Replace KDE calculation with sns.kdeplot
-            with plt.xkcd():
-                plt.figure()
-                ax = sns.kdeplot(
-                    data=long_df, x="value", weights="weight", common_norm=False
-                )
-                x = ax.get_lines()[-1].get_xdata()
-                y = ax.get_lines()[-1].get_ydata()
-                # print(name)
-                # print(x)
-                # print(y)
-                plt.close()
+            # Scale the values so the KDE can square deviations safely.
+            _, exponent = np.frexp(np.abs(values).max())
+            scaled_values = np.ldexp(values, -exponent)
+            axis = Figure().subplots()
+            sns.kdeplot(
+                data=pd.DataFrame({"value": scaled_values, "weight": weights}),
+                x="value",
+                weights="weight",
+                common_norm=False,
+                warn_singular=False,
+                ax=axis,
+            )
+            lines = axis.get_lines()
+            if not lines:
+                continue
+            line = lines[-1]
+            # The density scales inversely with the plotted values.
+            with np.errstate(over="ignore"):
+                x = np.ldexp(line.get_xdata(), exponent)
+                y = np.ldexp(line.get_ydata(), -exponent)
+            representable = np.isfinite(x) & np.isfinite(y)
+            if representable.sum() < 2:
+                continue
 
             trace = go.Scatter(
-                x=x,
-                y=y,
+                x=x[representable],
+                y=y[representable],
                 mode="lines",
                 name=naming_legend(name, list(dict_of_dfs.keys())),
                 line={
                     "color": _plotly_marker_color(
-                        sample_name, only_self_and_target, "line"
+                        cast(SampleName, name), only_self_and_target, "line"
                     ),
                     "width": 1.5,
                 },
@@ -1159,6 +1185,8 @@ def plotly_plot_bar(
     plot_it: bool = True,
     return_dict_of_figures: bool = False,
     ylim: Optional[Tuple[float, float]] = None,
+    *,
+    _weights: dict[str, pd.Series | None] | None = None,
     **kwargs: Any,
 ) -> Optional[Dict[str, go.Figure]]:
     """
@@ -1220,12 +1248,13 @@ def plotly_plot_bar(
         only_self_and_target = set(dict_of_dfs.keys()) == {"self", "target"}
 
         # filter dict_of_dfs
-        for name in dict_of_dfs:
+        for name, frame in dict_of_dfs.items():
             # Cast once at the start of the loop for type safety
             sample_name = cast(SampleName, name)
 
-            frame = dict_of_dfs[name]
-            proportions = _relative_frequencies(frame[variable], frame.get("weight"))
+            proportions = _relative_frequencies(
+                frame[variable], _plotly_weights(name, frame, _weights)
+            )
             plotted_categories.append(proportions.index.to_series())
 
             variable_specific_dict_of_plots[name] = go.Bar(
@@ -1290,6 +1319,8 @@ def plotly_plot_dist(
     plot_it: bool = True,
     return_dict_of_figures: bool = False,
     ylim: Optional[Tuple[float, float]] = None,
+    *,
+    _weights: dict[str, pd.Series | None] | None = None,
     **kwargs: Any,
 ) -> Optional[Dict[str, go.Figure]]:
     """
@@ -1355,16 +1386,20 @@ def plotly_plot_dist(
     """
     dict_of_all_plots = {}
     if not weighted:
-        dict_of_dfs = {
-            name: frame.drop(columns=["weight"], errors="ignore")
-            for name, frame in dict_of_dfs.items()
-        }
+        if _weights is None:
+            dict_of_dfs = {
+                name: frame.drop(columns=["weight"], errors="ignore")
+                for name, frame in dict_of_dfs.items()
+            }
+        else:
+            _weights = {}
     #  Choose set of variables to plot
     variables = choose_variables(
         *(dict_of_dfs[name] for name in dict_of_dfs), variables=variables
     )
 
-    variables = [v for v in variables if v != "weight"]
+    if _weights is None:
+        variables = [v for v in variables if v != "weight"]
 
     logger.debug(f"plotting variables {variables}")
 
@@ -1406,12 +1441,23 @@ def plotly_plot_dist(
         # the below functions will create plotly plots
         if categorical:
             dict_of_plot = plotly_plot_bar(
-                dict_of_dfs, [o], plot_it, return_dict_of_figures, ylim=ylim, **kwargs
+                dict_of_dfs,
+                [o],
+                plot_it,
+                return_dict_of_figures,
+                ylim=ylim,
+                _weights=_weights,
+                **kwargs,
             )
         else:
             # plotly_plot_density
             dict_of_plot = plotly_numeric_plot(
-                dict_of_dfs, [o], plot_it, return_dict_of_figures, **kwargs
+                dict_of_dfs,
+                [o],
+                plot_it,
+                return_dict_of_figures,
+                _weights=_weights,
+                **kwargs,
             )
         # the below functions will add the plotly dict outputs
         # to the dictionary 'dict_of_all_plots' (if return_dict_of_figures is True).
@@ -1589,25 +1635,17 @@ def plot_dist(
             **kwargs,
         )
     elif library == "plotly":
-        dict_of_dfs = dict(
-            zip(
-                names,
-                (
-                    (
-                        pd.concat(
-                            (
-                                d["df"].drop(columns=["weight"], errors="ignore"),
-                                pd.Series(d["weight"], name="weight"),
-                            ),
-                            axis=1,
-                        )
-                        if weighted and d["weight"] is not None
-                        else d["df"].drop(columns=["weight"], errors="ignore")
-                    )
-                    for d in dfs
-                ),
+        dict_of_dfs: dict[str, pd.DataFrame] = {}
+        plot_weights: dict[str, pd.Series | None] = {}
+        for name, dataset in zip(names, dfs):
+            frame = dataset["df"]
+            weights = dataset.get("weight")
+            dict_of_dfs[name] = frame
+            plot_weights[name] = (
+                pd.Series(weights, index=frame.index)
+                if weighted and weights is not None
+                else None
             )
-        )
 
         dist_type_for_plotly: Literal["kde", "qq"] | None = None
         if dist_type is None:
@@ -1627,6 +1665,7 @@ def plot_dist(
             weighted,
             dist_type=dist_type_for_plotly,
             ylim=ylim,
+            _weights=plot_weights,
             **kwargs,
         )
     elif library == "balance":

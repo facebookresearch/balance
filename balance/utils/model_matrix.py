@@ -506,16 +506,24 @@ def build_model_matrix(
     # needed by later calls (for example after ``add_na=False`` row drops).
     coerced_columns: Dict[str, pd.Series] = {}
     for x in df.columns:
-        if is_numeric_dtype(df[x]) and not is_bool_dtype(df[x]):
+        values = df[x]
+        if is_numeric_dtype(values) and not is_bool_dtype(values):
             # dmatrix cannot get Int64Dtype as data type.
             # Hence converting all numeric columns to float64.
-            coerced_columns[x] = df[x].astype("float64")
-        elif isinstance(df[x].dtype, pd.CategoricalDtype):
+            coerced_columns[x] = values.astype("float64")
+        elif isinstance(values.dtype, pd.CategoricalDtype):
             if (
                 preprocessing_state is None
                 or x in preprocessing_state["stringify_categoricals"]
             ):
-                coerced_columns[x] = _stringify_categorical_values(df[x])
+                coerced_columns[x] = _stringify_categorical_values(values)
+        elif (
+            is_bool_dtype(values)
+            and values.dtype != np.dtype(bool)
+            and not values.hasnans
+        ):
+            # Patsy needs a NumPy dtype while formulas still need Boolean operands.
+            coerced_columns[x] = values.astype(bool)
 
     if coerced_columns:
         df = df.assign(**coerced_columns)
@@ -654,6 +662,25 @@ def _prepare_input_model_matrix(
             rows in their original caller frames, including raw-NA omissions.
     """
     variables = choose_variables(sample, target, variables=variables)
+    fitted_state = preprocessing_state or {}
+    fitted_raw_column_order = fitted_state.get("raw_column_order")
+    fitted_add_na = fitted_state.get("add_na")
+    if fitted_raw_column_order is not None and fix_columns_names:
+        fitted_names = set(fitted_raw_column_order)
+        missing_covariates = [
+            col
+            for col in _ordered_unique_missing_columns(
+                fitted_raw_column_order, pd.Index(variables)
+            )
+            if fitted_add_na is False or not col.startswith(NA_INDICATOR_PREFIX)
+        ]
+        if missing_covariates:
+            raise ValueError(
+                f"Replay data is missing fit-time variables: {missing_covariates}."
+            )
+        # Replay must ignore unused inputs before detecting missing rows or
+        # assigning suffixes to sanitization collisions.
+        variables = [variable for variable in variables if variable in fitted_names]
 
     bracket_variables = [v for v in variables if ("[" in v) or ("]" in v)]
     if len(bracket_variables) > 0:
@@ -682,9 +709,6 @@ def _prepare_input_model_matrix(
     sample_rows = np.arange(len(sample_df))
     target_rows = np.arange(0 if target_df is None else len(target_df))
     category_levels: Dict[str, List[Any]] = {}
-    fitted_raw_column_order = (
-        preprocessing_state.get("raw_column_order") if preprocessing_state else None
-    )
     if add_na:
         # Build a combined frame so NA indicators reflect sample/target union
         # (target-only missingness should still add NA indicator columns).
@@ -698,7 +722,11 @@ def _prepare_input_model_matrix(
         if preprocessing_state is not None and fitted_raw_column_order is None:
             _check_legacy_na_indicator_collisions(all_data, preprocessing_state)
         all_data = add_na_indicator(
-            all_data, categorical_na_markers=categorical_na_markers
+            all_data,
+            categorical_na_markers=categorical_na_markers,
+            replace_val_bool=(
+                False if preprocessing_state is None or fitted_add_na else None
+            ),
         )
     else:
         sample_complete = sample_df.notna().all(axis=1).to_numpy()
@@ -764,28 +792,16 @@ def _prepare_input_model_matrix(
             missing = _ordered_unique_missing_columns(
                 fitted_raw_column_order, all_data.columns
             )
-            missing_covariates = [
-                col for col in missing if not col.startswith(NA_INDICATOR_PREFIX)
-            ]
-            if missing_covariates:
-                raise ValueError(
-                    f"Replay data is missing fit-time variables: {missing_covariates}."
-                )
             all_data = all_data.assign(**dict.fromkeys(missing, False))
-            fitted_names = set(fitted_raw_column_order)
-            extra_covariates = [
-                col
-                for col in all_data.columns
-                if col not in fitted_names and not col.startswith(NA_INDICATOR_PREFIX)
-            ]
-            all_data = all_data.loc[:, fitted_raw_column_order + extra_covariates]
-        sanitized_columns = all_data.columns.str.replace(r"[^\w]", "_", regex=True)
-        if add_na:
-            # Replay puts these columns first, so their sanitized names and
-            # suffixes match the fit even when new data adds similar names.
-            raw_column_order = all_data.columns.tolist()
-        all_data.columns = sanitized_columns
+            all_data = all_data.loc[:, fitted_raw_column_order]
+        raw_column_order = all_data.columns.tolist()
+        all_data.columns = all_data.columns.str.replace(r"[^\w]", "_", regex=True)
         all_data = _make_df_column_names_unique(all_data)
+        category_levels = {
+            name: category_levels[raw_name]
+            for raw_name, name in zip(raw_column_order, all_data.columns)
+            if raw_name in category_levels
+        }
 
     result = {
         "all_data": all_data,
@@ -852,10 +868,11 @@ def _apply_preprocessing_state(
             f"{state['unsupported_stateful_formulas']}. Use stateless formulas or refit."
         )
     data = data.copy()
-    for column in state["variables"]:
-        if column.startswith("_is_na_") and column not in data.columns:
-            if column[len("_is_na_") :] in data.columns:
-                data[column] = False
+    if state.get("add_na") is not False:
+        for column in state["variables"]:
+            if column.startswith(NA_INDICATOR_PREFIX) and column not in data.columns:
+                if column[len(NA_INDICATOR_PREFIX) :] in data.columns:
+                    data[column] = False
     missing = _ordered_unique_missing_columns(state["variables"], data.columns)
     if missing:
         raise ValueError(f"Replay data is missing fit-time variables: {missing}.")
@@ -956,6 +973,8 @@ def model_matrix(
         training_state = _freeze_preprocessing_state(
             all_data, formula, one_hot_encoding, []
         )
+        # Older fits lack this field and used numeric zero for nullable Booleans.
+        training_state["add_na"] = bool(add_na)
         if input_data.get("categorical_na_markers"):
             training_state["categorical_na_markers"] = dict(
                 input_data["categorical_na_markers"]
@@ -1181,17 +1200,24 @@ def _build_projected_model_matrix(
         raise ValueError(
             "Cannot replay stateful formulas; use stateless formulas or refit."
         )
+    fitted_raw_order = (preprocessing_state or {}).get("raw_column_order")
+    if fitted_raw_order is not None:
+        sample_covars = sample_covars.loc[
+            :, sample_covars.columns.isin(fitted_raw_order)
+        ]
+        target_covars = target_covars.loc[
+            :, target_covars.columns.isin(fitted_raw_order)
+        ]
     combined = _concat_frames(sample_covars, target_covars)
-    has_fitted_raw_order = (
-        preprocessing_state is not None and "raw_column_order" in preprocessing_state
-    )
-    if preprocessing_state is not None and not has_fitted_raw_order:
+    if preprocessing_state is not None and fitted_raw_order is None:
         _check_legacy_na_indicator_collisions(combined, preprocessing_state)
 
     # Pre-add NA indicators so the model matrix sees the same columns
     # that were present at fit time.
     combined = add_na_indicator_to_combined(
-        combined, categorical_na_markers=categorical_na_markers
+        combined,
+        categorical_na_markers=categorical_na_markers,
+        replace_val_bool=(False if (preprocessing_state or {}).get("add_na") else None),
     )
     formula_items: List[str] = (
         [formula]
@@ -1203,7 +1229,7 @@ def _build_projected_model_matrix(
         for formula_item in formula_items
         for token in re.findall(NA_INDICATOR_TOKEN_PATTERN, formula_item)
     }
-    if expected_na_indicators and not has_fitted_raw_order:
+    if expected_na_indicators and fitted_raw_order is None:
         # The formula uses sanitized names, while newly generated indicators
         # still carry the original covariate spelling.
         sanitized_columns = combined.columns.str.replace(r"[^\w]", "_", regex=True)
