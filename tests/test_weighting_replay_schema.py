@@ -89,6 +89,21 @@ class WeightingReplaySchemaTest(unittest.TestCase):
         self.assertEqual(actual.index.tolist(), expected.index.tolist())
         np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-5)
 
+    def test_ipw_replay_reports_missing_fit_time_covariates(self) -> None:
+        sample, target = _frames()
+        fitted = sample.set_target(target).fit(method="ipw", num_lambdas=1)
+        _assert_type(fitted.model)["variables_before_transformations"] = [
+            "group",
+            "x",
+            "absent",
+        ]
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"IPW design matrix is missing fitted covariates: \['absent'\]",
+        ):
+            fitted.predict_weights(data=sample.set_target(target))
+
     def test_default_ipw_transfer_reports_data_dependent_transformations(self) -> None:
         sample, target = _frames()
         fitted = sample.set_target(target).fit(method="ipw", num_lambdas=1)

@@ -2108,6 +2108,30 @@ class BalanceFrame:
                 model.get("transformations"), method_name=method_name
             )
 
+    @staticmethod
+    def _select_fitted_input_covariates(
+        sample_covars: pd.DataFrame,
+        target_covars: pd.DataFrame,
+        input_variables: list[str] | None,
+        operation: str,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Project raw covariates to the fit-time schema when it was recorded."""
+        if input_variables is None:
+            return sample_covars, target_covars
+
+        missing = [
+            column
+            for column in input_variables
+            if column not in sample_covars.columns
+            or column not in target_covars.columns
+        ]
+        if missing:
+            raise ValueError(f"{operation} is missing fitted covariates: {missing}.")
+        return (
+            sample_covars.loc[:, input_variables],
+            target_covars.loc[:, input_variables],
+        )
+
     def _compute_ipw_matrices(
         self,
         model: dict[str, Any],
@@ -2133,22 +2157,12 @@ class BalanceFrame:
         if source is not None:
             self._validate_transfer_transformations(model, bf, "ipw")
 
-        sample_covars = bf._sf_sample.covars().df
-        target_covars = _assert_type(bf._sf_target).covars().df
-        input_variables = model.get("variables_before_transformations")
-        if input_variables is not None:
-            missing = [
-                column
-                for column in input_variables
-                if column not in sample_covars.columns
-                or column not in target_covars.columns
-            ]
-            if missing:
-                raise ValueError(
-                    f"IPW design matrix is missing fitted covariates: {missing}."
-                )
-            sample_covars = sample_covars.loc[:, input_variables]
-            target_covars = target_covars.loc[:, input_variables]
+        sample_covars, target_covars = self._select_fitted_input_covariates(
+            bf._sf_sample.covars().df,
+            _assert_type(bf._sf_target).covars().df,
+            model.get("variables_before_transformations"),
+            "IPW design matrix",
+        )
 
         transformations = model.get("transformations", "default")
         sample_covars, target_covars = balance_adjustment.apply_transformations(
