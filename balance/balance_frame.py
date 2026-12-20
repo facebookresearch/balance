@@ -119,9 +119,7 @@ class BalanceFrame:
     *new* BalanceFrame rather than modifying the existing one.  This makes
     it safe to keep a reference to the pre-adjustment state.
 
-    Must be constructed via the public constructor
-    ``BalanceFrame(sample=..., target=...)`` which delegates to the
-    internal :meth:`_create` factory.
+    Construct a BalanceFrame with ``BalanceFrame(sample=..., target=...)``.
 
     - :attr:`~balance.balance_frame.BalanceFrame.responders` gives the responder sample.
     - :attr:`~balance.balance_frame.BalanceFrame.target` gives the target population.
@@ -146,18 +144,7 @@ class BalanceFrame:
         False
     """
 
-    _sf_sample_pre_adjust: SampleFrame
-    _sf_sample: SampleFrame
-    _sf_target: SampleFrame | None
     _adjustment_model: dict[str, Any] | None = None
-    # pyre-fixme[13]: Attributes are initialized in _create() / from_frame()
-    _adjustment_history: list[dict[str, Any]]
-    # _links is a defaultdict(list) but by convention stores single objects
-    # (not lists) for the "target" and "unadjusted" keys.  The defaultdict
-    # type is kept for BalanceDF compatibility which expects .get() semantics.
-    # Values: _links["target"] → SampleFrame | BalanceFrame
-    #         _links["unadjusted"] → BalanceFrame
-    _links: collections.defaultdict[str, Any] | None = None
 
     def _sync_sampleframe_state_from_responder(self, responder: SampleFrame) -> None:
         """Sync inherited SampleFrame fields from a responder SampleFrame.
@@ -235,7 +222,6 @@ class BalanceFrame:
         """Clear fitted adjustment state and its chronological history."""
         self._adjustment_model = None
         self._adjustment_history = []
-        # pyrefly: ignore [missing-attribute]
         self._links.pop("unadjusted", None)
 
     def _append_adjustment_history_entry(self, method: str, model: Any) -> None:
@@ -382,89 +368,42 @@ class BalanceFrame:
         """Ignored columns from the responder SampleFrame, or None."""
         return self._sf_sample.df_ignored
 
-    # -----------------------------------------------------------------------
-    # Design note: Why __new__ + no-op __init__?
-    #
-    # copy.deepcopy() allocates the new instance by calling __new__(cls)
-    # with NO arguments.  If __init__ held the real construction logic
-    # (with required *responders* and *target* parameters), deepcopy would
-    # raise TypeError before it could copy any attributes.
-    #
-    # The solution used here:
-    #   - __new__ handles BOTH construction paths:
-    #       1. Public constructor: BalanceFrame(sample=sf1, target=sf2)
-    #          → validates args and delegates to _create().
-    #       2. deepcopy path: BalanceFrame() (no args)
-    #          → returns a bare object via object.__new__(cls); deepcopy
-    #          then copies attributes onto it directly.
-    #   - __init__ is intentionally a no-op (all state is set by _create()).
-    # -----------------------------------------------------------------------
     def __new__(
         cls,
         sample: SampleFrame | None = None,
         target: SampleFrame | None = None,
-    ) -> BalanceFrame:
-        """Create a BalanceFrame from responder and target SampleFrames.
-
-        This uses ``__new__`` so that the natural constructor syntax
-        ``BalanceFrame(sample=..., target=...)`` works while still
-        routing through the validated :meth:`_create` factory.
-
-        Args:
-            sample: The responder / sample data.
-            target: The target / population data.
-
-        Returns:
-            A new BalanceFrame pairing the two samples.
-
-        Raises:
-            TypeError: If *sample* or *target* is not a SampleFrame.
-            ValueError: If *sample* and *target* share no covariate
-                columns.
-        """
-        if sample is None:
-            # Allow object.__new__(cls) for copy.deepcopy() support.
-            if target is None:
-                return object.__new__(cls)
+    ) -> Self:
+        """Build the frame before invoking a subclass initializer."""
+        if sample is not None:
+            return cls._create(sample=sample, target=target)
+        if target is not None:
             raise TypeError(
                 "BalanceFrame requires at least a 'sample' argument. "
                 "Usage: BalanceFrame(sample=sf1) or "
                 "BalanceFrame(sample=sf1, target=sf2)"
             )
-        return cls._create(sample=sample, target=target)
+        # Copy and pickle can allocate an instance before restoring its fields.
+        return object.__new__(cls)
 
     def __init__(
         self,
         sample: SampleFrame | None = None,
         target: SampleFrame | None = None,
     ) -> None:
-        # All initialisation happens in _create(); __init__ is intentionally
-        # empty so that __new__ + _create() handles everything.
-        pass
-
-    @classmethod
-    def _create(
-        cls,
-        sample: SampleFrame,
-        target: SampleFrame | None = None,
-    ) -> Self:
-        """Internal factory method.
-
-        Validates covariate overlap and builds the BalanceFrame instance.
-        Prefer the public constructor ``BalanceFrame(sample=..., target=...)``.
+        """Create a BalanceFrame from responder and target SampleFrames.
 
         Args:
-            sample: The responder sample.
-            target: The target population. If None, creates a target-less
-                BalanceFrame that can be completed later via :meth:`set_target`.
-
-        Returns:
-            A validated BalanceFrame.
+            sample: The responder / sample data.
+            target: The target / population data.
 
         Raises:
             TypeError: If *sample* or *target* is not a SampleFrame.
-            ValueError: If they share no covariate columns.
+            ValueError: If *sample* and *target* share no covariate
+                columns.
         """
+        # _create initializes the frame before Python calls __init__ again.
+        if sample is None or "_sf_sample" in self.__dict__:
+            return
         if not isinstance(sample, SampleFrame):
             raise TypeError(
                 f"'sample' must be a SampleFrame, got {type(sample).__name__}"
@@ -474,25 +413,35 @@ class BalanceFrame:
                 f"'target' must be a SampleFrame, got {type(target).__name__}"
             )
 
-        instance = object.__new__(cls)
-        instance._sf_sample_pre_adjust = sample
-        instance._sf_sample = sample  # same object initially
-        instance._sf_target = target
-        instance._adjustment_model = None
-        instance._adjustment_history = []
-        instance._links = collections.defaultdict(list)
+        self._sf_sample_pre_adjust: SampleFrame = sample
+        self._sf_sample: SampleFrame = sample
+        self._sf_target: SampleFrame | None = target
+        self._adjustment_model = None
+        self._adjustment_history: list[dict[str, Any]] = []
+        # Target links may retain richer BalanceFrame objects for compatibility.
+        self._links: dict[str, Any] = collections.defaultdict(list)
         if target is not None:
-            instance._links["target"] = target
+            self._links["target"] = target
 
         # When the instance is also a SampleFrame (e.g., Sample inherits
         # from both BalanceFrame and SampleFrame), copy SampleFrame state
         # so that inherited SampleFrame properties work on the instance.
-        instance._sync_sampleframe_state_from_responder(sample)
+        self._sync_sampleframe_state_from_responder(sample)
 
-        # Validate covariate overlap using public properties
         if target is not None:
-            cls._validate_covariate_overlap(sample, target)
+            self._validate_covariate_overlap(sample, target)
 
+    @classmethod
+    def _create(
+        cls,
+        sample: SampleFrame,
+        target: SampleFrame | None = None,
+    ) -> Self:
+        """Build a validated frame without calling subclass constructors."""
+        if sample is None:
+            raise TypeError("'sample' must be a SampleFrame, got NoneType")
+        instance = object.__new__(cls)
+        BalanceFrame.__init__(instance, sample, target)
         return instance
 
     @staticmethod
@@ -591,9 +540,9 @@ class BalanceFrame:
             >>> bf.has_target
             True
         """
+        links = getattr(self, "_links", None)
         return _CallableBool(
-            self._sf_target is not None
-            or (self._links is not None and "target" in self._links)
+            self._sf_target is not None or (links is not None and "target" in links)
         )
 
     def set_target(
@@ -654,7 +603,6 @@ class BalanceFrame:
                 if preserved_model is not None:
                     new_copy._sf_sample._outcome_model = preserved_model
                 new_copy._clear_adjustment_state()
-            # pyrefly: ignore [unsupported-operation]
             new_copy._links["target"] = target
             new_copy._sf_target = target._sf_sample
             new_copy._sync_sampleframe_state_from_responder(new_copy._sf_sample)
@@ -676,7 +624,6 @@ class BalanceFrame:
                         "instance."
                     )
                 self._sf_target = target
-                # pyrefly: ignore [unsupported-operation]
                 self._links["target"] = target
                 # Preserve a fitted outcome model across the responder reset:
                 # outcomes_hat = ĝ(X) is weight-invariant, so a model fit before
@@ -752,9 +699,7 @@ class BalanceFrame:
             bf = type(self)._create(sample=frozen, target=self._sf_target)
             # Preserve a richer target link (e.g., BalanceFrame/Sample object)
             # when present on the original.
-            # pyrefly: ignore [not-iterable]
             if "target" in self._links:
-                # pyrefly: ignore [unsupported-operation]
                 bf._links["target"] = self._links["target"]
         bf._sf_sample_pre_adjust = frozen
         bf._sf_sample = frozen
@@ -913,16 +858,11 @@ class BalanceFrame:
         # Always link back to the original unadjusted BalanceFrame so that
         # 3-way comparisons (adjusted vs original vs target) span the full
         # adjustment chain, not just the last step.
-        # pyrefly: ignore [not-iterable]
         if "unadjusted" in self._links:
-            # pyrefly: ignore [unsupported-operation]
             new_bf._links["unadjusted"] = self._links["unadjusted"]
         else:
-            # pyrefly: ignore [unsupported-operation]
             new_bf._links["unadjusted"] = self
-        # pyrefly: ignore [not-iterable]
         if "target" in self._links:
-            # pyrefly: ignore [unsupported-operation]
             new_bf._links["target"] = self._links["target"]
 
         raw_model = result.get("model")
@@ -1298,7 +1238,7 @@ class BalanceFrame:
         if not inplace:
             return result
 
-        result_links = _assert_type(result._links)
+        result_links = result._links
         if result_links.get("unadjusted") is self:
             result_links["unadjusted"] = deepcopy(self)
 
@@ -1526,11 +1466,9 @@ class BalanceFrame:
                 if self.is_adjusted
                 else deepcopy(self._sf_sample_pre_adjust)
             )
-            source_links = _assert_type(self._links)
+            source_links = self._links
             if "target" in source_links:
-                _assert_type(bf._links)["target"] = deepcopy(
-                    source_links["target"], memo
-                )
+                bf._links["target"] = deepcopy(source_links["target"], memo)
 
         unadjusted = type(self)._create(sample=baseline, target=bf._sf_target)
         responder = bf._sf_sample
@@ -1543,7 +1481,7 @@ class BalanceFrame:
         bf._adjustment_model = scoring_model
         bf._adjustment_history = self._copy_adjustment_history_from(self, deep=False)
         bf._append_adjustment_history_entry(str(method), scoring_model)
-        _assert_type(bf._links)["unadjusted"] = unadjusted
+        bf._links["unadjusted"] = unadjusted
 
         bf._sync_sampleframe_state_from_responder(bf._sf_sample)
         return bf
@@ -1657,7 +1595,7 @@ class BalanceFrame:
             self._validate_covariate_overlap(self._sf_sample, target_frame)
             based = deepcopy(self)
             based._sf_target = target_frame
-            _assert_type(based._links)["target"] = target
+            based._links["target"] = target
             based.fit_outcome_model(inplace=True, **kwargs)
             if self._sf_target is not None and not self._sf_target.df.equals(
                 target_frame.df
@@ -1847,9 +1785,10 @@ class BalanceFrame:
                 self._sf_sample._populate_outcome_predictions(sample_predictions)
             self._sf_target = target_copy
             # A richer BalanceFrame/Sample link remains as supplied by the caller.
-            target_link = self._links.get("target") if self._links else None
+            links = getattr(self, "_links", None)
+            target_link = links.get("target") if links else None
             if target_link is not None and not isinstance(target_link, BalanceFrame):
-                _assert_type(self._links)["target"] = target_copy
+                self._links["target"] = target_copy
 
         if sample_predictions is not None:
             return sample_predictions, target_predictions
@@ -3615,7 +3554,7 @@ class BalanceFrame:
         result = Sample._create(
             sample=deepcopy(self._sf_sample), target=target_sample._sf_sample
         )
-        links = _assert_type(result._links)
+        links = result._links
         links["target"] = target_sample
 
         if self.is_adjusted:
@@ -4405,11 +4344,12 @@ class BalanceFrame:
 
         # Links can share a SampleFrame with this frame. Filter the linked copies
         # before changing the shared frames so they see the original data.
-        if new_bf._links:
-            for k, v in list(new_bf._links.items()):
+        links = getattr(new_bf, "_links", None)
+        if links:
+            for k, v in list(links.items()):
                 if isinstance(v, BalanceFrame):
                     try:
-                        new_bf._links[k] = v.keep_only_some_rows_columns(
+                        links[k] = v.keep_only_some_rows_columns(
                             rows_to_keep=rows_to_keep,
                             columns_to_keep=columns_to_keep,
                         )
@@ -4421,7 +4361,7 @@ class BalanceFrame:
                         )
 
         filtered_frames: set[int] = set()
-        target_link = new_bf._links.get("target") if new_bf._links else None
+        target_link = links.get("target") if links else None
         for frame in (
             new_bf._sf_sample,
             new_bf._sf_target,
@@ -4698,11 +4638,7 @@ class BalanceFrame:
         new_bf._adjustment_history = self._copy_adjustment_history_from(
             self, deep=False
         )
-        # Preserve existing links (target, unadjusted).
-        # pyrefly: ignore [missing-attribute]
-        for key, val in self._links.items():
-            # pyrefly: ignore [unsupported-operation]
-            new_bf._links[key] = val
+        new_bf._links.update(self._links)
         return new_bf
 
     def set_unadjusted(self, second: BalanceFrame) -> Self:
@@ -4727,7 +4663,6 @@ class BalanceFrame:
                 f"set_unadjusted must be called with a BalanceFrame argument, got {type(second).__name__}"
             )
         new_bf = deepcopy(self)
-        # pyrefly: ignore [unsupported-operation]
         new_bf._links["unadjusted"] = second
         new_bf._sf_sample_pre_adjust = second._sf_sample
         return new_bf
@@ -4855,11 +4790,9 @@ class BalanceFrame:
         if self.has_target():
             common_variables = balance_util.choose_variables(
                 self,
-                # pyrefly: ignore [unsupported-operation]
                 self._links["target"],
                 variables=None,
             )
-            # pyrefly: ignore [unsupported-operation]
             target_str = self._links["target"].__str__().replace("\n", "\n\t")
             n_common = len(common_variables)
             common_variables = ",".join(common_variables)

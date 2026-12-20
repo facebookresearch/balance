@@ -65,6 +65,15 @@ class TestBalanceFrameConstruction(BalanceTestCase):
         self.assertIs(bf.responders, self.resp_sf)
         self.assertIs(bf.target, self.tgt_sf)
 
+    def test_subclass_can_read_responders_in_its_initializer(self) -> None:
+        class CountRows(BalanceFrame):
+            def __init__(self, sample: SampleFrame) -> None:
+                self.row_count = len(self.df)
+
+        frame = CountRows(sample=self.resp_sf)
+        self.assertIs(frame.responders, self.resp_sf)
+        self.assertEqual(frame.row_count, len(self.resp_sf))
+
     def test_is_adjusted_false_on_creation(self) -> None:
         bf = BalanceFrame(sample=self.resp_sf, target=self.tgt_sf)
         self.assertFalse(bf.is_adjusted)
@@ -89,10 +98,25 @@ class TestBalanceFrameConstruction(BalanceTestCase):
         self.assertFalse(bf.has_target())
 
     def test_no_args_returns_bare_instance(self) -> None:
-        # BalanceFrame() with no args returns a bare instance to support
-        # copy.deepcopy(), which calls __new__ without arguments.
         bf = BalanceFrame()
         self.assertIsInstance(bf, BalanceFrame)
+
+    def test_direct_sample_construction_with_a_frame_is_initialized(self) -> None:
+        # Sample.from_frame() is the supported constructor. Sample(frame) used
+        # to return an object without attributes; it now builds a usable Sample.
+        sample = Sample(self.resp_sf)
+        self.assertIs(sample.responders, self.resp_sf)
+        self.assertEqual(sample.df.shape, self.resp_sf.df.shape)
+        self.assertFalse(sample.has_target())
+
+    def test_deepcopy_and_pickle_preserve_shared_target_links(self) -> None:
+        original = BalanceFrame(sample=self.resp_sf, target=self.resp_sf)
+        for restored in (copy.deepcopy(original), pickle.loads(pickle.dumps(original))):
+            self.assertIs(restored.responders, restored.target)
+            self.assertIs(restored._links["target"], restored.target)
+            self.assertIsNot(restored.responders, original.responders)
+            self.assertIsNot(restored._links, original._links)
+            self.assertFalse(restored.is_adjusted)
 
     def test_non_sampleframe_responders_raises(self) -> None:
         with self.assertRaises(TypeError):
