@@ -109,14 +109,14 @@
         <span class="k">return</span> <span class="kc">False</span>
 
     <span class="c1"># pandas expands "~" when it opens a path, so compare the expanded paths.</span>
-    <span class="n">output</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
-    <span class="n">diagnostics</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span>
-    <span class="n">output_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
-    <span class="n">diagnostics_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span>
+    <span class="n">output_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fsdecode</span><span class="p">(</span><span class="n">output</span><span class="p">))</span>
+    <span class="n">diagnostics_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fsdecode</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">))</span>
+    <span class="n">output_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+    <span class="n">diagnostics_stat</span> <span class="o">=</span> <span class="n">_stat_or_none</span><span class="p">(</span><span class="n">diagnostics_path</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">output_stat</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">diagnostics_stat</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="c1"># Neither file exists yet: equal resolved paths would create one file.</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">output</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">==</span> <span class="n">Path</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+            <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">==</span> <span class="n">Path</span><span class="p">(</span><span class="n">diagnostics_path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
         <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">RuntimeError</span><span class="p">):</span>
             <span class="k">return</span> <span class="kc">False</span>
     <span class="k">return</span> <span class="p">(</span>

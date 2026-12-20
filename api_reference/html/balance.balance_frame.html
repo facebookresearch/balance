@@ -58,9 +58,7 @@ diagnostics.</p>
 <p>BalanceFrame is <strong>immutable by convention</strong>: <a class="reference internal" href="#balance.balance_frame.BalanceFrame.adjust" title="balance.balance_frame.BalanceFrame.adjust"><code class="xref py py-meth docutils literal notranslate"><span class="pre">adjust()</span></code></a> returns a
 <em>new</em> BalanceFrame rather than modifying the existing one.  This makes
 it safe to keep a reference to the pre-adjustment state.</p>
-<p>Must be constructed via the public constructor
-<code class="docutils literal notranslate"><span class="pre">BalanceFrame(sample=...,</span> <span class="pre">target=...)</span></code> which delegates to the
-internal <code class="xref py py-meth docutils literal notranslate"><span class="pre">_create()</span></code> factory.</p>
+<p>Construct a BalanceFrame with <code class="docutils literal notranslate"><span class="pre">BalanceFrame(sample=...,</span> <span class="pre">target=...)</span></code>.</p>
 <ul class="simple">
 <li><p><a class="reference internal" href="#balance.balance_frame.BalanceFrame.responders" title="balance.balance_frame.BalanceFrame.responders"><code class="xref py py-attr docutils literal notranslate"><span class="pre">responders</span></code></a> gives the responder sample.</p></li>
 <li><p><a class="reference internal" href="#balance.balance_frame.BalanceFrame.target" title="balance.balance_frame.BalanceFrame.target"><code class="xref py py-attr docutils literal notranslate"><span class="pre">target</span></code></a> gives the target population.</p></li>

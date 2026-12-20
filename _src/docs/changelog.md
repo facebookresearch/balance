@@ -371,11 +371,21 @@ hide_title: true
 
 ## Code Quality & Refactoring
 
+- **`BalanceFrame` sets its fields in `__init__`,** so Pyre sees their types
+  without suppressions. Construction, copying and pickling are unchanged.
+  `Sample(frame)` now returns a usable `Sample` instead of an object without
+  attributes; `Sample.from_frame()` remains the supported constructor.
+
 - **`BalanceCLI.read_input_file()` reads the CLI input file.**
   `load_and_check_input()` now calls it, so input parsing lives in one
   method. Parsing is unchanged.
 
 ## CI & Packaging
+
+- **The GitHub Pyre job checks the repository code.** A regular install put a
+  copy of balance in site-packages, and Pyre checked that copy instead of the
+  repository, so no library code was checked. The job now uses an editable
+  install.
 
 - **Interrupting the documentation build stops a running tutorial notebook
   and its kernel.** Before, the build waited for the notebook to finish, so a
