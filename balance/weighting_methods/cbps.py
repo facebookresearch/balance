@@ -570,6 +570,7 @@ def cbps(  # noqa
 
     # Choose joint variables from sample and target
     variables = balance_util.choose_variables(sample_df, target_df, variables=variables)
+    variables_before_transformations = list(variables)
     logger.debug(f"Joint variables for sample and target: {variables}")
 
     sample_df = sample_df.loc[:, variables]
@@ -927,10 +928,18 @@ def cbps(  # noqa
             ),
         },
     }
+    model_out = cast(dict[str, Any], out["model"])
+    # BalanceFrame restores the compact result for raw NA dropping by position.
+    if not matrix_rows_dropped and len(sample_rows) < len(sample_input_index):
+        sample_rows_kept = np.zeros(len(sample_input_index), dtype=bool)
+        sample_rows_kept[sample_rows] = True
+        model_out["sample_rows_kept"] = sample_rows_kept
+
     if store_fit_metadata:
-        cast(dict[str, Any], out["model"]).update(
+        model_out.update(
             {
                 "variables": variables,
+                "variables_before_transformations": variables_before_transformations,
                 "transformations": transformations,
                 "na_action": na_action,
                 "formula": model_matrix_output["formula"],

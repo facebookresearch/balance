@@ -25,6 +25,39 @@
 
 ## Bug Fixes
 
+- **IPW fits with default transformations can be applied to matching data.**
+  `set_fitted_model()` now accepts frames whose responder and target covariates
+  match the fit, consistent with `predict_weights(data=...)`. Applying a fit to
+  different covariates still requires deterministic transformations.
+
+- **Filtering a fitted IPW frame preserves predictions for the retained rows.**
+  Design matrices, probabilities, and links keep their fit-time values even
+  when index labels repeat. Weight replay uses the retained design weights.
+
+- **IPW and CBPS preserve the positions of dropped rows.** With
+  `na_action="drop"`, a row with missing covariates now receives a missing
+  weight even when it shares an index label with a retained row. CBPS scoring
+  also applies transformations to the same input covariates used during fitting.
+  Weight history stays aligned when a custom adjustment returns rows in a
+  different order.
+
+- **Raking preserves representable weights at extreme scales.** The iterative
+  margin updates and the initial target margin scaling no longer lose a
+  representable weight when an intermediate ratio overflows or underflows.
+
+- **Weighted moments retain precision at extreme scales.** Mixed-type data
+  frames preserve differences between adjacent large integers. Weighted means
+  and variances handle cancellation and tiny observed weights, and weighted
+  mean confidence intervals retain representable endpoints even when the
+  underlying variance is too large or too small for a float.
+
+- **Plotly plots a variable named `weight`.** Survey weights are aligned to the
+  plotted rows separately, so the variable can be a covariate or the active
+  weight column itself.
+
+- **The public documentation uses `import-balance.org` for canonical URLs.**
+  Canonical tags and sitemap entries now point to the published domain.
+
 - **IPW fits no longer warn with scikit-learn 1.10.** scikit-learn 1.10
   deprecated `LogisticRegression(C=...)` in favor of `alpha = 1 / C`, warns on
   every fit that sets `C`, and removes `C` in 1.14. The default IPW model now

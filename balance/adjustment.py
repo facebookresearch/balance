@@ -748,13 +748,9 @@ def _reject_data_dependent_transfer(
 ) -> None:
     """Guard ``predict_weights(data=...)`` against unsafe transformation replay.
 
-    Shared by ``rake._predict_weights_from_model`` and
-    ``poststratify._predict_weights_from_model``. ``cbps`` and ``ipw``
-    have their own ``predict_weights(data=...)`` paths in
-    :class:`BalanceFrame` but do not currently persist
-    ``transformations_origin`` or invoke this guard; they may adopt both
-    if they need protection against replaying fit-time data-dependent
-    transformations on a different scoring sample.
+    Used by the raking and poststratification replay helpers and by the
+    IPW and CBPS scoring paths in :class:`BalanceFrame`. IPW and CBPS
+    skip this check when the original responder and target covariates match.
 
     Raises if the fitted model's ``transformations`` argument is
     data-dependent and therefore unsafe to replay across a different
