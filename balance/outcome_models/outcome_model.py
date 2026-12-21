@@ -1253,8 +1253,8 @@ def bootstrap_outcome_estimate(
             original fit, not a holdout or subsequently reweighted frame.
         n_bootstrap: Number of bootstrap replicates ``B``.  Defaults to 200.
         random_seed: Seed for the resampling RNG.  Defaults to 2020.
-        conf_level: Confidence level for the percentile interval.  Defaults to
-            0.95.
+        conf_level: Confidence level for the percentile interval, strictly
+            between 0 and 1.  Defaults to 0.95.
 
     Returns:
         Dict[str, Dict[str, float]]: ``{outcome_column: {"estimate": μ̂_OM,
@@ -1285,6 +1285,8 @@ def bootstrap_outcome_estimate(
         )
         sorted(res["happiness"])  # -> ['ci_high', 'ci_low', 'estimate']
     """
+    if not 0 < conf_level < 1:
+        raise ValueError("conf_level must be between 0 and 1.")
     outcomes = _normalize_outcome_columns(outcomes)
     outcome_columns: List[str] = outcomes.columns.tolist()
 

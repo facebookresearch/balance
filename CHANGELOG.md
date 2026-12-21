@@ -359,6 +359,16 @@
   weights now use an unused column name so fitting and stored-model replay
   retain the intended cell distribution.
 
+- **`ci_of_weighted_mean` and `bootstrap_outcome_estimate` reject a
+  `conf_level` outside (0, 1).** In `ci_of_weighted_mean` a level given in
+  percent, such as `95`, returned NaN bounds, and a negative level returned an
+  interval whose lower bound was above its upper bound. In
+  `bootstrap_outcome_estimate` (`outcomes_hat().mean_with_ci`) a negative level
+  also inverted the interval, and `95` failed only after all refits. Both now
+  raise `ValueError`, as `weights_impact_on_outcome_ss` does. The levels 0 and
+  1, which returned a point interval and `(-inf, inf)` or the range of the
+  replicates, raise as well. Results for valid levels are unchanged.
+
 ## Code Quality & Refactoring
 
 - **`BalanceFrame` sets its fields in `__init__`,** so Pyre sees their types
