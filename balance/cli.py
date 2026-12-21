@@ -1983,7 +1983,7 @@ def add_arguments_to_parser(parser: ArgumentParser) -> ArgumentParser:
         required=False,
         help=(
             "A valid JSON object string of keyword arguments forwarded to sklearn.linear_model.LogisticRegression "
-            'when using the ipw method. For example: \'{"solver": "liblinear", "max_iter": 500}\'. '
+            "when using the ipw method. For example, pass '{\"max_iter\": 500}'. "
             "Ignored for other methods."
         ),
     )

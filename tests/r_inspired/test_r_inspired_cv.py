@@ -118,8 +118,9 @@ class GlmnetCrossValidationOracleTest(unittest.TestCase):
 
     Source GPL-2; data hash, authors, generator and R4.6 compatibility metadata
     are in fixtures/cv/glmnet_binomial_ipw.json. These are real fitted R models,
-    not the partition-spy guard above. Global scaling and fixed full-data C
-    require lambda_fold=lambda_full*S_full/S_train, not ordinary cv.glmnet.
+    not the partition-spy guard above. Global scaling and fixed full-data
+    regularization require lambda_fold=lambda_full*S_full/S_train, not
+    ordinary cv.glmnet.
     """
 
     def test_calc_dev_matches_independently_fitted_glmnet_folds(self) -> None:
@@ -140,12 +141,16 @@ class GlmnetCrossValidationOracleTest(unittest.TestCase):
                 )
                 matrix = scaler.transform(values)[order]
                 model = LogisticRegression(
-                    C=1 / weights.sum(),
                     solver="lbfgs",
                     tol=1e-4,
                     max_iter=5000,
                     warm_start=True,
                 )
+                alpha = weights.sum()
+                if "alpha" in model.get_params():
+                    model.set_params(alpha=alpha)
+                else:
+                    model.set_params(C=1 / alpha)
                 model.fit(matrix, y[order], sample_weight=weights[order])
                 mean, se = calc_dev(
                     csr_matrix(matrix), y[order], model, weights[order], folds
