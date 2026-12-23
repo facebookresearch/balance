@@ -459,7 +459,7 @@ def ci_of_weighted_mean(
             summarize. For a DataFrame, each column uses the same weights ``w``.
         w (Optional[Union[List[float], pd.Series, np.ndarray]]): Weights for
             ``v``. If None, all values are weighted equally.
-        conf_level (float, optional): Confidence level between 0 and 1.
+        conf_level (float, optional): Confidence level, strictly between 0 and 1.
             Defaults to 0.95.
         round_ndigits (Optional[int], optional): Number of decimal places to
             round the interval to. None keeps full precision. Defaults to None.
@@ -502,6 +502,8 @@ def ci_of_weighted_mean(
             ci_of_weighted_mean(df, w, conf_level = 0.99, round_ndigits = 3).to_dict()
                 # {'a': (1.738, 4.262), 'b': (1.0, 1.0)}
     """
+    if not 0 < conf_level < 1:
+        raise ValueError("conf_level must be between 0 and 1.")
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
     weighed_mean_of_v = weighted_mean(v, w, inf_rm)
     var_weighed_mean_of_v = var_of_weighted_mean(v, w, inf_rm)
