@@ -21,6 +21,7 @@ import sys
 import unittest
 from typing import Any
 
+import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
@@ -28,6 +29,9 @@ from balance import load_data, Sample
 from balance.balance_frame import BalanceFrame
 from balance.sample_frame import SampleFrame
 from balance.testutil import _SKLEARN_1_4_AVAILABLE
+from balance.weighting_methods.poststratify import poststratify
+from sklearn.ensemble import HistGradientBoostingClassifier
+from threadpoolctl import threadpool_limits
 
 # ---------------------------------------------------------------------------
 # Fixed lambda from the tutorial run — avoids the slow CV search.
@@ -263,7 +267,6 @@ mean(ks)   0.243333
     # -----------------------------------------------------------------------
     def test_covars_plot_plotly_no_crash(self) -> None:
         """covars().plot() should not crash (plotly, default)."""
-        import matplotlib
 
         matplotlib.use("Agg")
         # Default library is plotly; this should not raise
@@ -271,7 +274,6 @@ mean(ks)   0.243333
 
     def test_covars_plot_seaborn_kde_no_crash(self) -> None:
         """covars().plot(library='seaborn', dist_type='kde') should not crash."""
-        import matplotlib
 
         matplotlib.use("Agg")
         self.sample_with_target.covars().plot(library="seaborn", dist_type="kde")
@@ -432,20 +434,17 @@ mean(kld)  0.012187    0.157307           0.145120
     # 12. Post-adjustment plots (no-crash)
     # -----------------------------------------------------------------------
     def test_adjusted_covars_plot_plotly_no_crash(self) -> None:
-        import matplotlib
 
         matplotlib.use("Agg")
         self.adjusted.covars().plot()
 
     def test_adjusted_covars_plot_seaborn_kde_no_crash(self) -> None:
-        import matplotlib
 
         matplotlib.use("Agg")
         self.adjusted.covars().plot(library="seaborn", dist_type="kde")
 
     def test_adjusted_covars_plot_ascii(self) -> None:
         """ASCII plot should produce readable text output."""
-        import matplotlib
 
         matplotlib.use("Agg")
 
@@ -520,7 +519,6 @@ Bar lengths are proportional to weighted frequency within each dataset.
     # 13. Weights diagnostics
     # -----------------------------------------------------------------------
     def test_weights_plot_no_crash(self) -> None:
-        import matplotlib
 
         matplotlib.use("Agg")
         self.adjusted.weights().plot()
@@ -604,7 +602,6 @@ happiness  53.295  56.278      48.559  (52.096, 54.495)  (55.961, 56.595)  (47.6
         )
 
     def test_outcomes_plot_no_crash(self) -> None:
-        import matplotlib
 
         matplotlib.use("Agg")
         # pyrefly: ignore [missing-attribute]
@@ -657,8 +654,6 @@ Model performance: Model proportion deviance explained: 0.204
         self.assertAlmostEqual(float(ess_match.group(1)), 393.8, places=0)
 
     def test_adjust_hgb_with_model_matrix(self) -> None:
-        from sklearn.ensemble import HistGradientBoostingClassifier
-        from threadpoolctl import threadpool_limits
 
         hgb_mm = HistGradientBoostingClassifier(random_state=0)
         with threadpool_limits(limits=1):
@@ -814,7 +809,6 @@ class E2ETutorialPoststratifyTest(unittest.TestCase):
 
     def test_poststratify_single_variable(self) -> None:
         """Post-stratify on gender matches target counts exactly."""
-        from balance.weighting_methods.poststratify import poststratify
 
         target_df, sample_df = load_data()
         assert target_df is not None and sample_df is not None
@@ -851,7 +845,6 @@ Male             4551.0               4551
 
     def test_poststratify_joint_distribution(self) -> None:
         """Post-stratify on gender x age_group matches joint target counts."""
-        from balance.weighting_methods.poststratify import poststratify
 
         target_df, sample_df = load_data()
         assert target_df is not None and sample_df is not None
