@@ -7846,14 +7846,14 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:32,274) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+<pre>INFO (2026-12-23 15:40:46,033) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:32,274) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:40:46,034) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -8063,15 +8063,15 @@ adding a sample indicator and weight columns, then concatenate sample and target
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>CLI command: /opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpw75k5hba/input.csv --output_file /tmp/tmpw75k5hba/weights_out.csv --diagnostics_output_file /tmp/tmpw75k5hba/diagnostics_out.csv --covariate_columns gender,age_group,income --method ipw --weights_impact_on_outcome_method t_test
+<pre>CLI command: /opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpdvpl2dwg/input.csv --output_file /tmp/tmpdvpl2dwg/weights_out.csv --diagnostics_output_file /tmp/tmpdvpl2dwg/diagnostics_out.csv --covariate_columns gender,age_group,income --method ipw --weights_impact_on_outcome_method t_test
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:34,019) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:52:34,019) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:40:47,456) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:40:47,456) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -8082,52 +8082,52 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:52:34,021) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:52:34,021) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:52:34,027) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
-INFO (2026-12-20 09:52:34,027) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:52:34,033) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:40:47,458) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:40:47,458) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:40:47,463) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
+INFO (2026-12-23 15:40:47,463) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:40:47,469) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:34,043) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:40:47,475) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         10000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:34,048) [ipw/ipw (line 820)]: Starting ipw function
-INFO (2026-12-20 09:52:34,051) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:52:34,051) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:52:34,057) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:52:34,127) [ipw/ipw (line 944)]: Building model matrix
-INFO (2026-12-20 09:52:34,127) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
-INFO (2026-12-20 09:52:34,127) [ipw/ipw (line 946)]: The number of columns in the model matrix: 18
-INFO (2026-12-20 09:52:34,127) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
+INFO (2026-12-23 15:40:47,478) [ipw/ipw (line 820)]: Starting ipw function
+INFO (2026-12-23 15:40:47,480) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:40:47,480) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:40:47,484) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:40:47,536) [ipw/ipw (line 944)]: Building model matrix
+INFO (2026-12-23 15:40:47,536) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
+INFO (2026-12-23 15:40:47,536) [ipw/ipw (line 946)]: The number of columns in the model matrix: 18
+INFO (2026-12-23 15:40:47,536) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:35,487) [ipw/ipw (line 1187)]: Done with sklearn
-INFO (2026-12-20 09:52:35,487) [ipw/ipw (line 1189)]: max_de: 1.5
-INFO (2026-12-20 09:52:35,487) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
+<pre>INFO (2026-12-23 15:40:48,476) [ipw/ipw (line 1187)]: Done with sklearn
+INFO (2026-12-23 15:40:48,476) [ipw/ipw (line 1189)]: max_de: 1.5
+INFO (2026-12-23 15:40:48,476) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:41,137) [ipw/choose_regularization (line 538)]: Best regularisation: 
+<pre>INFO (2026-12-23 15:40:52,480) [ipw/choose_regularization (line 538)]: Best regularisation: 
            s  s_index  trim  design_effect  asmd_improvement      asmd
 9  0.064155       91   2.5        1.49551          0.535725  0.090719
-INFO (2026-12-20 09:52:41,139) [ipw/ipw (line 1263)]: Chosen lambda: 0.06415476458273757
-INFO (2026-12-20 09:52:41,139) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.1745091401699147
-INFO (2026-12-20 09:52:41,141) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:52:41,144) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:40:52,481) [ipw/ipw (line 1263)]: Chosen lambda: 0.06415476458273757
+INFO (2026-12-23 15:40:52,482) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.1745091401699147
+INFO (2026-12-23 15:40:52,483) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:40:52,485) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using ipw
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
@@ -8149,17 +8149,11 @@ INFO (2026-12-20 09:52:41,144) [cli/process_batch (line 1164)]: balance adjusted
 	        
             3 common variables: gender,age_group,income
             
-INFO (2026-12-20 09:52:41,145) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:52:41,145) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:52:41,145) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:41,353) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:52:41,354) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
+INFO (2026-12-23 15:40:52,485) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:40:52,485) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:40:52,485) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:40:52,629) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:40:52,630) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
 0                          size   1000.000000     sample_obs
 1                          size      3.000000  sample_covars
 2                          size  10000.000000     target_obs
@@ -8173,7 +8167,7 @@ INFO (2026-12-20 09:52:41,354) [cli/process_batch (line 1181)]: balance diagnost
 95           adjustment_failure      0.000000           None
 
 [96 rows x 3 columns]
-INFO (2026-12-20 09:52:41,356) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:40:52,630) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -8692,15 +8686,15 @@ options:
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>CLI command:
-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpihlbas98/input.csv --output_file /tmp/tmpihlbas98/weights_tuned.csv --diagnostics_output_file /tmp/tmpihlbas98/diagnostics_tuned.csv --covariate_columns gender,age_group,income --method ipw --max_de 2.0 --lambda_min 1e-06 --lambda_max 100 --num_lambdas 500 --weight_trimming_mean_ratio 10.0 --ipw_logistic_regression_kwargs {"solver": "liblinear", "max_iter": 500}
+/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpyv77vs1g/input.csv --output_file /tmp/tmpyv77vs1g/weights_tuned.csv --diagnostics_output_file /tmp/tmpyv77vs1g/diagnostics_tuned.csv --covariate_columns gender,age_group,income --method ipw --max_de 2.0 --lambda_min 1e-06 --lambda_max 100 --num_lambdas 500 --weight_trimming_mean_ratio 10.0 --ipw_logistic_regression_kwargs {"solver": "liblinear", "max_iter": 500}
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:45,273) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:52:45,273) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:40:56,445) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:40:56,445) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -8711,48 +8705,48 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:52:45,275) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:52:45,275) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 2.0, 'lambda_min': 1e-06, 'lambda_max': 100.0, 'num_lambdas': 500, 'weight_trimming_mean_ratio': 10.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:52:45,281) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
-INFO (2026-12-20 09:52:45,282) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:52:45,289) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:40:56,446) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:40:56,447) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 2.0, 'lambda_min': 1e-06, 'lambda_max': 100.0, 'num_lambdas': 500, 'weight_trimming_mean_ratio': 10.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:40:56,452) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
+INFO (2026-12-23 15:40:56,452) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:40:56,458) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:45,298) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:40:56,465) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         10000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:45,302) [ipw/ipw (line 820)]: Starting ipw function
-INFO (2026-12-20 09:52:45,305) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:52:45,305) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:52:45,311) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:52:45,381) [ipw/ipw (line 944)]: Building model matrix
-INFO (2026-12-20 09:52:45,381) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
-INFO (2026-12-20 09:52:45,381) [ipw/ipw (line 946)]: The number of columns in the model matrix: 18
-INFO (2026-12-20 09:52:45,381) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
+INFO (2026-12-23 15:40:56,468) [ipw/ipw (line 820)]: Starting ipw function
+INFO (2026-12-23 15:40:56,470) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:40:56,470) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:40:56,474) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:40:56,527) [ipw/ipw (line 944)]: Building model matrix
+INFO (2026-12-23 15:40:56,527) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
+INFO (2026-12-23 15:40:56,527) [ipw/ipw (line 946)]: The number of columns in the model matrix: 18
+INFO (2026-12-23 15:40:56,527) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
 /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/sklearn/linear_model/_logistic.py:99: FutureWarning: The solver 'liblinear' was deprecated in version 1.10 and will be removed in 1.12. For 'l1_ratio &gt; 0', the new solvers 'newton-cd' and 'newton-cd-gram' are good replacements.
   warnings.warn(
-INFO (2026-12-20 09:52:45,410) [ipw/ipw (line 1187)]: Done with sklearn
-INFO (2026-12-20 09:52:45,410) [ipw/ipw (line 1189)]: max_de: 2.0
-INFO (2026-12-20 09:52:45,410) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
+INFO (2026-12-23 15:40:56,550) [ipw/ipw (line 1187)]: Done with sklearn
+INFO (2026-12-23 15:40:56,550) [ipw/ipw (line 1189)]: max_de: 2.0
+INFO (2026-12-23 15:40:56,550) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:48,534) [ipw/choose_regularization (line 538)]: Best regularisation: 
+<pre>INFO (2026-12-23 15:40:58,884) [ipw/choose_regularization (line 538)]: Best regularisation: 
      s  s_index  trim  design_effect  asmd_improvement      asmd
 6 NaN        0   2.5       1.714071          0.634917  0.071337
-INFO (2026-12-20 09:52:48,535) [ipw/ipw (line 1263)]: Chosen lambda: nan
-INFO (2026-12-20 09:52:48,536) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.18280833369391136
-INFO (2026-12-20 09:52:48,537) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:52:48,541) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:40:58,885) [ipw/ipw (line 1263)]: Chosen lambda: nan
+INFO (2026-12-23 15:40:58,885) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.18280833369391136
+INFO (2026-12-23 15:40:58,886) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:40:58,888) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using ipw
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
@@ -8774,17 +8768,17 @@ INFO (2026-12-20 09:52:48,541) [cli/process_batch (line 1164)]: balance adjusted
 	        
             3 common variables: gender,age_group,income
             
-INFO (2026-12-20 09:52:48,541) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:52:48,541) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:52:48,541) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:40:58,889) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:40:58,889) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:40:58,889) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:48,799) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:52:48,800) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
+<pre>INFO (2026-12-23 15:40:59,127) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:40:59,128) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
 0                          size   1000.000000     sample_obs
 1                          size      3.000000  sample_covars
 2                          size  10000.000000     target_obs
@@ -8798,7 +8792,7 @@ INFO (2026-12-20 09:52:48,800) [cli/process_batch (line 1181)]: balance diagnost
 95           adjustment_failure      0.000000           None
 
 [96 rows x 3 columns]
-INFO (2026-12-20 09:52:48,802) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:40:59,128) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -8962,15 +8956,15 @@ prevent automatic transformations from interfering with your custom formula.</p>
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>CLI command with custom formula:
-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmplpx3fx6u/input.csv --output_file /tmp/tmplpx3fx6u/weights_formula.csv --diagnostics_output_file /tmp/tmplpx3fx6u/diagnostics_formula.csv --covariate_columns gender,age_group,income --method ipw --transformations None --formula gender*income
+/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpmgg4gc8s/input.csv --output_file /tmp/tmpmgg4gc8s/weights_formula.csv --diagnostics_output_file /tmp/tmpmgg4gc8s/diagnostics_formula.csv --covariate_columns gender,age_group,income --method ipw --transformations None --formula gender*income
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:50,755) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:52:50,755) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:41:01,083) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:41:01,084) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -8981,50 +8975,50 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:52:50,757) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:52:50,757) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': None, 'formula': 'gender*income', 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:52:50,763) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
-INFO (2026-12-20 09:52:50,763) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:52:50,771) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:41:01,085) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:41:01,085) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': None, 'formula': 'gender*income', 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:41:01,090) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
+INFO (2026-12-23 15:41:01,090) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:41:01,096) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:50,780) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:41:01,102) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         10000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:52:50,784) [ipw/ipw (line 820)]: Starting ipw function
-INFO (2026-12-20 09:52:50,827) [ipw/ipw (line 944)]: Building model matrix
-INFO (2026-12-20 09:52:50,827) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['gender*income']
-INFO (2026-12-20 09:52:50,827) [ipw/ipw (line 946)]: The number of columns in the model matrix: 7
-INFO (2026-12-20 09:52:50,827) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
+INFO (2026-12-23 15:41:01,105) [ipw/ipw (line 820)]: Starting ipw function
+INFO (2026-12-23 15:41:01,136) [ipw/ipw (line 944)]: Building model matrix
+INFO (2026-12-23 15:41:01,136) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['gender*income']
+INFO (2026-12-23 15:41:01,136) [ipw/ipw (line 946)]: The number of columns in the model matrix: 7
+INFO (2026-12-23 15:41:01,136) [ipw/ipw (line 947)]: The number of rows in the model matrix: 11000
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:52,160) [ipw/ipw (line 1187)]: Done with sklearn
-INFO (2026-12-20 09:52:52,160) [ipw/ipw (line 1189)]: max_de: 1.5
-INFO (2026-12-20 09:52:52,160) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
+<pre>INFO (2026-12-23 15:41:02,071) [ipw/ipw (line 1187)]: Done with sklearn
+INFO (2026-12-23 15:41:02,072) [ipw/ipw (line 1189)]: max_de: 1.5
+INFO (2026-12-23 15:41:02,072) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:56,655) [ipw/choose_regularization (line 538)]: Best regularisation: 
+<pre>INFO (2026-12-23 15:41:05,389) [ipw/choose_regularization (line 538)]: Best regularisation: 
            s  s_index  trim  design_effect  asmd_improvement      asmd
 9  0.043507       98   5.0       1.495849          0.517118  0.157805
-INFO (2026-12-20 09:52:56,656) [ipw/ipw (line 1263)]: Chosen lambda: 0.043506507030756265
-INFO (2026-12-20 09:52:56,656) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.09595118841373662
-WARNING (2026-12-20 09:52:56,657) [ipw/ipw (line 1286)]: The propensity model has low fraction null deviance explained (0.09595118841373662). Results may not be accurate
-INFO (2026-12-20 09:52:56,659) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:52:56,662) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:41:05,389) [ipw/ipw (line 1263)]: Chosen lambda: 0.043506507030756265
+INFO (2026-12-23 15:41:05,390) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.09595118841373662
+WARNING (2026-12-23 15:41:05,390) [ipw/ipw (line 1286)]: The propensity model has low fraction null deviance explained (0.09595118841373662). Results may not be accurate
+INFO (2026-12-23 15:41:05,392) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:41:05,395) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using ipw
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
@@ -9046,17 +9040,11 @@ INFO (2026-12-20 09:52:56,662) [cli/process_batch (line 1164)]: balance adjusted
 	        
             3 common variables: gender,age_group,income
             
-INFO (2026-12-20 09:52:56,663) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:52:56,663) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:52:56,663) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:56,871) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:52:56,872) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
+INFO (2026-12-23 15:41:05,395) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:41:05,395) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:41:05,395) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:41:05,543) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:41:05,544) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
 0                          size   1000.000000     sample_obs
 1                          size      3.000000  sample_covars
 2                          size  10000.000000     target_obs
@@ -9070,7 +9058,7 @@ INFO (2026-12-20 09:52:56,872) [cli/process_batch (line 1181)]: balance diagnost
 84           adjustment_failure      0.000000           None
 
 [85 rows x 3 columns]
-INFO (2026-12-20 09:52:56,873) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:41:05,545) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -9195,15 +9183,15 @@ Name: count, dtype: int64
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>CLI command with batch processing:
-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpdiyi2bzm/input_batch.csv --output_file /tmp/tmpdiyi2bzm/weights_batch.csv --diagnostics_output_file /tmp/tmpdiyi2bzm/diagnostics_batch.csv --covariate_columns age_group,income --outcome_columns happiness --batch_columns gender --method ipw
+/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpzoq98p6v/input_batch.csv --output_file /tmp/tmpzoq98p6v/weights_batch.csv --diagnostics_output_file /tmp/tmpzoq98p6v/diagnostics_batch.csv --covariate_columns age_group,income --outcome_columns happiness --batch_columns gender --method ipw
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:58,832) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:52:58,832) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:41:07,407) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:41:07,408) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -9214,53 +9202,53 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:52:58,835) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:52:58,835) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:52:58,840) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 10014
-INFO (2026-12-20 09:52:58,841) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:52:58,844) [cli/main (line 1672)]: Running weighting for batch = Female 
-INFO (2026-12-20 09:52:58,852) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:41:07,409) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:41:07,409) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:41:07,414) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 10014
+INFO (2026-12-23 15:41:07,414) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:41:07,416) [cli/main (line 1672)]: Running weighting for batch = Female 
+INFO (2026-12-23 15:41:07,423) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         268 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: happiness
         
-INFO (2026-12-20 09:52:58,861) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:41:07,428) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         4551 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: happiness
         
-INFO (2026-12-20 09:52:58,864) [ipw/ipw (line 820)]: Starting ipw function
-INFO (2026-12-20 09:52:58,866) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:52:58,866) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['age_group', 'income']
-INFO (2026-12-20 09:52:58,870) [adjustment/apply_transformations (line 697)]: Final variables in output: ['age_group', 'income']
-INFO (2026-12-20 09:52:58,892) [ipw/ipw (line 944)]: Building model matrix
-INFO (2026-12-20 09:52:58,892) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + age_group']
-INFO (2026-12-20 09:52:58,892) [ipw/ipw (line 946)]: The number of columns in the model matrix: 14
-INFO (2026-12-20 09:52:58,892) [ipw/ipw (line 947)]: The number of rows in the model matrix: 4819
+INFO (2026-12-23 15:41:07,430) [ipw/ipw (line 820)]: Starting ipw function
+INFO (2026-12-23 15:41:07,431) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:41:07,431) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['age_group', 'income']
+INFO (2026-12-23 15:41:07,434) [adjustment/apply_transformations (line 697)]: Final variables in output: ['age_group', 'income']
+INFO (2026-12-23 15:41:07,450) [ipw/ipw (line 944)]: Building model matrix
+INFO (2026-12-23 15:41:07,450) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + age_group']
+INFO (2026-12-23 15:41:07,450) [ipw/ipw (line 946)]: The number of columns in the model matrix: 14
+INFO (2026-12-23 15:41:07,450) [ipw/ipw (line 947)]: The number of rows in the model matrix: 4819
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:52:59,794) [ipw/ipw (line 1187)]: Done with sklearn
-INFO (2026-12-20 09:52:59,795) [ipw/ipw (line 1189)]: max_de: 1.5
-INFO (2026-12-20 09:52:59,795) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
+<pre>INFO (2026-12-23 15:41:08,046) [ipw/ipw (line 1187)]: Done with sklearn
+INFO (2026-12-23 15:41:08,046) [ipw/ipw (line 1189)]: max_de: 1.5
+INFO (2026-12-23 15:41:08,047) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:02,594) [ipw/choose_regularization (line 538)]: Best regularisation: 
+<pre>INFO (2026-12-23 15:41:09,930) [ipw/choose_regularization (line 538)]: Best regularisation: 
            s  s_index  trim  design_effect  asmd_improvement     asmd
 6  0.105705       82   5.0       1.489687           0.49424  0.09868
-INFO (2026-12-20 09:53:02,595) [ipw/ipw (line 1263)]: Chosen lambda: 0.10570520810009826
-INFO (2026-12-20 09:53:02,596) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.14888521519197495
-INFO (2026-12-20 09:53:02,597) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:53:02,606) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:41:09,930) [ipw/ipw (line 1263)]: Chosen lambda: 0.10570520810009826
+INFO (2026-12-23 15:41:09,931) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.14888521519197495
+INFO (2026-12-23 15:41:09,932) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:41:09,938) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using ipw
         268 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
@@ -9282,11 +9270,11 @@ INFO (2026-12-20 09:53:02,606) [cli/process_batch (line 1164)]: balance adjusted
 	        
             2 common variables: age_group,income
             
-INFO (2026-12-20 09:53:02,606) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:53:02,606) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:53:02,606) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
-INFO (2026-12-20 09:53:02,729) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:53:02,730) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric          val            var
+INFO (2026-12-23 15:41:09,938) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:41:09,938) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:41:09,938) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:41:10,022) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:41:10,023) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric          val            var
 0                          size   268.000000     sample_obs
 1                          size     2.000000  sample_covars
 2                          size  4551.000000     target_obs
@@ -9300,50 +9288,50 @@ INFO (2026-12-20 09:53:02,730) [cli/process_batch (line 1181)]: balance diagnost
 90           adjustment_failure     0.000000           None
 
 [91 rows x 3 columns]
-INFO (2026-12-20 09:53:02,732) [cli/main (line 1699)]: Done processing batch Female
-INFO (2026-12-20 09:53:02,732) [cli/main (line 1672)]: Running weighting for batch = Male 
-INFO (2026-12-20 09:53:02,740) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:41:10,024) [cli/main (line 1699)]: Done processing batch Female
+INFO (2026-12-23 15:41:10,024) [cli/main (line 1672)]: Running weighting for batch = Male 
+INFO (2026-12-23 15:41:10,029) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         644 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: happiness
         
-INFO (2026-12-20 09:53:02,749) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:41:10,035) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         4551 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: happiness
         
-INFO (2026-12-20 09:53:02,751) [ipw/ipw (line 820)]: Starting ipw function
-INFO (2026-12-20 09:53:02,753) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:53:02,753) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['age_group', 'income']
-INFO (2026-12-20 09:53:02,756) [adjustment/apply_transformations (line 697)]: Final variables in output: ['age_group', 'income']
-INFO (2026-12-20 09:53:02,778) [ipw/ipw (line 944)]: Building model matrix
-INFO (2026-12-20 09:53:02,778) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + age_group']
-INFO (2026-12-20 09:53:02,778) [ipw/ipw (line 946)]: The number of columns in the model matrix: 14
-INFO (2026-12-20 09:53:02,778) [ipw/ipw (line 947)]: The number of rows in the model matrix: 5195
+INFO (2026-12-23 15:41:10,036) [ipw/ipw (line 820)]: Starting ipw function
+INFO (2026-12-23 15:41:10,038) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:41:10,038) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['age_group', 'income']
+INFO (2026-12-23 15:41:10,040) [adjustment/apply_transformations (line 697)]: Final variables in output: ['age_group', 'income']
+INFO (2026-12-23 15:41:10,055) [ipw/ipw (line 944)]: Building model matrix
+INFO (2026-12-23 15:41:10,055) [ipw/ipw (line 945)]: The formula used to build the model matrix: ['income + age_group']
+INFO (2026-12-23 15:41:10,055) [ipw/ipw (line 946)]: The number of columns in the model matrix: 14
+INFO (2026-12-23 15:41:10,055) [ipw/ipw (line 947)]: The number of rows in the model matrix: 5195
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:03,586) [ipw/ipw (line 1187)]: Done with sklearn
-INFO (2026-12-20 09:53:03,586) [ipw/ipw (line 1189)]: max_de: 1.5
-INFO (2026-12-20 09:53:03,586) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
+<pre>INFO (2026-12-23 15:41:10,588) [ipw/ipw (line 1187)]: Done with sklearn
+INFO (2026-12-23 15:41:10,588) [ipw/ipw (line 1189)]: max_de: 1.5
+INFO (2026-12-23 15:41:10,588) [ipw/choose_regularization (line 444)]: Starting choosing regularisation parameters
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:06,329) [ipw/choose_regularization (line 538)]: Best regularisation: 
+<pre>INFO (2026-12-23 15:41:12,427) [ipw/choose_regularization (line 538)]: Best regularisation: 
            s  s_index  trim  design_effect  asmd_improvement      asmd
 9  0.111736       81   5.0       1.495967          0.566287  0.087357
-INFO (2026-12-20 09:53:06,331) [ipw/ipw (line 1263)]: Chosen lambda: 0.11173591019485084
-INFO (2026-12-20 09:53:06,331) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.1426717197478461
-INFO (2026-12-20 09:53:06,333) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:53:06,341) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:41:12,428) [ipw/ipw (line 1263)]: Chosen lambda: 0.11173591019485084
+INFO (2026-12-23 15:41:12,428) [ipw/ipw (line 1278)]: Proportion null deviance explained 0.1426717197478461
+INFO (2026-12-23 15:41:12,430) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:41:12,435) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using ipw
         644 observations x 2 variables: age_group,income
         id_column: id, weight_column: weight,
@@ -9365,11 +9353,11 @@ INFO (2026-12-20 09:53:06,341) [cli/process_batch (line 1164)]: balance adjusted
 	        
             2 common variables: age_group,income
             
-INFO (2026-12-20 09:53:06,341) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:53:06,341) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:53:06,341) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
-INFO (2026-12-20 09:53:06,465) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:53:06,466) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric          val            var
+INFO (2026-12-23 15:41:12,435) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:41:12,435) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:41:12,435) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:41:12,521) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:41:12,522) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric          val            var
 0                          size   644.000000     sample_obs
 1                          size     2.000000  sample_covars
 2                          size  4551.000000     target_obs
@@ -9383,8 +9371,8 @@ INFO (2026-12-20 09:53:06,466) [cli/process_batch (line 1181)]: balance diagnost
 90           adjustment_failure     0.000000           None
 
 [91 rows x 3 columns]
-INFO (2026-12-20 09:53:06,468) [cli/main (line 1699)]: Done processing batch Male
-INFO (2026-12-20 09:53:06,468) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:41:12,524) [cli/main (line 1699)]: Done processing batch Male
+INFO (2026-12-23 15:41:12,524) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -9593,15 +9581,15 @@ Male    644.0   7.067   4.981  2.913  3.260   5.776   9.235  35.370
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>CLI command with CBPS method:
-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpo1c1bcmt/input.csv --output_file /tmp/tmpo1c1bcmt/weights_cbps.csv --diagnostics_output_file /tmp/tmpo1c1bcmt/diagnostics_cbps.csv --covariate_columns gender,age_group,income --method cbps
+/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmpbbb6pcuu/input.csv --output_file /tmp/tmpbbb6pcuu/weights_cbps.csv --diagnostics_output_file /tmp/tmpbbb6pcuu/diagnostics_cbps.csv --covariate_columns gender,age_group,income --method cbps
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:08,446) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:53:08,446) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:41:14,246) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:41:14,246) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -9612,53 +9600,53 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:53:08,448) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:53:08,448) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:53:08,454) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
-INFO (2026-12-20 09:53:08,454) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:53:08,462) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:41:14,248) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:41:14,248) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:41:14,253) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
+INFO (2026-12-23 15:41:14,253) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:41:14,259) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:53:08,471) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:41:14,265) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         10000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:53:08,475) [cbps/cbps (line 561)]: Starting cbps function
-INFO (2026-12-20 09:53:08,477) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:53:08,477) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:53:08,483) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:53:08,552) [cbps/cbps (line 656)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
-INFO (2026-12-20 09:53:08,553) [cbps/cbps (line 667)]: The number of columns in the model matrix: 16
-INFO (2026-12-20 09:53:08,554) [cbps/cbps (line 668)]: The number of rows in the model matrix: 11000
-INFO (2026-12-20 09:53:08,561) [cbps/cbps (line 736)]: Finding initial estimator for GMM optimization
+INFO (2026-12-23 15:41:14,268) [cbps/cbps (line 561)]: Starting cbps function
+INFO (2026-12-23 15:41:14,269) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:41:14,269) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:41:14,273) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:41:14,324) [cbps/cbps (line 656)]: The formula used to build the model matrix: ['income + gender + age_group + _is_na_gender']
+INFO (2026-12-23 15:41:14,325) [cbps/cbps (line 667)]: The number of columns in the model matrix: 16
+INFO (2026-12-23 15:41:14,325) [cbps/cbps (line 668)]: The number of rows in the model matrix: 11000
+INFO (2026-12-23 15:41:14,330) [cbps/cbps (line 736)]: Finding initial estimator for GMM optimization
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:08,653) [cbps/cbps (line 763)]: Finding initial estimator for GMM optimization that minimizes the balance loss
+<pre>INFO (2026-12-23 15:41:14,464) [cbps/cbps (line 763)]: Finding initial estimator for GMM optimization that minimizes the balance loss
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:09,814) [cbps/cbps (line 806)]: Running GMM optimization
+<pre>INFO (2026-12-23 15:41:15,204) [cbps/cbps (line 806)]: Running GMM optimization
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:12,032) [cbps/cbps (line 957)]: Done cbps function
-INFO (2026-12-20 09:53:12,034) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:53:12,037) [cli/process_batch (line 1164)]: balance adjusted object: 
+<pre>INFO (2026-12-23 15:41:16,525) [cbps/cbps (line 957)]: Done cbps function
+INFO (2026-12-23 15:41:16,526) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:41:16,529) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using cbps
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
@@ -9679,31 +9667,25 @@ INFO (2026-12-20 09:53:12,037) [cli/process_batch (line 1164)]: balance adjusted
 	        
             3 common variables: gender,age_group,income
             
-INFO (2026-12-20 09:53:12,037) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:53:12,037) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:53:12,037) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:12,255) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:53:12,256) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric       val            var
+INFO (2026-12-23 15:41:16,529) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:41:16,529) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:41:16,529) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:41:16,673) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:41:16,674) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric       val            var
 0                          size    1000.0     sample_obs
 1                          size       3.0  sample_covars
 2                          size   10000.0     target_obs
 3                          size       3.0  target_covars
 4           weights_diagnostics       1.5  design_effect
 ..                          ...       ...            ...
-86  covar_main_asmd_improvement  0.205327         income
+86  covar_main_asmd_improvement  0.205326         income
 87     covar_main_asmd_adjusted  0.175442     mean(asmd)
 88   covar_main_asmd_unadjusted  0.326799     mean(asmd)
 89  covar_main_asmd_improvement  0.151357     mean(asmd)
 90           adjustment_failure         0           None
 
 [91 rows x 3 columns]
-INFO (2026-12-20 09:53:12,259) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:41:16,675) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -9778,15 +9760,15 @@ Adjustment method used:
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>CLI command with rake method:
-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmp1idha5nt/input.csv --output_file /tmp/tmp1idha5nt/weights_rake.csv --diagnostics_output_file /tmp/tmp1idha5nt/diagnostics_rake.csv --covariate_columns gender,age_group,income --method rake
+/opt/hostedtoolcache/Python/3.12.16/x64/bin/python -m balance.cli --input_file /tmp/tmp64x7wntz/input.csv --output_file /tmp/tmp64x7wntz/weights_rake.csv --diagnostics_output_file /tmp/tmp64x7wntz/diagnostics_rake.csv --covariate_columns gender,age_group,income --method rake
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:14,251) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
-INFO (2026-12-20 09:53:14,251) [__init__/&lt;module&gt; (line 81)]: 
+<pre>INFO (2026-12-23 15:41:18,447) [__init__/&lt;module&gt; (line 76)]: Using balance version 0.24.0
+INFO (2026-12-23 15:41:18,447) [__init__/&lt;module&gt; (line 81)]: 
 balance (Version 0.24.0) loaded:
     📖 Documentation: https://import-balance.org/
     🛠️ Help / Issues: https://github.com/facebookresearch/balance/issues/
@@ -9797,28 +9779,28 @@ balance (Version 0.24.0) loaded:
 
     Tip: You can view this message anytime with balance.help()
 
-INFO (2026-12-20 09:53:14,253) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
-INFO (2026-12-20 09:53:14,253) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
-INFO (2026-12-20 09:53:14,259) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
-INFO (2026-12-20 09:53:14,259) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
-INFO (2026-12-20 09:53:14,266) [cli/process_batch (line 1122)]: balance sample object: 
+INFO (2026-12-23 15:41:18,448) [cli/main (line 1610)]: Running cli.main() using balance version 0.24.0
+INFO (2026-12-23 15:41:18,448) [cli/main (line 1645)]: Attributes used by main() for running adjust: {'transformations': 'default', 'formula': None, 'penalty_factor': None, 'one_hot_encoding': True, 'max_de': 1.5, 'lambda_min': 1e-05, 'lambda_max': 10, 'num_lambdas': 250, 'weight_trimming_mean_ratio': 20.0, 'sample_cls': &lt;class 'balance.sample_class.Sample'&gt;, 'sample_package_name': 'balance', 'sample_package_version': '0.24.0'}
+INFO (2026-12-23 15:41:18,453) [cli/load_and_check_input (line 1396)]: Number of rows in input file: 11000
+INFO (2026-12-23 15:41:18,453) [cli/load_and_check_input (line 1403)]: Number of columns in input file: 7
+INFO (2026-12-23 15:41:18,460) [cli/process_batch (line 1122)]: balance sample object: 
         balance Sample object
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:53:14,275) [cli/process_batch (line 1133)]: balance target object: 
+INFO (2026-12-23 15:41:18,466) [cli/process_batch (line 1133)]: balance target object: 
         balance Sample object
         10000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
         outcome_columns: None
         
-INFO (2026-12-20 09:53:14,281) [adjustment/apply_transformations (line 660)]: Adding the variables: []
-INFO (2026-12-20 09:53:14,281) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:53:14,287) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
-INFO (2026-12-20 09:53:14,318) [rake/rake (line 698)]: Final covariates and levels that will be used in raking: {'age_group': ['18-24', '25-34', '35-44', '45+'], 'gender': ['Female', 'Male', '__NaN__'], 'income': ['(-0.0009997440000000001, 0.44]', '(0.44, 1.664]', '(1.664, 3.472]', '(11.312, 15.139]', '(15.139, 20.567]', '(20.567, 29.504]', '(29.504, 128.536]', '(3.472, 5.663]', '(5.663, 8.211]', '(8.211, 11.312]']}.
-INFO (2026-12-20 09:53:14,329) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
-INFO (2026-12-20 09:53:14,333) [cli/process_batch (line 1164)]: balance adjusted object: 
+INFO (2026-12-23 15:41:18,470) [adjustment/apply_transformations (line 660)]: Adding the variables: []
+INFO (2026-12-23 15:41:18,470) [adjustment/apply_transformations (line 661)]: Transforming the variables: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:41:18,474) [adjustment/apply_transformations (line 697)]: Final variables in output: ['gender', 'age_group', 'income']
+INFO (2026-12-23 15:41:18,497) [rake/rake (line 698)]: Final covariates and levels that will be used in raking: {'age_group': ['18-24', '25-34', '35-44', '45+'], 'gender': ['Female', 'Male', '__NaN__'], 'income': ['(-0.0009997440000000001, 0.44]', '(0.44, 1.664]', '(1.664, 3.472]', '(11.312, 15.139]', '(15.139, 20.567]', '(20.567, 29.504]', '(29.504, 128.536]', '(3.472, 5.663]', '(5.663, 8.211]', '(8.211, 11.312]']}.
+INFO (2026-12-23 15:41:18,506) [cli/process_batch (line 1163)]: Succeeded with adjusting sample to target
+INFO (2026-12-23 15:41:18,508) [cli/process_batch (line 1164)]: balance adjusted object: 
         Adjusted balance Sample object with target set using rake
         1000 observations x 3 variables: gender,age_group,income
         id_column: id, weight_column: weight,
@@ -9839,17 +9821,17 @@ INFO (2026-12-20 09:53:14,333) [cli/process_batch (line 1164)]: balance adjusted
 	        
             3 common variables: gender,age_group,income
             
-INFO (2026-12-20 09:53:14,333) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
-INFO (2026-12-20 09:53:14,333) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
-INFO (2026-12-20 09:53:14,333) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
+INFO (2026-12-23 15:41:18,508) [cli/process_batch (line 1166)]: Condition on which rows to keep for diagnostics: None 
+INFO (2026-12-23 15:41:18,508) [cli/process_batch (line 1170)]: Names of columns to keep for diagnostics: None 
+INFO (2026-12-23 15:41:18,508) [balance_frame/diagnostics (line 4198)]: Starting computation of diagnostics of the fitting
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>INFO (2026-12-20 09:53:14,544) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
-INFO (2026-12-20 09:53:14,545) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
+<pre>INFO (2026-12-23 15:41:18,659) [balance_frame/diagnostics (line 4225)]: Done computing diagnostics
+INFO (2026-12-23 15:41:18,660) [cli/process_batch (line 1181)]: balance diagnostics object:                          metric           val            var
 0                          size   1000.000000     sample_obs
 1                          size      3.000000  sample_covars
 2                          size  10000.000000     target_obs
@@ -9863,7 +9845,7 @@ INFO (2026-12-20 09:53:14,545) [cli/process_batch (line 1181)]: balance diagnost
 68           adjustment_failure      0.000000           None
 
 [69 rows x 3 columns]
-INFO (2026-12-20 09:53:14,546) [cli/main (line 1729)]: Done fitting the model, writing output
+INFO (2026-12-23 15:41:18,661) [cli/main (line 1729)]: Done fitting the model, writing output
 </pre>
 </div>
 </div>
@@ -9960,7 +9942,7 @@ isoduration                 NA
 jinja2                      3.1.6
 joblib                      1.6.0
 json5                       0.17.3
-jsonpointer                 3.12
+jsonpointer                 3.13
 jsonschema                  4.26.0
 jsonschema_specifications   NA
 jupyter_events              0.12.1
@@ -9986,7 +9968,7 @@ pydevd                      3.5.0
 pydevd_file_utils           NA
 pydevd_plugins              NA
 pydevd_tracing              NA
-pygments                    2.21.0
+pygments                    2.21.1
 pyparsing                   3.3.4
 pythonjsonlogger            NA
 referencing                 NA
@@ -10023,7 +10005,7 @@ notebook            7.7.0
 Python 3.12.16 (main, Oct 26 2026, 02:48:44) [GCC 15.2.0]
 Linux-7.0.0-1024-azure-x86_64-with-glibc2.43
 -----
-Session information updated at 2026-12-20 09:53
+Session information updated at 2026-12-23 15:41
 </pre>
 </div>
 </div>
