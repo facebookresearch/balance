@@ -692,9 +692,7 @@ class MixedOutcomeLearnersTest(unittest.TestCase):
             early_stopping=False,
             random_state=0,
         )
-        clf = LogisticRegression(
-            solver="liblinear", C=1.0, max_iter=100, random_state=0
-        )
+        clf = LogisticRegression(max_iter=100, random_state=0)
         return (
             {"_continuous": reg, "_discrete": clf}
             if by_type

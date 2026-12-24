@@ -113,7 +113,9 @@ def _prepare_weighted_stat_args(
     return pd.DataFrame(v), pd.Series(w)
 
 
-_Moment = Literal["mean", "variance", "standard_deviation", "variance_of_mean"]
+_Moment = Literal[
+    "mean", "variance", "standard_deviation", "variance_of_mean", "standard_error"
+]
 
 
 def _exact_fraction(
@@ -151,7 +153,7 @@ def _exact_weighted_moment(
             )
             / correction
         )
-    elif moment == "variance_of_mean":
+    elif moment in ("variance_of_mean", "standard_error"):
         result = (
             sum(
                 ((w * (x - mean)) ** 2 for x, w in zip(exact_values, exact_weights)),
@@ -161,7 +163,7 @@ def _exact_weighted_moment(
         )
     else:
         result = mean
-    if moment == "standard_deviation" and result > 0:
+    if moment in ("standard_deviation", "standard_error") and result > 0:
         # Bring the variance into floating-point range before taking its root.
         exponent = (
             int(result.numerator).bit_length() - int(result.denominator).bit_length()
@@ -208,12 +210,14 @@ def _weighted_moment(
     """Compute a weighted moment using the positive observed mass of each column."""
     arithmetic_weights = _promote_weights_for_arithmetic(weights)
     arithmetic_values = _promote_values_for_arithmetic(values)
+    mean_uncertainty = moment in ("variance_of_mean", "standard_error")
     with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
         observed_weights = values.notna().multiply(arithmetic_weights, axis="index")
         totals = observed_weights.sum()
-        means = (
-            arithmetic_values.multiply(arithmetic_weights, axis="index").sum() / totals
-        )
+        weighted_values = arithmetic_values.multiply(arithmetic_weights, axis="index")
+        weighted_sums = weighted_values.sum()
+        means = weighted_sums / totals
+        squares_sum = None
         if moment == "variance" or moment == "standard_deviation":
             correction = totals**2 - observed_weights.pow(2).sum()
             weighted_squares = (
@@ -221,16 +225,19 @@ def _weighted_moment(
                 .pow(2)
                 .multiply(arithmetic_weights, axis="index")
             )
-            result = (totals / correction) * weighted_squares.sum()
-            if moment == "standard_deviation":
-                result = np.sqrt(result)
-        elif moment == "variance_of_mean":
+            squares_sum = weighted_squares.sum()
+            result = (totals / correction) * squares_sum
+        elif mean_uncertainty:
             weighted_residuals = (arithmetic_values - means).multiply(
                 arithmetic_weights, axis="index"
             )
-            result = weighted_residuals.pow(2).sum() / totals**2
+            squares_sum = weighted_residuals.pow(2).sum()
+            result = squares_sum / totals**2
         else:
             result = means
+        unrooted = result
+        if moment in ("standard_deviation", "standard_error"):
+            result = np.sqrt(result)
 
     # The vectorized formula works at ordinary scales. Recompute real columns
     # when powers can overflow or underflow, or subtracting squared weight
@@ -256,9 +263,10 @@ def _weighted_moment(
     ]
     # Total weight over the weight outside the largest one: precision is lost
     # when one weight dominates a column, not when weights merely vary widely.
+    observed_maxima = observed_weights.max()
     with np.errstate(divide="ignore", invalid="ignore"):
         dominance = (
-            (totals / (totals - observed_weights.max()))
+            (totals / (totals - observed_maxima))
             .iloc[real_positions]
             .to_numpy(dtype=float, na_value=np.nan)
         )
@@ -285,13 +293,12 @@ def _weighted_moment(
             spread = maximum - minimum
             # The heaviest residual of the variance of the mean shrinks with the
             # dominance, so its centering error grows with it.
-            centering = (
-                magnitude * dominance if moment == "variance_of_mean" else magnitude
-            )
+            centering = magnitude * dominance if mean_uncertainty else magnitude
         # Converting integers above 2**53 to floats can merge distinct values,
-        # so take their spread before the conversion.
+        # so take their spread without a mixed-dtype DataFrame reduction.
         for i in np.flatnonzero(is_integer & (magnitude >= 2.0**53)):
-            spread[i] = float(int(column_maximum.iloc[i]) - int(column_minimum.iloc[i]))
+            column = real_values.iloc[:, i]
+            spread[i] = float(int(column.max()) - int(column.min()))
         narrow = (spread > 0) & (spread <= np.ldexp(centering, -24))
         # Floats keep about 16 significant digits of every value, including
         # large integers such as nanosecond timestamps, so the exact path is
@@ -302,14 +309,34 @@ def _weighted_moment(
             | ((magnitude > 0) & (magnitude <= 2.0**-256))
             | (dominance >= 2.0**24)
         )
+        observed_scale = observed_maxima.iloc[real_positions].to_numpy(
+            dtype=float, na_value=np.nan
+        )
+        affected |= (observed_scale > 0) & (observed_scale <= 2.0**-256)
         if moment == "mean":
             # Merged large integers can move a float mean by a unit in the last
             # place, so recompute close-together large integers exactly.
             affected |= is_integer & (magnitude >= 2.0**53) & narrow
+            # Opposite-signed products can cancel enough to lose contributions
+            # that matter to the mean even at ordinary scales.
+            mixed_signs = np.flatnonzero(~affected & (minimum < 0) & (maximum > 0))
+            if mixed_signs.size:
+                positions = [real_positions[i] for i in mixed_signs]
+                sum_magnitudes = weighted_sums.iloc[positions].abs()
+                absolute_sums = weighted_values.iloc[:, positions].abs().sum()
+                cancellation = sum_magnitudes <= absolute_sums * 2.0**-24
+                affected[mixed_signs] = cancellation.fillna(False).to_numpy(dtype=bool)
         else:
             estimates = result.iloc[real_positions]
             zero_estimates = estimates.eq(0).fillna(False).to_numpy(dtype=bool)
-            affected |= narrow | ((spread > 0) & zero_estimates)
+            # A subnormal variance has already lost precision before a square
+            # root, even when the standard deviation or error is representable.
+            near_underflow = unrooted.iloc[real_positions].abs().lt(2.0**-1000)
+            if squares_sum is not None:
+                near_underflow |= squares_sum.iloc[real_positions].abs().lt(2.0**-1000)
+            affected |= narrow | (
+                (spread > 0) & near_underflow.fillna(False).to_numpy(dtype=bool)
+            )
             affected |= (spread == 0) & ~zero_estimates & estimates.notna().to_numpy()
         affected_positions = [
             position
@@ -447,10 +474,8 @@ def ci_of_weighted_mean(
     """
     Computes the confidence interval of the weighted mean of a list of values and their corresponding weights.
 
-    Missing values and missing weights are omitted per column by both
-    weighted_mean and var_of_weighted_mean, so the center and uncertainty use
-    the same observed rows. A column without observed positive weight returns
-    a pair of NaNs.
+    The center and standard error omit missing values and missing weights for
+    each column. A column without observed positive weight returns a pair of NaNs.
 
     If no weights are supplied, it assumes that all values have equal weights of 1.0.
 
@@ -503,25 +528,22 @@ def ci_of_weighted_mean(
                 # {'a': (1.738, 4.262), 'b': (1.0, 1.0)}
     """
     v, w = _prepare_weighted_stat_args(v, w, inf_rm)
-    weighed_mean_of_v = weighted_mean(v, w, inf_rm)
-    var_weighed_mean_of_v = var_of_weighted_mean(v, w, inf_rm)
-    z_value = norm.ppf((1 + conf_level) / 2)
-
-    # After _prepare_weighted_stat_args, v is always a DataFrame
-    ci_index = v.columns
-
-    ci = pd.Series(
-        [
-            (
-                weighed_mean_of_v.iloc[i]
-                - z_value * np.sqrt(var_weighed_mean_of_v.iloc[i]),
-                weighed_mean_of_v.iloc[i]
-                + z_value * np.sqrt(var_weighed_mean_of_v.iloc[i]),
-            )
-            for i in range(len(weighed_mean_of_v))
-        ],
-        index=ci_index,
-    )
+    means = _weighted_moment(v, w, "mean")
+    standard_errors = _weighted_moment(v, w, "standard_error")
+    z_value = float(norm.ppf((1 + conf_level) / 2))
+    with np.errstate(over="ignore", invalid="ignore"):
+        margins = z_value * standard_errors
+        lower, upper = means - margins, means + margins
+        overflowed = margins.abs().eq(np.inf) & standard_errors.abs().lt(np.inf)
+        if math.isfinite(z_value) and overflowed.any():
+            # A margin can overflow even when subtracting it from the mean
+            # can give a finite endpoint. Scale the intermediate terms first.
+            exponent = math.frexp(abs(z_value))[1]
+            centers = np.ldexp(means.loc[overflowed], -exponent)
+            radii = math.ldexp(z_value, -exponent) * standard_errors.loc[overflowed]
+            lower.loc[overflowed] = np.ldexp(centers - radii, exponent)
+            upper.loc[overflowed] = np.ldexp(centers + radii, exponent)
+    ci = pd.Series(list(zip(lower.array, upper.array)), index=v.columns)
 
     if round_ndigits is not None:
         # Apply a lambda function to round a pd.Series of tuples to x decimal places

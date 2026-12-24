@@ -8,7 +8,12 @@
 
 from __future__ import annotations
 
+import os
+
 import matplotlib
+
+# Use the current Jupyter path convention with older jupyter_core versions.
+os.environ.setdefault("JUPYTER_PLATFORM_DIRS", "1")
 
 # Force a non-interactive backend so tests do not require a Tk installation.
 matplotlib.use("Agg", force=True)
