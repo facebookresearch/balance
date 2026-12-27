@@ -25,12 +25,29 @@ from __future__ import annotations
 import unittest
 import warnings
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any, Iterator
 from unittest import mock
+from unittest.mock import patch
 
 import balance
 import numpy as np
 import pandas as pd
+from balance.interop import conventions
+from balance.interop._common import (
+    active_weight_column,
+    attach_balance_provenance,
+    drop_history_columns,
+    drop_nan_weight_rows,
+    validate_nonzero_weights,
+    validate_row_count,
+)
+from balance.interop.diff_diff import (
+    _max_per_covariate_asmd_post,
+    _resolve_design_columns,
+    _scalar_from_diag,
+)
+from balance.sample_class import Sample
 
 try:
     import diff_diff as _dd  # noqa: F401
@@ -129,7 +146,6 @@ class ActiveWeightColumnTest(unittest.TestCase):
 
     def test_returns_weight_column_name_when_set(self) -> None:
         """T1 — adapter forwards the column NAME, not the Series."""
-        from balance.interop._common import active_weight_column
 
         s = _make_sample()
         with warnings.catch_warnings():
@@ -138,7 +154,6 @@ class ActiveWeightColumnTest(unittest.TestCase):
 
     def test_raises_when_no_weight_column(self) -> None:
         """T2 — ``Sample`` without an active weight raises ``ValueError``."""
-        from balance.interop._common import active_weight_column
 
         df: pd.DataFrame = _toy_balanced_panel().drop(columns=["w"])
         s = balance.Sample.from_frame(df, id_column="id", outcome_columns=["y"])
@@ -154,7 +169,6 @@ class DropHistoryColumnsTest(unittest.TestCase):
 
     def test_drops_pre_adjust_and_adjusted_n(self) -> None:
         """T4 — ``weight_pre_adjust`` and ``weight_adjusted_*`` are stripped."""
-        from balance.interop._common import drop_history_columns
 
         df: pd.DataFrame = _toy_balanced_panel()
         df["weight_pre_adjust"] = 1.0
@@ -169,7 +183,6 @@ class DropHistoryColumnsTest(unittest.TestCase):
 
     def test_drops_weight_trimmed_columns(self) -> None:
         """T4 (extension) — ``weight_trimmed_*`` is also stripped."""
-        from balance.interop._common import drop_history_columns
 
         df: pd.DataFrame = _toy_balanced_panel()
         df["weight_trimmed_1"] = 1.0
@@ -177,7 +190,6 @@ class DropHistoryColumnsTest(unittest.TestCase):
         self.assertNotIn("weight_trimmed_1", cleaned.columns)
 
     def test_preserves_columns_named_for_analysis(self) -> None:
-        from balance.interop._common import drop_history_columns
 
         frame = pd.DataFrame({"weight_adjusted_1": [2.0], "weight_trimmed_1": [3.0]})
 
@@ -188,7 +200,6 @@ class DropHistoryColumnsTest(unittest.TestCase):
 
     def test_no_history_columns_passthrough(self) -> None:
         """T4 (extension) — frames with no bookkeeping cols pass through."""
-        from balance.interop._common import drop_history_columns
 
         df: pd.DataFrame = _toy_balanced_panel()
         cleaned: pd.DataFrame = drop_history_columns(df)
@@ -201,14 +212,12 @@ class ConventionsTest(unittest.TestCase):
     def test_weight_column_constant(self) -> None:
         """Default weight column is ``"weight"`` (matches balance's
         post-``adjust()`` active column name)."""
-        from balance.interop import conventions
 
         self.assertEqual("weight", conventions.WEIGHT_COLUMN)
 
     def test_default_design_columns_includes_weights(self) -> None:
         """``DEFAULT_DESIGN_COLUMNS`` exposes a ``"weights"`` key whose
         value is the canonical ``WEIGHT_COLUMN`` constant."""
-        from balance.interop import conventions
 
         self.assertEqual(
             conventions.WEIGHT_COLUMN,
@@ -218,7 +227,6 @@ class ConventionsTest(unittest.TestCase):
     def test_weight_type_default_is_pweight(self) -> None:
         """``WEIGHT_TYPE_DEFAULT`` is ``"pweight"`` — required for the
         full diff-diff estimator family."""
-        from balance.interop import conventions
 
         self.assertEqual("pweight", conventions.WEIGHT_TYPE_DEFAULT)
 
@@ -228,7 +236,6 @@ class AttachBalanceProvenanceTest(unittest.TestCase):
 
     def test_attaches_to_plain_object(self) -> None:
         """T15 — provenance attribute lands on a vanilla object."""
-        from balance.interop._common import attach_balance_provenance
 
         class _Stub:
             pass
@@ -246,7 +253,6 @@ class AttachBalanceProvenanceTest(unittest.TestCase):
 
     def test_idempotent_on_second_call(self) -> None:
         """T15 — second call does NOT clobber the original lineage."""
-        from balance.interop._common import attach_balance_provenance
 
         class _Stub:
             pass
@@ -264,7 +270,6 @@ class ValidateRowCountTest(unittest.TestCase):
 
     def test_passes_when_counts_match(self) -> None:
         """T17 — equal counts: silent return (None)."""
-        from balance.interop._common import validate_row_count
 
         s = _make_sample()
         # The function is documented to return ``None`` on a successful match
@@ -274,7 +279,6 @@ class ValidateRowCountTest(unittest.TestCase):
 
     def test_raises_when_counts_differ(self) -> None:
         """T17 — mismatched counts surface a ``ValueError`` with ctx."""
-        from balance.interop._common import validate_row_count
 
         s = _make_sample()
         with self.assertRaises(ValueError) as cm:
@@ -502,7 +506,6 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
 
     def test_passes_with_some_positive(self) -> None:
         """T-NEW — vector with at least one positive weight passes silently."""
-        from balance.interop._common import validate_nonzero_weights
 
         df: pd.DataFrame = pd.DataFrame({"w": [0.0, 0.0, 0.5, 1.5]})
         # No exception, no return value -- mirrors validate_row_count contract.
@@ -510,7 +513,6 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
 
     def test_raises_on_all_zero(self) -> None:
         """T-NEW — all-zero weights raise with an actionable message."""
-        from balance.interop._common import validate_nonzero_weights
 
         df: pd.DataFrame = pd.DataFrame({"w": [0.0, 0.0, 0.0]})
         with self.assertRaises(ValueError) as cm:
@@ -521,7 +523,6 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
     def test_raises_on_all_negative(self) -> None:
         """T-NEW — all-negative weights also raise (sum of squares is positive
         but the SurveyDesign still produces a meaningless fit)."""
-        from balance.interop._common import validate_nonzero_weights
 
         df: pd.DataFrame = pd.DataFrame({"w": [-1.0, -2.0, -0.5]})
         with self.assertRaises(ValueError):
@@ -536,7 +537,6 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
         a residual / centred / mean-deviation vector — not a design
         weight), so we now reject as soon as we see any negative entry
         before checking the positive-entry condition."""
-        from balance.interop._common import validate_nonzero_weights
 
         df: pd.DataFrame = pd.DataFrame({"w": [-1.0, 2.0]})
         with self.assertRaises(ValueError) as cm:
@@ -546,7 +546,6 @@ class ValidateNonzeroWeightsTest(unittest.TestCase):
     def test_raises_on_missing_column(self) -> None:
         """T-NEW — missing weight column fails fast with the same wording as
         ``drop_nan_weight_rows``."""
-        from balance.interop._common import validate_nonzero_weights
 
         df: pd.DataFrame = pd.DataFrame({"x": [1.0, 2.0]})
         with self.assertRaises(ValueError) as cm:
@@ -1218,7 +1217,6 @@ class ImportGuardTest(unittest.TestCase):
 
 class CommonAndSampleCoverageTest(unittest.TestCase):
     def test_sample_new_blocks_direct_call(self) -> None:
-        from balance.sample_class import Sample
 
         with self.assertRaises((NotImplementedError, TypeError)) as cm:
             Sample()
@@ -1228,10 +1226,6 @@ class CommonAndSampleCoverageTest(unittest.TestCase):
         )
 
     def test_sample_new_allows_internal_caller_path(self) -> None:
-        from types import SimpleNamespace
-        from unittest.mock import patch
-
-        from balance.sample_class import Sample
 
         stack = [
             SimpleNamespace(function="ignored"),
@@ -1242,7 +1236,6 @@ class CommonAndSampleCoverageTest(unittest.TestCase):
         self.assertIsInstance(obj, Sample)
 
     def test_drop_na_weights_missing_col_and_warn_drop(self) -> None:
-        from balance.interop._common import drop_nan_weight_rows
 
         df = pd.DataFrame({"x": [1, 2], "w": [1.0, np.nan]})
         with self.assertRaisesRegex(ValueError, "not present"):
@@ -1252,13 +1245,11 @@ class CommonAndSampleCoverageTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
 
     def test_validate_nonzero_weights_non_numeric(self) -> None:
-        from balance.interop._common import validate_nonzero_weights
 
         with self.assertRaisesRegex(TypeError, "must be numeric"):
             validate_nonzero_weights(pd.DataFrame({"w": ["a", "b"]}), "w", ctx="ctx")
 
     def test_validate_row_count_nan_weight_path(self) -> None:
-        from balance.interop._common import validate_row_count
 
         s = _make_sample()
         s.set_weights(pd.Series([np.nan] * len(s.df), index=s.df.index))
@@ -1266,7 +1257,6 @@ class CommonAndSampleCoverageTest(unittest.TestCase):
             validate_row_count(s, len(s.df), ctx="ctx")
 
     def test_attach_balance_provenance_fallback_warnings(self) -> None:
-        from balance.interop._common import attach_balance_provenance
 
         s = _make_sample()
 
@@ -1279,7 +1269,6 @@ class CommonAndSampleCoverageTest(unittest.TestCase):
 
 class DiffDiffBranchCoverageTest(unittest.TestCase):
     def test_resolve_design_columns_reject_weight_type_and_non_string(self) -> None:
-        from balance.interop.diff_diff import _resolve_design_columns
 
         s = _make_sample()
         with self.assertRaisesRegex(ValueError, "cannot set 'weight_type'"):
@@ -1288,7 +1277,6 @@ class DiffDiffBranchCoverageTest(unittest.TestCase):
             _resolve_design_columns(s, {"strata": 1})
 
     def test_resolve_design_columns_missing_user_column_repr(self) -> None:
-        from balance.interop.diff_diff import _resolve_design_columns
 
         s = _make_sample()
         with self.assertRaisesRegex(ValueError, "do not exist"):
@@ -1306,7 +1294,6 @@ class DiffDiffBranchCoverageTest(unittest.TestCase):
             bd._IMPORT_ERROR = original
 
     def test_max_asmd_rows(self) -> None:
-        from balance.interop.diff_diff import _max_per_covariate_asmd_post
 
         df = pd.DataFrame(
             {
@@ -1373,7 +1360,6 @@ class DiffDiffBranchCoverageTest(unittest.TestCase):
 
 class CommonCoverageExtra(unittest.TestCase):
     def test_attach_balance_provenance_readonly_dict_warns(self) -> None:
-        from balance.interop._common import attach_balance_provenance
 
         s = _make_sample()
 
@@ -1395,7 +1381,6 @@ class CommonCoverageExtra(unittest.TestCase):
 
 class DiffDiffHelperLineCoverageTest(unittest.TestCase):
     def test_resolve_design_columns_autopopulates_psu_default(self) -> None:
-        from balance.interop.diff_diff import _resolve_design_columns
 
         df = _toy_balanced_panel().copy()
         df["psu"] = 1
@@ -1427,7 +1412,6 @@ class DiffDiffHelperLineCoverageTest(unittest.TestCase):
             )
 
     def test_extract_diag_metric_empty_and_bad_value_paths(self) -> None:
-        from balance.interop.diff_diff import _scalar_from_diag
 
         df_empty = pd.DataFrame({"metric": ["a"], "var": ["x"], "val": [1.0]})
         self.assertIsNone(_scalar_from_diag(df_empty, "a", "missing"))
@@ -1436,7 +1420,6 @@ class DiffDiffHelperLineCoverageTest(unittest.TestCase):
         self.assertIsNone(_scalar_from_diag(df_bad, "a", "x"))
 
     def test_max_per_covariate_asmd_post_mean_only_returns_none(self) -> None:
-        from balance.interop.diff_diff import _max_per_covariate_asmd_post
 
         df = pd.DataFrame(
             {
