@@ -2215,6 +2215,161 @@ class Testrake(
         np.testing.assert_allclose(fitted.sum(axis=0), target_cols, rtol=0, atol=1e-6)
         self.assertGreater(len(iterations), 0)
 
+    def test_run_ipf_numpy_preserves_cells_when_a_scaling_factor_underflows(
+        self,
+    ) -> None:
+        original = np.array([[1e250, 0.0, 1e250], [1.0, 1.0, 0.0]])
+        target_rows = np.array([2e-250, 2.0])
+        target_cols = np.array([1.0, 1.0, 1e-250])
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            fitted, converged, _ = _run_ipf_numpy(
+                original,
+                [target_rows, target_cols],
+                convergence_rate=1e-8,
+                max_iteration=10,
+                rate_tolerance=0.0,
+            )
+
+        self.assertEqual(converged, 1)
+        np.testing.assert_allclose(
+            fitted, [[1e-250, 0.0, 1e-250], [1.0, 1.0, 0.0]], atol=0.0
+        )
+
+    def test_rake_fits_and_replays_when_a_scaling_factor_overflows(self) -> None:
+        covariates = pd.DataFrame({"a": ["x", "y", "y"], "b": ["u", "u", "v"]})
+        sample = SampleFrame.from_frame(
+            covariates.assign(id=["s1", "s2", "s3"], weight=[1e-320, 1.0, 1.0]),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = SampleFrame.from_frame(
+            covariates.assign(id=["t1", "t2", "t3"], weight=1.0),
+            id_column="id",
+            weight_column="weight",
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            fitted = BalanceFrame(sample=sample, target=target).fit(
+                method="rake", transformations=None
+            )
+            predicted = fitted.predict_weights()
+
+        model = _assert_type(fitted.model)
+        self.assertEqual(model["converged"], 1)
+        self.assertEqual(model["m_fit"][0, 1], 0.0)
+        weights = _assert_type(fitted.weight_series)
+        np.testing.assert_allclose(weights.to_numpy(), [1.0, 1.0, 1.0])
+        pd.testing.assert_series_equal(predicted, weights)
+
+    def test_rake_preserves_smallest_subnormal_target_margin(self) -> None:
+        covariates = pd.DataFrame({"a": ["x", "y", "y"], "b": ["u", "u", "v"]})
+        tiny = np.nextafter(0.0, 1.0)
+        result = rake(
+            covariates,
+            pd.Series([1.0, 1.0, 1.0]),
+            covariates,
+            pd.Series([tiny, 1.0, 1.0]),
+            transformations=None,
+        )
+
+        self.assertEqual(result["model"]["converged"], 1)
+        np.testing.assert_allclose(result["weight"], [tiny, 1.0, 1.0], atol=0.0)
+
+    def test_rake_preserves_margins_too_small_for_the_sample_scale(self) -> None:
+        covariates = pd.DataFrame({"a": ["x", "y", "y"], "b": ["u", "u", "v"]})
+        sample = SampleFrame.from_frame(
+            covariates.assign(id=["s1", "s2", "s3"], weight=1e-250),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = SampleFrame.from_frame(
+            covariates.assign(id=["t1", "t2", "t3"], weight=[1e-200, 1.0, 1.0]),
+            id_column="id",
+            weight_column="weight",
+        )
+
+        fitted = BalanceFrame(sample=sample, target=target).fit(
+            method="rake", transformations=None
+        )
+
+        self.assertEqual(_assert_type(fitted.model)["converged"], 1)
+        weights = _assert_type(fitted.weight_series)
+        np.testing.assert_allclose(weights.to_numpy(), [1e-200, 1.0, 1.0], atol=0.0)
+        pd.testing.assert_series_equal(fitted.predict_weights(), weights)
+
+    def test_rake_fit_and_replay_scale_subnormal_design_weights_before_rounding(
+        self,
+    ) -> None:
+        covariates = pd.DataFrame({"a": ["x", "x", "y"], "b": ["u", "u", "v"]})
+        tiny = np.nextafter(0.0, 1.0)
+        sample = SampleFrame.from_frame(
+            covariates.assign(id=["s1", "s2", "s3"], weight=[tiny, 1.0, 1.0]),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = SampleFrame.from_frame(
+            covariates.assign(id=["t1", "t2", "t3"], weight=[1e99, 1e99, 8e99]),
+            id_column="id",
+            weight_column="weight",
+        )
+
+        fitted = BalanceFrame(sample=sample, target=target).fit(
+            method="rake", transformations=None
+        )
+        expected = [tiny * 2e99, 2e99, 8e99]
+        np.testing.assert_allclose(_assert_type(fitted.weight_series), expected, atol=0)
+        np.testing.assert_allclose(fitted.predict_weights(), expected, atol=0)
+
+    def test_rake_transfer_rescales_when_raw_weights_would_overflow(self) -> None:
+        covariates = pd.DataFrame({"a": ["x", "y", "y"], "b": ["u", "u", "v"]})
+        sample = SampleFrame.from_frame(
+            covariates.assign(id=["s1", "s2", "s3"], weight=1e-250),
+            id_column="id",
+            weight_column="weight",
+        )
+        target = SampleFrame.from_frame(
+            covariates.assign(id=["t1", "t2", "t3"], weight=[1e-200, 1e200, 1e200]),
+            id_column="id",
+            weight_column="weight",
+        )
+        receiver = SampleFrame.from_frame(
+            covariates.assign(id=["h1", "h2", "h3"], weight=1.0),
+            id_column="id",
+            weight_column="weight",
+        )
+        fitted = BalanceFrame(sample=sample, target=target).fit(
+            method="rake", transformations=None
+        )
+        holdout = BalanceFrame(sample=receiver, target=target)
+
+        with warnings.catch_warnings(), self.assertLogs("balance", level="WARNING"):
+            warnings.simplefilter("error", RuntimeWarning)
+            predicted = fitted.predict_weights(data=holdout)
+
+        np.testing.assert_allclose(
+            predicted.to_numpy(), [1e-200, 1e200, 1e200], atol=0.0
+        )
+
+    def test_run_ipf_numpy_reports_out_of_range_relative_error(self) -> None:
+        tiny = np.nextafter(0.0, 1.0)
+        initial = np.eye(2)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            fitted, converged, iterations = _run_ipf_numpy(
+                initial,
+                [np.array([tiny, 1.0]), np.array([1.0, tiny])],
+                convergence_rate=1e-8,
+                max_iteration=10,
+                rate_tolerance=0.0,
+            )
+
+        self.assertEqual(converged, 0)
+        self.assertEqual(iterations["conv"].iloc[-1], np.inf)
+        np.testing.assert_array_equal(fitted, [[1.0, 0.0], [0.0, tiny]])
+
     def test_run_ipf_numpy_handles_zero_targets(self) -> None:
         """Ensure zero-valued margins do not introduce NaNs or divergence."""
 

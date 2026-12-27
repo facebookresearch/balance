@@ -815,7 +815,7 @@ class BalanceFrame:
         row_model = result.get("model")
         if (
             isinstance(row_model, dict)
-            and row_model.get("method") in ("rake", "poststratify")
+            and row_model.get("method") in ("ipw", "cbps", "rake", "poststratify")
             and row_model.get("sample_rows_kept") is not None
         ):
             adjusted_weights = _restore_weights_at_retained_rows(
@@ -824,10 +824,18 @@ class BalanceFrame:
                 row_model["sample_rows_kept"],
             )
 
-        # Add the new adjusted weights as weight_adjusted_N
+        # Preserve the same label alignment in the history and active columns.
+        history_weights = adjusted_weights
+        responder_index = new_responders._df.index
+        if (
+            isinstance(adjusted_weights, pd.Series)
+            and len(adjusted_weights) == len(responder_index)
+            and not adjusted_weights.index.equals(responder_index)
+        ):
+            history_weights = adjusted_weights.reindex(responder_index)
         new_responders.add_weight_column(
             adj_col_name,
-            adjusted_weights,
+            history_weights,
             metadata={
                 "method": method_name,
                 "adjusted": True,
@@ -1102,7 +1110,7 @@ class BalanceFrame:
 
         .. code-block:: python
 
-            fitted = train_bf.fit(method="ipw")
+            fitted = train_bf.fit(method="ipw", transformations=None)
             scored = holdout_bf.set_fitted_model(fitted, inplace=False)
             holdout_weights = scored.predict_weights()
 
@@ -1263,11 +1271,16 @@ class BalanceFrame:
         returned object is fully adjusted (``is_adjusted`` is True,
         ``model`` is set, ``summary()`` works with 3-way comparison).
 
+        Fits with data-dependent transformations can be applied to a frame
+        whose raw sample and target covariates match the fitted frame.
+        For different covariates, fit with deterministic transformations or
+        ``transformations=None``.
+
         **Workflow (inplace=False — returns new adjusted object):**
 
         .. code-block:: python
 
-            fitted = train_bf.fit(method="ipw")
+            fitted = train_bf.fit(method="ipw", transformations=None)
             scored = holdout_bf.set_fitted_model(fitted, inplace=False)
             scored.summary()  # full diagnostics on holdout
 
@@ -1296,8 +1309,9 @@ class BalanceFrame:
 
         Raises:
             ValueError: If ``fitted`` has no stored model, if the model method
-                is not yet supported, or if covariate column names differ
-                between ``self`` and ``fitted``.
+                is unsupported, if covariate column names differ between
+                ``self`` and ``fitted``, or if the fitted transformations
+                depend on data and the raw covariates differ.
 
         Examples:
             >>> import pandas as pd
@@ -1312,7 +1326,7 @@ class BalanceFrame:
             ...     pd.DataFrame({"id": [7, 8], "x": [0.3, 0.7], "weight": [1.0, 1.0]}))
             >>> train_bf = BalanceFrame(sample=train_resp, target=train_tgt)
             >>> holdout_bf = BalanceFrame(sample=holdout_resp, target=holdout_tgt)
-            >>> fitted = train_bf.fit(method="ipw")
+            >>> fitted = train_bf.fit(method="ipw", transformations=None)
             >>> scored = holdout_bf.set_fitted_model(fitted, inplace=False)
             >>> scored.is_adjusted
             True
@@ -1355,7 +1369,7 @@ class BalanceFrame:
 
         # --- Compute holdout weights ---
         sample_matrix, target_matrix, sample_rows, target_rows = (
-            self._compute_ipw_matrices(model, source=self)
+            fitted._compute_ipw_matrices(model, source=self)
         )
         fit_model = _assert_type(model.get("fit"))
         prob = self._compact_ipw_probabilities(fit_model, sample_matrix)
@@ -1427,26 +1441,35 @@ class BalanceFrame:
             ("sample", sample_matrix, sample_rows, sample_index),
             ("target", target_matrix, target_rows, target_index),
         ):
+            matrix_key = f"model_matrix_{side}"
+            probability_key = f"{side}_probability"
+            link_key = f"{side}_link"
             if not persist_replay:
                 # Different holdout rows can reuse the training index labels.
                 # Replace any fit-time artifacts that would appear fresh for them.
                 stored_index = pd.Index(model.get(f"{side}_index", input_index))
-                if any(
+                if all(
                     self._is_artifact_stale(model.get(key), stored_index, input_index)
-                    for key in (f"model_matrix_{side}", f"{side}_probability")
+                    for key in (matrix_key, probability_key, link_key)
                 ):
                     continue
-            probability = (
-                prob
-                if side == "sample"
-                else self._compact_ipw_probabilities(fit_model, matrix)
-            )
-            scoring_model[f"model_matrix_{side}"] = matrix
+            if persist_replay or model.get(matrix_key) is not None:
+                scoring_model[matrix_key] = matrix
+            keep_probability = persist_replay or model.get(probability_key) is not None
+            keep_link = persist_replay or model.get(link_key) is not None
+            if keep_probability or keep_link:
+                probability = (
+                    prob
+                    if side == "sample"
+                    else self._compact_ipw_probabilities(fit_model, matrix)
+                )
+                if keep_probability:
+                    scoring_model[probability_key] = probability
+                if keep_link:
+                    scoring_model[link_key] = link_transform(probability)
             scoring_model[f"{side}_rows"] = rows
             scoring_model[f"{side}_input_index"] = input_index.copy()
             scoring_model[f"{side}_index"] = input_index.take(rows)
-            scoring_model[f"{side}_probability"] = probability
-            scoring_model[f"{side}_link"] = link_transform(probability)
 
         if inplace:
             bf = self
@@ -2247,13 +2270,12 @@ class BalanceFrame:
         self,
         model: dict[str, Any],
         side: Literal["sample", "target"],
+        artifact_key: str,
     ) -> None:
-        """Recompute and cache IPW matrices + predictions for one side if stale.
+        """Ensure the requested IPW matrix, probability, or link is current.
 
-        Checks whether the stored matrix and predictions for the given side
-        match the current data index. If stale, recomputes both matrices
-        (sample + target — required for correct one-hot encoding) and
-        predictions, then caches the results in the model dict.
+        If stale, recompute and cache both matrices and their predictions.
+        A fresh artifact can be used even if an optional companion was omitted.
         """
         if side == "sample":
             current_idx = self._sf_sample.df.index
@@ -2269,17 +2291,9 @@ class BalanceFrame:
         expected_idx = (
             current_idx.take(rows) if dropped_rows and matching_input else current_idx
         )
-        matrix = model.get(f"model_matrix_{side}")
-        probability = model.get(f"{side}_probability")
-
-        matrix_stale = not matching_input or self._is_artifact_stale(
-            matrix, stored_idx, expected_idx
-        )
-        prob_stale = not matching_input or self._is_artifact_stale(
-            probability, stored_idx, expected_idx
-        )
-
-        if not matrix_stale and not prob_stale:
+        if matching_input and not self._is_artifact_stale(
+            model.get(artifact_key), stored_idx, expected_idx
+        ):
             return
 
         sample_matrix, target_matrix, sample_rows, target_rows = (
@@ -2447,7 +2461,7 @@ class BalanceFrame:
                     "BalanceFrame.fit(method='ipw') or run ipw(..., "
                     "store_fit_matrices=True) before using design_matrix(on='sample'/'both')."
                 )
-            self._ensure_fresh_ipw_artifacts(model, "sample")
+            self._ensure_fresh_ipw_artifacts(model, "sample", "model_matrix_sample")
             sample_idx = pd.Index(model.get("sample_index", self._sf_sample.df.index))
             sample_df = self._matrix_to_dataframe(
                 model["model_matrix_sample"], sample_idx, columns
@@ -2468,7 +2482,7 @@ class BalanceFrame:
                     "BalanceFrame.fit(method='ipw') or run ipw(..., "
                     "store_fit_matrices=True) before using design_matrix(on='target'/'both')."
                 )
-            self._ensure_fresh_ipw_artifacts(model, "target")
+            self._ensure_fresh_ipw_artifacts(model, "target", "model_matrix_target")
             current_target_idx = _assert_type(self._sf_target).df.index
             target_idx = pd.Index(model.get("target_index", current_target_idx))
             target_df = self._matrix_to_dataframe(
@@ -2646,7 +2660,7 @@ class BalanceFrame:
                     f"store_fit_metadata=True) before using predict_proba(on='{side}'/'both')."
                 )
 
-            self._ensure_fresh_ipw_artifacts(model, side)  # type: ignore[arg-type]
+            self._ensure_fresh_ipw_artifacts(model, side, stored_key)  # type: ignore[arg-type]
             # Re-read after potential refresh.
             values = model.get(stored_key)
 
@@ -3113,10 +3127,14 @@ class BalanceFrame:
     ) -> tuple[np.ndarray, int, int, np.ndarray, np.ndarray]:
         """Rebuild the CBPS scoring matrix ``U`` from stored fit artifacts."""
         self._validate_transfer_transformations(model, bf, "cbps")
-        sample_covars = bf._sf_sample.covars().df.copy()
-        target_covars = _assert_type(bf._sf_target).covars().df.copy()
+        sample_covars, target_covars = self._select_fitted_input_covariates(
+            bf._sf_sample.covars().df,
+            _assert_type(bf._sf_target).covars().df,
+            model.get("variables_before_transformations"),
+            "CBPS design matrix",
+        )
         sample_covars, target_covars = balance_adjustment.apply_transformations(
-            (sample_covars, target_covars),
+            (sample_covars.copy(), target_covars.copy()),
             transformations=model.get("transformations", "default"),
         )
         sample_covars = sample_covars.loc[:, variables]
@@ -4311,6 +4329,10 @@ class BalanceFrame:
         Returns a deep copy with the requested subset applied to the
         responder, target, and (if adjusted) unadjusted SampleFrames.
         The original BalanceFrame is unchanged (immutable pattern).
+        Stored IPW design matrices and propensity scores retain the fit-time
+        values for the selected rows. With stored design weights,
+        ``predict_weights()`` reconstructs weights for the filtered populations
+        and normalizes them to the retained target weight total.
 
         Args:
             rows_to_keep: A boolean expression string evaluated via
@@ -4374,6 +4396,9 @@ class BalanceFrame:
                             exc,
                         )
 
+        model = new_bf._adjustment_model
+        masks: dict[int, np.ndarray] = {}
+        track_ipw_rows = isinstance(model, dict) and model.get("method") == "ipw"
         filtered_frames: set[int] = set()
         target_link = links.get("target") if links else None
         for frame in (
@@ -4383,8 +4408,33 @@ class BalanceFrame:
             None if isinstance(target_link, BalanceFrame) else target_link,
         ):
             if frame is not None and id(frame) not in filtered_frames:
-                BalanceFrame._filter_sf(frame, rows_to_keep, columns_to_keep)
+                is_scoring_frame = (
+                    frame is new_bf._sf_sample or frame is new_bf._sf_target
+                )
+                BalanceFrame._filter_sf(
+                    frame,
+                    rows_to_keep,
+                    columns_to_keep,
+                    retained_masks=(
+                        masks if track_ipw_rows and is_scoring_frame else None
+                    ),
+                )
                 filtered_frames.add(id(frame))
+
+        if masks and isinstance(model, dict) and self._sf_target is not None:
+            sample_index = self._sf_sample._df.index
+            target_index = self._sf_target._df.index
+            new_bf._subset_ipw_artifacts(
+                model,
+                sample_index,
+                target_index,
+                masks.get(
+                    id(new_bf._sf_sample), np.ones(len(sample_index), dtype=bool)
+                ),
+                masks.get(
+                    id(new_bf._sf_target), np.ones(len(target_index), dtype=bool)
+                ),
+            )
 
         # The stored model's training rows no longer match if responders were removed.
         if (
@@ -4407,10 +4457,102 @@ class BalanceFrame:
         return new_bf
 
     @staticmethod
+    def _subset_ipw_artifacts(
+        model: dict[str, Any],
+        sample_index: pd.Index,
+        target_index: pd.Index,
+        sample_keep: np.ndarray,
+        target_keep: np.ndarray,
+    ) -> None:
+        """Keep cached IPW outputs for the retained rows without refitting bins."""
+        updates: dict[str, Any] = {}
+        artifact_rows: dict[str, np.ndarray] = {}
+        for side, index, keep in (
+            ("sample", sample_index, sample_keep),
+            ("target", target_index, target_keep),
+        ):
+            input_index = pd.Index(model.get(f"{side}_input_index", index))
+            if not input_index.equals(index):
+                continue
+            rows = np.asarray(model.get(f"{side}_rows", np.arange(len(index))))
+            stored_index = pd.Index(model.get(f"{side}_index", index))
+            if (
+                rows.ndim != 1
+                or rows.dtype.kind not in "iu"
+                or np.any((rows < 0) | (rows >= len(index)))
+                or not stored_index.equals(index.take(rows))
+            ):
+                continue
+            artifact_rows[side] = rows
+            if keep.all():
+                continue
+            retained = keep[rows]
+            new_index = index[keep]
+            new_rows = keep.cumsum()[rows[retained]] - 1
+            for key in (f"model_matrix_{side}", f"{side}_probability", f"{side}_link"):
+                artifact = model.get(key)
+                if getattr(artifact, "shape", (0,))[0] != len(rows) or artifact is None:
+                    continue
+                updates[key] = (
+                    artifact.iloc[retained]
+                    if isinstance(artifact, pd.DataFrame)
+                    else artifact[retained]
+                )
+            updates[f"{side}_input_index"] = new_index
+            updates[f"{side}_rows"] = new_rows
+            updates[f"{side}_index"] = new_index.take(new_rows)
+
+        # Weight replay needs the design weights of the retained rows. Preserve
+        # the original training artifacts and record this subset as scoring data.
+        for prefix in ("scoring", "training"):
+            sample_input_index = model.get(f"{prefix}_sample_input_index")
+            target_input_index = model.get(f"{prefix}_target_input_index")
+            sample_rows = model.get(f"{prefix}_sample_rows")
+            sample_weights = model.get(f"{prefix}_sample_weights")
+            target_weights = model.get(f"{prefix}_target_weights")
+            link = model.get(f"{prefix}_sample_link")
+            if not (
+                isinstance(sample_input_index, pd.Index)
+                and sample_input_index.equals(sample_index)
+                and isinstance(target_input_index, pd.Index)
+                and target_input_index.equals(target_index)
+                and isinstance(sample_rows, np.ndarray)
+                and isinstance(sample_weights, pd.Series)
+                and sample_weights.index.equals(sample_index.take(sample_rows))
+                and isinstance(target_weights, pd.Series)
+                and isinstance(link, np.ndarray)
+                and len(link) == len(sample_rows)
+            ):
+                continue
+            target_rows = (
+                np.arange(len(target_index))
+                if target_weights.index.equals(target_index)
+                else artifact_rows.get("target")
+            )
+            if target_rows is None or not target_weights.index.equals(
+                target_index.take(target_rows)
+            ):
+                continue
+            retained_sample = sample_keep[sample_rows]
+            updates.update(
+                scoring_sample_input_index=sample_index[sample_keep],
+                scoring_target_input_index=target_index[target_keep],
+                scoring_sample_rows=sample_keep.cumsum()[sample_rows[retained_sample]]
+                - 1,
+                scoring_sample_weights=sample_weights.iloc[retained_sample],
+                scoring_target_weights=target_weights.iloc[target_keep[target_rows]],
+                scoring_sample_link=link[retained_sample],
+            )
+            break
+        model.update(updates)
+
+    @staticmethod
     def _filter_sf(
         sf: SampleFrame,
         rows_to_keep: str | None,
         columns_to_keep: list[str] | None,
+        *,
+        retained_masks: dict[int, np.ndarray] | None = None,
     ) -> SampleFrame:
         """Apply row and column filtering to a SampleFrame in place.
 
@@ -4423,6 +4565,7 @@ class BalanceFrame:
                 or ``None`` to skip row filtering.
             columns_to_keep: Column names to retain, or ``None`` to skip
                 column filtering. ID and weight columns are always retained.
+            retained_masks: Optional map to record row masks by frame identity.
 
         Returns:
             SampleFrame: The same *sf* instance, mutated.
@@ -4443,6 +4586,8 @@ class BalanceFrame:
                 mask = df.eval(rows_to_keep)
                 logger.info(f"(rows_filtered/total_rows) = ({mask.sum()}/{len(mask)})")
                 df = df[mask]
+                if retained_masks is not None and len(df) != len(mask):
+                    retained_masks[id(sf)] = mask.to_numpy(dtype=bool, na_value=False)
             except pd.errors.UndefinedVariableError:
                 logger.warning(f"couldn't filter SampleFrame using {rows_to_keep}")
 

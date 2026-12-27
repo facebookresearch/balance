@@ -16,8 +16,10 @@ const katex = require('rehype-katex');
 (module.exports = {
   title: 'balance',
   tagline: 'A python package for balancing biased data samples',
-  // TODO[scubasteve]: Migrate to final URL once set up
-  url: 'https://internalfb.com',
+  url: fbContent({
+    internal: 'https://internalfb.com',
+    external: 'https://import-balance.org',
+  }),
   baseUrl: '/',
   onBrokenLinks: 'throw',
   onBrokenMarkdownLinks: 'throw',

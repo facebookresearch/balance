@@ -13,9 +13,11 @@ import numpy as np
 import pandas as pd
 from balance.stats_and_plots import weighted_stats
 from balance.stats_and_plots.weighted_stats import (
+    ci_of_weighted_mean,
     relative_frequency_table,
     var_of_weighted_mean,
     weighted_mean,
+    weighted_sd,
     weighted_var,
 )
 from balance.stats_and_plots.weights_stats import design_effect, kish_deff_stats
@@ -105,6 +107,17 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
                     var_of_weighted_mean(values, weights), [392 / 81] * 2
                 )
 
+    def test_moment_weight_scale_uses_each_columns_observed_values(self) -> None:
+        values = pd.DataFrame(
+            {"partial": [1.0, 2.0, np.nan], "complete": [1.0, 2.0, 3.0]}
+        )
+        weights = [1e-200, 2e-200, 1.0]
+
+        self.assertAlmostEqual(weighted_mean(values, weights)["partial"], 5 / 3)
+        self.assertAlmostEqual(weighted_var(values, weights)["partial"], 0.5)
+        self.assertAlmostEqual(weighted_sd(values, weights)["partial"], np.sqrt(0.5))
+        self.assertAlmostEqual(var_of_weighted_mean(values, weights)["partial"], 8 / 81)
+
     def test_nearly_concentrated_weights_preserve_reliability_correction(self) -> None:
         for weights in ([1, 10**16], [1e-200, 1e200]):
             with self.subTest(weights=weights):
@@ -131,11 +144,32 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
         self.assertEqual(weighted_var(values).tolist(), [0.5, 0.5])
         self.assertEqual(var_of_weighted_mean(values).tolist(), [0.125, 0.125])
 
+    def test_large_integer_variance_survives_mixed_float_columns(self) -> None:
+        for dtype, offset in (
+            ("int64", 2**53),
+            ("Int64", 2**53),
+            ("uint64", 2**63),
+            ("UInt64", 2**63),
+        ):
+            with self.subTest(dtype=dtype):
+                values = pd.DataFrame(
+                    {
+                        "integer": pd.Series([offset, offset + 1], dtype=dtype),
+                        "float": [1.0, 2.0],
+                    }
+                )
+                self.assertEqual(weighted_var(values).tolist(), [0.5, 0.5])
+                self.assertEqual(var_of_weighted_mean(values).tolist(), [0.125, 0.125])
+
     def test_finite_mean_survives_value_sum_overflow(self) -> None:
         values = [1e308, 1e308]
         self.assertEqual(weighted_mean(values, [1, 1]).iloc[0], 1e308)
         self.assertEqual(weighted_var(values, [1, 1]).iloc[0], 0.0)
         self.assertEqual(var_of_weighted_mean(values, [1, 1]).iloc[0], 0.0)
+
+    def test_weighted_mean_preserves_small_terms_when_large_terms_cancel(self) -> None:
+        self.assertEqual(weighted_mean([-1e16, 1.0, 1e16]).iloc[0], 1 / 3)
+        self.assertEqual(weighted_mean([-1e16, 1.0, 5e15], [1, 1, 2]).iloc[0], 0.25)
 
     def test_variances_use_unrounded_center_for_adjacent_floats(self) -> None:
         high = np.nextafter(1.0, np.inf)
@@ -152,6 +186,16 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
         self.assertGreater(expected, 0)
         self.assertEqual(
             var_of_weighted_mean([low, high], [low, low]).iloc[0], expected
+        )
+
+    def test_variance_of_mean_survives_subnormal_squared_residuals(self) -> None:
+        values = [0.0, 0.0, 1.0]
+        var_at_unit_scale = var_of_weighted_mean(values, [1.0, 1.0, 3e-92]).iloc[0]
+        var_at_small_scale = var_of_weighted_mean(values, [1e-70, 1e-70, 3e-162]).iloc[
+            0
+        ]
+        np.testing.assert_allclose(
+            var_at_small_scale, var_at_unit_scale, rtol=1e-14, atol=0
         )
 
     def test_subnormal_products_can_have_a_representable_mean(self) -> None:
@@ -182,6 +226,23 @@ class WeightedMomentOverflowRegressionTest(unittest.TestCase):
             with self.subTest(scale=scale):
                 result = weighted_stats.weighted_sd([-scale, scale]).iloc[0]
                 self.assertAlmostEqual(result / scale, np.sqrt(2))
+
+    def test_confidence_interval_stays_in_range_when_variance_does_not(self) -> None:
+        reference = ci_of_weighted_mean([-1.0, 1.0]).iloc[0]
+        self.assertIsInstance(reference[0], np.float64)
+        for scale in (1e200, 1e-200):
+            with self.subTest(scale=scale):
+                interval = ci_of_weighted_mean([-scale, scale]).iloc[0]
+                np.testing.assert_allclose(np.asarray(interval) / scale, reference)
+
+    def test_confidence_interval_preserves_a_finite_bound_with_overflowing_margin(
+        self,
+    ) -> None:
+        scaled = [-1.0, 1.75]
+        expected_lower, _ = ci_of_weighted_mean(scaled).iloc[0]
+        lower, upper = ci_of_weighted_mean([-1e308, 1.75e308]).iloc[0]
+        self.assertAlmostEqual(lower / 1e308, expected_lower)
+        self.assertTrue(np.isposinf(upper))
 
     def test_frequency_table_can_normalize_overflowing_group_totals(self) -> None:
         values = pd.Series(["a", "a", "b"])

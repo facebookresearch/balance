@@ -163,3 +163,5 @@ jobs:
         run: yarn --cwd website test:image-size
       - name: Verify deepmerge prototype hardening
         run: yarn --cwd website test:deepmerge
+      - name: Verify website canonical URLs
+        run: yarn --cwd website test:site-config

@@ -89,6 +89,87 @@ class WeightingReplaySchemaTest(unittest.TestCase):
         self.assertEqual(actual.index.tolist(), expected.index.tolist())
         np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-5)
 
+    def test_cbps_replay_transforms_only_the_selected_input_covariates(self) -> None:
+        sample, target = _frames()
+        target.set_weights(pd.Series(np.linspace(1.0, 4.0, len(target.df))))
+        original = sample.set_target(target)
+        fitted = original.fit(
+            method="cbps",
+            variables=["x"],
+            transformations={"group": lambda frame: frame["x"]},
+            inplace=False,
+        )
+        expected = _assert_type(fitted.weight_series)
+
+        for actual in (fitted.predict_weights(), fitted.predict_weights(data=original)):
+            pd.testing.assert_series_equal(actual, expected, rtol=1e-5)
+
+    def test_adjust_drops_incomplete_rows_by_position_with_duplicate_labels(
+        self,
+    ) -> None:
+        sample = pd.DataFrame(
+            {
+                "id": ["s1", "s2", "s3", "s4"],
+                "x": [1.0, np.nan, 2.0, 4.0],
+                "weight": [1.0, 10.0, 2.0, 4.0],
+            }
+        )
+        target = Sample.from_frame(
+            pd.DataFrame(
+                {
+                    "id": ["t1", "t2", "t3", "t4"],
+                    "x": [1.0, 2.0, 3.0, 4.0],
+                    "weight": [1.0, 1.0, 1.0, 1.0],
+                }
+            )
+        )
+        for method, fit_options in (("ipw", {"num_lambdas": 1}), ("cbps", {})):
+            for labels in ([2, 2, 1, 3], [2, 2, 2, 3]):
+                with self.subTest(method=method, labels=labels):
+                    frame = Sample.from_frame(sample.set_axis(labels))
+                    adjusted = frame.set_target(target).adjust(
+                        method=method,
+                        transformations=None,
+                        na_action="drop",
+                        **fit_options,
+                    )
+                    weights = _assert_type(adjusted.weight_series)
+
+                    pd.testing.assert_index_equal(weights.index, frame.df.index)
+                    self.assertEqual(
+                        weights.isna().tolist(), [False, True, False, False]
+                    )
+                    self.assertAlmostEqual(weights.sum(), 4.0)
+                    pd.testing.assert_series_equal(
+                        adjusted.responders.df["weight_adjusted_1"],
+                        weights.rename("weight_adjusted_1"),
+                    )
+
+    def test_adjustment_history_aligns_reordered_weights_with_responders(self) -> None:
+        sample, target = _frames()
+
+        def adjust_weights(
+            sample_df: pd.DataFrame,
+            sample_weights: pd.Series,
+            target_df: pd.DataFrame,
+            target_weights: pd.Series,
+        ) -> dict[str, pd.Series]:
+            weights = pd.Series(
+                np.arange(1.0, len(sample_df) + 1), index=sample_df.index
+            )
+            return {"weight": weights.iloc[::-1]}
+
+        adjusted = sample.set_target(target).adjust(method=adjust_weights)
+        weights = _assert_type(adjusted.weight_series)
+
+        np.testing.assert_array_equal(
+            weights.to_numpy(), np.arange(1.0, len(sample.df) + 1)
+        )
+        pd.testing.assert_series_equal(
+            adjusted.responders.df["weight_adjusted_1"],
+            weights.rename("weight_adjusted_1"),
+        )
+
     def test_ipw_replay_reports_missing_fit_time_covariates(self) -> None:
         sample, target = _frames()
         fitted = sample.set_target(target).fit(method="ipw", num_lambdas=1)
@@ -130,3 +211,40 @@ class WeightingReplaySchemaTest(unittest.TestCase):
         np.testing.assert_allclose(
             predicted.to_numpy(), _assert_type(fitted.weight_series).to_numpy()
         )
+
+    def test_attach_default_ipw_fit_to_matching_covariates(self) -> None:
+        sample, target = _frames()
+        fitted = sample.set_target(target).fit(method="ipw", num_lambdas=1)
+        expected = _assert_type(fitted.weight_series).copy()
+
+        for inplace in (False, True):
+            with self.subTest(inplace=inplace):
+                receiver = sample.set_target(target)
+                design_weights = _assert_type(receiver.weight_series).copy()
+
+                scored = receiver.set_fitted_model(fitted, inplace=inplace)
+
+                self.assertEqual(scored is receiver, inplace)
+                self.assertTrue(scored.is_adjusted)
+                pd.testing.assert_series_equal(
+                    _assert_type(scored.weight_series), expected
+                )
+                if not inplace:
+                    self.assertIsNone(receiver.model)
+                    pd.testing.assert_series_equal(
+                        _assert_type(receiver.weight_series), design_weights
+                    )
+
+    def test_attach_default_ipw_fit_rejects_changed_covariates(self) -> None:
+        sample, target = _frames()
+        fitted = sample.set_target(target).fit(method="ipw", num_lambdas=1)
+        changed_sample = Sample.from_frame(sample.df.assign(x=sample.df["x"] + 1))
+        changed_target = Sample.from_frame(target.df.assign(x=target.df["x"] + 1))
+
+        for receiver in (
+            sample.set_target(changed_target),
+            changed_sample.set_target(target),
+        ):
+            with self.assertRaisesRegex(ValueError, "data-dependent.*not replayable"):
+                receiver.set_fitted_model(fitted)
+            self.assertIsNone(receiver.model)

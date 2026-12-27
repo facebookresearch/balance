@@ -1313,6 +1313,13 @@ def ipw(
         ),
     }
 
+    # Preserve the compact low-level result for raw NA dropping, while letting
+    # BalanceFrame restore the missing weights even when row labels repeat.
+    if not matrix_rows_dropped and len(sample_rows) < len(sample_input_index):
+        sample_rows_kept = np.zeros(len(sample_input_index), dtype=bool)
+        sample_rows_kept[sample_rows] = True
+        model_out["sample_rows_kept"] = sample_rows_kept
+
     if store_fit_metadata or store_fit_matrices:
         model_out["preprocessing_state"] = preprocessing_state
         model_out["sample_rows"] = sample_rows.copy()
