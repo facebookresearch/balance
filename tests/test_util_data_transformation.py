@@ -409,6 +409,27 @@ class TestUtil(
 
         pd.testing.assert_frame_equal(row_pairwise_diffs(df), expected)
 
+    def test_row_pairwise_diffs_unsigned_does_not_wrap(self) -> None:
+        # In an unsigned column, 3 - 10 wrapped around to 249.
+        df = pd.DataFrame({"x": [10, 3]}, dtype="uint8")
+        expected = pd.DataFrame(
+            {"x": [10, 3, -7]}, index=[0, 1, "1 - 0"], dtype="int16"
+        )
+        pd.testing.assert_frame_equal(row_pairwise_diffs(df), expected)
+
+        reversed_index = pd.DataFrame({"x": [3, 10]}, index=[1, 0], dtype="uint8")
+        self.assertEqual(row_pairwise_diffs(reversed_index).loc["1 - 0", "x"], -7)
+
+        nullable = row_pairwise_diffs(
+            pd.DataFrame({"x": pd.array([10, None, 3], dtype="UInt8")})
+        )["x"]
+        self.assertEqual(nullable["2 - 0"], -7)
+        self.assertTrue(pd.isna(nullable["1 - 0"]) and pd.isna(nullable["2 - 1"]))
+
+        # 64-bit values are subtracted as Python integers, without rounding.
+        big = pd.DataFrame({"x": np.array([2**64 - 1, 0], dtype="uint64")})
+        self.assertEqual(row_pairwise_diffs(big).loc["1 - 0", "x"], 1 - 2**64)
+
     def test_auto_spread(self) -> None:
         data = pd.DataFrame(
             {

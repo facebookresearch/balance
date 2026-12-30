@@ -359,6 +359,14 @@
   weights now use an unused column name so fitting and stored-model replay
   retain the intended cell distribution.
 
+- **Numerical change: `row_pairwise_diffs` no longer wraps around in unsigned
+  integer columns.** A negative difference came out modulo the type's range,
+  so `3 - 10` in a `uint8` column was 249; it is now -7. Unsigned columns are
+  subtracted in the next wider signed type (`uint8` becomes `int16`, nullable
+  `UInt8` becomes `Int16`), and 64-bit ones as Python integers, without
+  rounding. No-op for signed, float and other columns, including the
+  linked-sample comparisons, which pass float statistics.
+
 ## Code Quality & Refactoring
 
 - **`BalanceFrame` sets its fields in `__init__`,** so Pyre sees their types

@@ -373,8 +373,30 @@ def quantize(
     return transformed_data.loc[:, original_columns]
 
 
+# Types that hold every difference of two unsigned values, Python integers for 64 bits.
+_SIGNED_FOR_DIFFS = {
+    "uint8": "int16",
+    "uint16": "int32",
+    "uint32": "int64",
+    "uint64": "object",
+    "UInt8": "Int16",
+    "UInt16": "Int32",
+    "UInt32": "Int64",
+    "UInt64": "object",
+}
+
+
+def _signed_row(row: pd.Series) -> pd.Series:
+    """Returns an unsigned integer row in a type in which differences do not wrap."""
+    signed = _SIGNED_FOR_DIFFS.get(str(row.dtype))
+    return row if signed is None else row.astype(signed)
+
+
 def row_pairwise_diffs(df: pd.DataFrame) -> pd.DataFrame:
     """Produce the differences between every pair of rows of df
+
+    Unsigned integer values are subtracted in a signed type, so a negative
+    difference does not wrap around.
 
     Args:
         df (pd.DataFrame): DataFrame
@@ -385,7 +407,7 @@ def row_pairwise_diffs(df: pd.DataFrame) -> pd.DataFrame:
     positions = sorted(range(len(df)), key=df.index.__getitem__)
     diffs = []
     for j, i in combinations(positions, 2):
-        d = df.iloc[i] - df.iloc[j]
+        d = _signed_row(df.iloc[i]) - _signed_row(df.iloc[j])
         source = f"{df.index[i]} - {df.index[j]}"
         # Label the row through the index so a column named "source" is kept.
         diffs.append(d.to_frame(name=source).T.rename_axis(index="source"))
