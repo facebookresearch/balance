@@ -12,6 +12,7 @@ from __future__ import (
     unicode_literals,
 )
 
+import pickle
 import warnings
 
 import balance
@@ -303,6 +304,53 @@ class TestAdjustment(balance.testutil.BalanceTestCase):
         numpy_transformations = default_transformations([numpy_int_df])
 
         self.assertEqual(nullable_transformations, numpy_transformations)
+
+    def test_adjust_drop_with_a_constant_numeric_column(self) -> None:
+        def frame(n_missing: int) -> pd.DataFrame:
+            constant = np.ones(40)
+            constant[:n_missing] = np.nan
+            return pd.DataFrame(
+                {
+                    "id": np.arange(40),
+                    "x": np.arange(40) % 4,
+                    "constant": constant,
+                }
+            )
+
+        target = Sample.from_frame(frame(0))
+        for method in ("ipw", "cbps", "rake", "poststratify"):
+            for n_missing in (0, 6):
+                with self.subTest(method=method, n_missing=n_missing):
+                    df = frame(n_missing)
+                    sample = Sample.from_frame(df).set_target(target)
+                    weights = sample.adjust(
+                        method=method, na_action="drop"
+                    ).weight_series
+                    self.assertEqual(
+                        weights.notna().tolist(), df["constant"].notna().tolist()
+                    )
+                    # A constant column cannot change the weights of kept rows.
+                    kept = Sample.from_frame(
+                        df.dropna().drop(columns="constant")
+                    ).set_target(Sample.from_frame(frame(0).drop(columns="constant")))
+                    expected = kept.adjust(method=method, na_action="drop")
+                    np.testing.assert_allclose(
+                        weights.dropna(), expected.weight_series, rtol=1e-3
+                    )
+
+    def test_replay_drop_with_a_constant_numeric_column(self) -> None:
+        df = pd.DataFrame(
+            {"id": np.arange(40), "x": np.arange(40) % 4, "constant": 1.0}
+        )
+        df.loc[:5, "constant"] = np.nan
+        sample = Sample.from_frame(df).set_target(Sample.from_frame(df.copy()))
+        for method in ("rake", "poststratify"):
+            with self.subTest(method=method):
+                fitted = sample.fit(method=method, na_action="drop")
+                restored = pickle.loads(pickle.dumps(fitted))
+                np.testing.assert_allclose(
+                    restored.predict_weights(), fitted.weight_series
+                )
 
     def test_apply_transformations(self) -> None:
         """Test basic transformations with modifications and additions."""

@@ -551,6 +551,38 @@ def default_transformations(
     return transformations
 
 
+def _as_category(s: pd.Series) -> pd.Series:
+    """Use the values of a numeric column as categories."""
+    return s.astype("O").where(s.notna(), np.nan)
+
+
+def _keep_constant_columns(
+    dfs: Tuple[pd.DataFrame, ...],
+    transformations: Dict[str, Callable[..., Any]] | str | None,
+) -> Dict[str, Callable[..., Any]] | str | None:
+    """Keep constant numeric columns from emptying the data under ``na_action="drop"``.
+
+    ``quantize`` has no bins for a numeric column with one distinct value and
+    returns only missing values, so dropping incomplete rows would drop every
+    row. If ``dfs`` have such a column, return the default transformations as a
+    dict that keeps its value. Otherwise return ``transformations`` unchanged.
+    """
+    if transformations != "default":
+        return transformations
+    combined = _concat_for_transformations(dfs)
+    defaults = default_transformations(dfs)
+    constant = [
+        column
+        for column, transformation in defaults.items()
+        if transformation is balance_util.quantize
+        and len(combined) >= 10  # quantize keeps shorter columns as they are
+        and combined[column].nunique() == 1
+    ]
+    if not constant:
+        return transformations
+    return {**defaults, **dict.fromkeys(constant, _as_category)}
+
+
 def _concat_for_transformations(dfs: Tuple[pd.DataFrame, ...]) -> pd.DataFrame:
     """Combine frames by position, boxing integer columns only when promotion is lossy."""
     combined = _concat_rows(dfs, ignore_index=True)
