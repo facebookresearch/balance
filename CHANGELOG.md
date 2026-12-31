@@ -25,6 +25,12 @@
 
 ## Bug Fixes
 
+- **`na_action="drop"` works with a constant numeric column.** With the default
+  transformations, a numeric column with one distinct value became all missing,
+  so every row was dropped and `adjust()` raised "Dropping rows led to empty
+  sample". The column now keeps its value. Results with
+  `na_action="add_indicator"` are unchanged.
+
 - **IPW fits no longer warn with scikit-learn 1.10.** scikit-learn 1.10
   deprecated `LogisticRegression(C=...)` in favor of `alpha = 1 / C`, warns on
   every fit that sets `C`, and removes `C` in 1.14. The default IPW model now

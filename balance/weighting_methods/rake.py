@@ -568,6 +568,11 @@ def rake(
             "Pass `variables=[...]` with at least one common column present in both."
         )
 
+    if na_action == "drop":
+        transformations = balance_adjustment._keep_constant_columns(
+            (sample_df, target_df), transformations
+        )
+
     # Keep single-variable fallback behavior aligned with poststratify:
     # when variables are explicitly provided, out-of-scope transformation
     # entries are ignored.

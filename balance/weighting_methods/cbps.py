@@ -591,6 +591,11 @@ def cbps(  # noqa
     # keeping index of sample df to use for final weights
     sample_index = sample_df.index
 
+    if na_action == "drop":
+        transformations = balance_adjustment._keep_constant_columns(
+            (sample_df, target_df), transformations
+        )
+
     # Applying transformations
     # Important! Variables that don't need transformations
     # should be transformed with the *identity function*,

@@ -854,6 +854,11 @@ def ipw(
     sample_n = sample_df.shape[0]
     target_n = target_df.shape[0]
 
+    if na_action == "drop" and use_model_matrix:
+        transformations = balance_adjustment._keep_constant_columns(
+            (sample_df, target_df), transformations
+        )
+
     # Applying transformations
     # Important! Variables that don't need transformations
     # should be transformed with the *identity function*,

@@ -812,6 +812,9 @@ def _apply_na_action_and_transformations(
                 sample_df, sample_weights, target_df, target_weights, na_action
             )
         )
+        transformations = balance_adjustment._keep_constant_columns(
+            (sample_df, target_df), transformations
+        )
 
     if resolve_default_transformations and transformations == "default":
         transformations = balance_adjustment.default_transformations(
