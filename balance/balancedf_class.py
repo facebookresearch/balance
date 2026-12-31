@@ -1243,6 +1243,16 @@ class BalanceDF:
         weights = self._weights
         return weights.iloc[rows] if weights is not None else None
 
+    @staticmethod
+    def _omit_missing_weight_rows(
+        df: pd.DataFrame, weights: pd.Series | npt.NDArray | None
+    ) -> tuple[pd.DataFrame, pd.Series | npt.NDArray | None]:
+        """Leave out rows that have no weight, such as ``na_action="drop"`` rows."""
+        if weights is None:
+            return df, weights
+        keep = np.asarray(pd.notna(weights))
+        return df.iloc[keep], weights[keep]
+
     def _get_df_and_weights(
         self: "BalanceDF",
         use_model_matrix: bool = True,
@@ -1282,6 +1292,7 @@ class BalanceDF:
         target_BalanceDF: "BalanceDF",
         aggregate_by_main_covar: bool = False,
         use_model_matrix: bool = True,
+        omit_missing_weights: bool = True,
         **kwargs: Any,
     ) -> pd.Series:
         """Generic helper to apply a weighted comparison statistic function to two BalanceDF objects.
@@ -1307,6 +1318,9 @@ class BalanceDF:
             use_model_matrix (bool, optional): If True, use :func:`model_matrix` on the
                 BalanceDF objects. If False, use raw covariates with NA indicators.
                 Defaults to True.
+            omit_missing_weights (bool, optional): If True, leave out rows with a
+                missing weight. ``asmd`` passes False because it handles missing
+                weights itself. Defaults to True.
             **kwargs: Additional keyword arguments to pass to the comparison function
                 (e.g., std_type for asmd).
 
@@ -1334,6 +1348,14 @@ class BalanceDF:
             sample_n = sample_df_values.shape[0]
             sample_df_values = combined.iloc[:sample_n].copy()
             target_df_values = combined.iloc[sample_n:].copy()
+
+        if omit_missing_weights:
+            sample_df_values, sample_weights = BalanceDF._omit_missing_weight_rows(
+                sample_df_values, sample_weights
+            )
+            target_df_values, target_weights = BalanceDF._omit_missing_weight_rows(
+                target_df_values, target_weights
+            )
 
         return comparison_func(
             sample_df_values,
@@ -1396,6 +1418,7 @@ class BalanceDF:
             sample_BalanceDF,
             target_BalanceDF,
             aggregate_by_main_covar,
+            omit_missing_weights=False,
             std_type="target",
         )
 
@@ -1461,15 +1484,23 @@ class BalanceDF:
                 return_type="two",
                 formula=effective_formula,
             )
-            return weighted_comparisons_stats.kld(
+            sample_df, sample_weights = BalanceDF._omit_missing_weight_rows(
                 _assert_type(mm["sample"], pd.DataFrame),
-                _assert_type(mm["target"], pd.DataFrame),
                 sample_BalanceDF._weights_at_rows(
                     _assert_type(mm["sample_rows"], np.ndarray)
                 ),
+            )
+            target_df, target_weights = BalanceDF._omit_missing_weight_rows(
+                _assert_type(mm["target"], pd.DataFrame),
                 target_BalanceDF._weights_at_rows(
                     _assert_type(mm["target_rows"], np.ndarray)
                 ),
+            )
+            return weighted_comparisons_stats.kld(
+                sample_df,
+                target_df,
+                sample_weights,
+                target_weights,
                 aggregate_by_main_covar=aggregate_by_main_covar,
             )
 

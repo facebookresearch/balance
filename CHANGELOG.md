@@ -25,6 +25,11 @@
 
 ## Bug Fixes
 
+- **Distance metrics work after dropping rows with missing values.** After
+  `adjust(na_action="drop")`, the dropped rows have no weight, and `summary()`,
+  `kld()`, `emd()`, `cvmd()` and `ks()` raised an error that weights must be
+  finite. These metrics now leave those rows out.
+
 - **IPW fits no longer warn with scikit-learn 1.10.** scikit-learn 1.10
   deprecated `LogisticRegression(C=...)` in favor of `alpha = 1 / C`, warns on
   every fit that sets `C`, and removes `C` in 1.14. The default IPW model now
