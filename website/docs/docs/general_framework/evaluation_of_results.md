@@ -197,6 +197,8 @@ adjusted.weights().design_effect()
 
 ## Analyzing the outcome
 
+The weighted means are Hájek estimates, `Σ wᵢ yᵢ / Σ wᵢ`: each one divides by the sum of the weights, not by the population size, so they are not Horvitz-Thompson estimates. The same estimator is used by `outcomes().mean()` and by `weighted_mean` in `balance.stats_and_plots.weighted_stats`.
+
 The `.summary()` method gives us the response rates (if we have missing values in the outcome), and the weighted means before and after applying the weights:
 
 ```python
