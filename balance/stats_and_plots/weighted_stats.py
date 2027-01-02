@@ -334,6 +334,12 @@ def weighted_mean(
     """
     Computes the weighted average of a pandas Series or DataFrame.
 
+    With weights, this is the Hájek (self-normalized) estimator of the mean,
+    ``sum(w * v) / sum(w)``. It divides by the sum of the weights, not by the
+    population size, so it is not the Horvitz-Thompson estimator. It is the
+    estimator behind ``outcomes().mean()`` and the weighted means that
+    ``summary()`` reports.
+
     If no weights are supplied, it just computes the simple arithmetic mean.
 
     See:
